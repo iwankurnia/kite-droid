@@ -1,4 +1,5 @@
-"""The build against Android 17's classes, and the list of what our classes need from Android."""
+"""The build against Android 17's classes, the list of what our classes need from Android, and the Java tests
+that need Android (tests/runtime/java)."""
 
 import contextlib
 import importlib.util
@@ -273,6 +274,54 @@ def test_hidden_handles_are_counted_in_the_running_android(checker):
     assert f"{count + 2} hidden members asked for, 1 problems" in done.stdout, done.stdout
     missing = [line for line in done.stdout.splitlines() if line.startswith("missing: ")]
     assert len(missing) == 1 and "noSuchField" in missing[0], done.stdout
+
+
+@pytest.fixture(scope="module")
+def java_tests(android_environment, tmp_path_factory) -> dict[str, str]:
+    """tests/runtime/java and the runner of tests/unit/java as dex, beside our classes."""
+    folder = tmp_path_factory.mktemp("java")
+    ours = Path(android_environment["CLASSPATH"])
+    classes = ours.parent / "classes"
+    sources = [*sorted((ROOT / "tests/runtime/java").glob("*.java")), ROOT / "tests/unit/java/Runner.java"]
+    javac(sources, folder / "classes", f"{classes}:{build.ANDROID}")
+    # As build.dex, but with `assert` left in: without the option D8 drops every one.
+    d8 = ["java", "-classpath", str(build.R8), "com.android.tools.r8.D8", "--force-enable-assertions"]
+    d8 += ["--min-api", build.MIN_API, "--lib", str(build.ANDROID), "--classpath", str(classes)]
+    d8 += ["--output", str(folder / "tests.jar")]
+    subprocess.run([*d8, *map(str, sorted((folder / "classes").rglob("*.class")))], check=True)
+    return {**android_environment, "CLASSPATH": f"{folder / 'tests.jar'}:{ours}"}
+
+
+def run_java_tests(environment: dict[str, str], only: str = "") -> subprocess.CompletedProcess:
+    names = sorted(path.stem for path in (ROOT / "tests/runtime/java").glob("*Test.java"))
+    command = [sys.executable, "platform/logd.py", "--level", "E", "--", "platform/start.sh"]
+    command += ["org.kitedroid.Runner", only, *(f"org.kitedroid.services.{name}" for name in names)]
+    return subprocess.run(
+        command,
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+
+
+@pytest.mark.in_android
+def test_the_java_tests_pass_inside_android(java_tests):
+    done = run_java_tests(java_tests)
+    assert done.returncode == 0, done.stdout + done.stderr[-6000:]
+
+
+@pytest.mark.in_android
+def test_unanswered_calls_are_printed_on_request(java_tests):
+    only = "ServicesTest.testServicesWithoutAHandler"
+    silent = run_java_tests(java_tests, only)
+    asked = run_java_tests({**java_tests, "KD_CALLS": "1"}, only)
+    assert silent.returncode == asked.returncode == 0, asked.stdout + asked.stderr
+    assert "unanswered calls:" not in silent.stdout
+    assert re.search(r" \d+  IClipboard\.hasPrimaryClip\n", asked.stdout), asked.stdout
 
 
 if __name__ == "__main__":

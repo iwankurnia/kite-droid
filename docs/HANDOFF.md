@@ -2,11 +2,12 @@
 
 **Read this first. Keep it short: replace the state below, add one entry to the log.**
 
-## State (2026-12-30)
+## State (2026-12-31)
 
 - The proof is finished; its source is in `proof/`. The Android files, apps and containers it used were deleted. `proof/README.md` says how to rebuild it.
-- The design and the plan are written. **The runtime starts** (M1.2, M1.3): `tools/kd build`, then `tools/kd run --class org.kitedroid.Main`; `platform/` makes what Android needs beside its files, once, into `cache/prepared/`. `tools/kd` (M0.1) builds and tests in a container, and checks style and our own rules (M0.2). `tools/kd fetch` gets the pinned parts and unpacks Android into `cache/android/` (M0.3). `tools/kd build` compiles our Java into `build/kite-droid.jar` and lists what it needs from Android in `build/api.txt` (M0.4). It also compiles C on both sides (M0.5): `build/native/` against Bionic, `build/bridge/` in a second image with Debian 12's glibc 2.36, which `tools/glibc_check.py` then holds it to. `tests/desk/` has the hidden test desktop (M0.6): a headless sway in its own image, with someone who looks, reads, presses and types. **M0 is complete.** M1.1: `Hidden` is the one way to private members.
-- Next: `tools/plan.py next`, which is **M1.4**.
+- The design and the plan are written. **The runtime starts** (M1.2, M1.3): `tools/kd build`, then `tools/kd run --class org.kitedroid.Main`; `platform/` makes what Android needs beside its files, once, into `cache/prepared/`. `tools/kd` (M0.1) builds and tests in a container, and checks style and our own rules (M0.2). `tools/kd fetch` gets the pinned parts and unpacks Android into `cache/android/` (M0.3). `tools/kd build` compiles our Java into `build/kite-droid.jar` and lists what it needs from Android in `build/api.txt` (M0.4). It also compiles C on both sides (M0.5): `build/native/` against Bionic, `build/bridge/` in a second image with Debian 12's glibc 2.36, which `tools/glibc_check.py` then holds it to. `tests/desk/` has the hidden test desktop (M0.6): a headless sway in its own image, with someone who looks, reads, presses and types. **M0 is complete.** M1.1: `Hidden` is the one way to private members. M1.4: every system service exists for Java (`services/`): a handler answers what docs/SERVICES.md says must be answered, for display, input, locale, users, storage, thermal and autofill; the rest is empty and counted.
+- Next: `tools/plan.py next`, which is **M1.5**.
+- Java tests that need Android are `tests/runtime/java/*Test.java`, package `org.kitedroid.services` for now (`test_api.py` names it).
 - **D8 accepts the classes jar as `--lib`**, without a warning; `javac --release 17` takes it on the class path.
 - `tools/kd test` runs its six parts at the same time (one inside Android, as `kd run` is: sealed, no network, no capability) and prints each whole, in a fixed order. `tools/kd test java` runs the Java tests alone.
 - In `cache/downloads/`: `system.img`, `product.img` (not unpacked yet; M3.7), `manifest.xml`, `sbom.spdx.json`, `android-classes.jar`, `r8.jar`.
@@ -21,9 +22,11 @@
 
 ## Known gaps in what was proven
 
-- One of 25 full runs had a failure among the desktop tests; its log was not kept, and 12 more runs did not show it again. Keep the output if it comes back
 - **`Hidden` has no handle for a constructor, nor for a class that Java source cannot name** (`ActivityThread$AppBindData`, `ActivityClientRecord`; App.java needs both). Proposed: add them in the step that first needs them, M1.5, so that `ApiCheck` counts them too
-- **`api.txt` holds what our code calls, not what it overrides or has to implement.** A callback that Android 17.2 renamed would never be called, and an interface method it added would be missing only when called. Think of this at M1.4 (stand-ins for Android's interfaces)
+- **`api.txt` holds what our code calls, not what it overrides or has to implement.** Handlers are checked against the running interfaces at every start (M1.4). Other overrides (`Binder.queryLocalInterface`) and callbacks are not
+- **`kd run --calls`, which SERVICES.md names, is in no step.** `KD_CALLS=1` works inside the container; `kd run` does not pass it in. Proposed for M1.5
+- **Every read of a setting logs an error** (`Failed to find provider info for settings`): the activity service gives no provider yet (M1.6). Android answers with the default
+- **An unanswered `float` is 0**, as the step says; the proof answered 1. If animations stand still once there are windows (M2), look at the window service's scales
 - **What `kd build` compiles for the desktop's side is checked, not tested:** `kd test` builds `bridge/hello.c` again with the build container's newer compiler and loads that. The file made on glibc 2.36 was loaded once by hand
 - **The glibc check is given `build/bridge/*.so` only.** A step that builds a program for the desktop's side must add it in `tools/kd`
 - **Only tests in `tests/desk/` get the graphics chip.** A `needs_gpu` test elsewhere is skipped on every computer; the step that writes one must give its run the device (`tools/kd`)
@@ -51,3 +54,4 @@
 - **2026-12-30** M1.1: `Hidden`, its tests on a plain JVM, `build/classes.txt` so that `ApiCheck` sets up every class of ours and so sees every handle. `kd test` now runs its parts together in separate containers and removes them on Ctrl+C: five fresh runs passed (18 to 20 s), three more on two threads, and interrupts at five moments with each of three signals left no container.
 - **2026-12-30** M1.3: `libkd_binder.so`, 4 KB, needs only `libc.so`. The driver is a sealed, empty memfd, so the library keeps no state. `Main` starts with it in 0.14 to 0.2 s (three starts, warm). A missing service is answered well within 5 ms, first call included. Android also asks with `access` whether the driver is there, which the step did not say (T7). `getuid` is left to M3.2.
 - **2026-12-30** M1.2: `platform/` (property file, class path, preparation, log listener, `start.sh`), `kd run`, `ApiCheck` inside Android (no start option needed for hidden members). Start to the line 0.12 s, `kd run` 0.7 s, first time 3.9 s. Surprises: T56, T57, T58; `dalvikvm64`'s 33 MB was not what an app costs. Huge pages are off for our processes (`libkd_memory.so`, brought forward from M8.2): own memory 18 MB and steady, not 16 to 29.
+- **2026-12-31** M1.4: `Registry`, `Handler`, `Empty`, `CallLog` and seven handlers, installed by `Main`; 19 tests inside Android. A handler costs 3 ms of start and 0.2 MB, all seven together. D8 now dexes for API 37 (below 36 it warned about `close()`). Surprises: T59, T60; Android 17 asks a permission, not the notification service, whether notifications are on. The desktop test that failed now and then (`NothingLeftTest`) had found a real gap: `Programs.run` did not start its program in a session of its own, so an orphan killed early was taken for the test's and never collected (about 2 in 100 under load; none in 1,500 since).

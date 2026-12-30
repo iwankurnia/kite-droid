@@ -66,6 +66,18 @@ A real speaker, microphone, camera or screen; anything after signing in; battery
 
 # Measurements of kite-droid
 
+## The stand-in services (M1.4, 2026-12-31)
+
+The same process with and without `Registry.install()`, by turns in one container, the same laptop. Nothing has asked for a service yet, so this is the price of the handlers alone.
+
+| | without | with |
+|---|---|---|
+| start to the printed line, 20 starts (middle) | 119 ms (116 to 122) | 122 ms (119 to 125) |
+| own memory, 6 starts | 18.3 to 18.6 MB | 18.5 to 18.8 MB |
+| PSS (middle) | 124.8 MB | 126.1 MB |
+
+With them: three at once 167 MB PSS together; 2 wake-ups and no processor time in 30 s idle; 9 threads.
+
 ## The runtime alone (M1.2, 2026-12-30)
 
 `app_process64` with our boot image and the binder stand-in, `Main --stay`, nothing else in it. The same laptop, `transparent_hugepage` set to `always`.

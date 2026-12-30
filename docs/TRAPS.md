@@ -31,6 +31,8 @@ of their group with the next free number, and never reuse a number.
 - **T10 The order is fragile.** Follow `proof/src/App.java`, which follows Android's `ActivityThread.handleBindApplication`. Compare with the source before changing it.
 - **T11 `sMainThreadHandler` must be set.** Otherwise the first app that saves settings from another thread stops.
 - **T12 Shared settings block.** `ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create())` before anything draws.
+- **T59 A keyboard's layout cannot be loaded from its file.** `KeyCharacterMap.load(name, text)` does not load the text: it lays it over the virtual keyboard's map, which it asks the input service for, so inside that service it calls
+  itself until the stack is gone. Make an empty full map from a parcel and lay Android's `Virtual.kcm` over it (`nativeObtainMapWithOverlay`); the text must say `type OVERLAY`.
 - **T13 "Close this and those below".** `finishAffinity` may close only the screens that exist when it is called. The proof first also closed a screen opened a moment later, and WhatsApp's welcome page vanished.
 
 ## Windows and graphics
@@ -98,6 +100,7 @@ of their group with the next free number, and never reuse a number.
   taken, and 2 MB more are often left (18.3); whoever starts the box could do it before `exec` (M3.2). Say with every figure which it was.
 - **T55 Ending a program does not end what it started.** What sway runs with `exec` is in a session of its own, and lives or lies
   dead after sway is gone. Find processes by a mark in their environment, and count *all* of `/proc` when checking for leftovers.
+- **T60 D8 drops every `assert`.** A test dexed without `--force-enable-assertions` passes whatever it finds. Our runner refuses to start then.
 
 ## Changes within Android 17
 

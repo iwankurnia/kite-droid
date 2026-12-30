@@ -12,8 +12,8 @@ SOURCES = ROOT / "runtime/java"
 # Both come from `tools/kd fetch` (platform/pins.toml).
 ANDROID = ROOT / "cache/downloads/android-classes.jar"
 R8 = ROOT / "cache/downloads/r8.jar"
-# Android 14: the oldest D8 is asked to care about. What runs our dex is always Android 17.
-MIN_API = "34"
+# Android 17: what runs our dex is always that, so D8 rewrites nothing for an older one.
+MIN_API = "37"
 
 
 class Problem(Exception):

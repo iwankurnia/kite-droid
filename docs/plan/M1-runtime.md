@@ -82,7 +82,7 @@ Proof: binder_shim.c
 - an idle process with waiting threads has no wake-ups and uses no processor time (`tools/measure.py`; it sees what `strace -c` was to show, and needs no other tool)
 
 ## M1.4 Stand-in services
-Status: open
+Status: done
 Needs: M1.1, M1.3
 Model: Sonnet
 Proof: Services.java, Answers.java
@@ -91,7 +91,7 @@ Proof: Services.java, Answers.java
 
 **Read** docs/SERVICES.md, all of it
 
-**Files** `runtime/java/org/kitedroid/services/Registry.java`, `Handler.java`, `Empty.java`, `CallLog.java`, and one handler each for `Display`, `Input`, `Locale`, `Users`, `Storage`, `Thermal`, `Autofill`; `tests/runtime/java/ServicesTest.java`
+**Files** `runtime/java/org/kitedroid/services/Registry.java`, `Handler.java`, `Empty.java`, `CallLog.java`, and one handler each for `Display`, `Input`, `Locale`, `Users`, `Storage`, `Thermal`, `Autofill`; `tests/runtime/java/ServicesTest.java`, `tests/runtime/test_api.py` (runs it inside Android), `Main.java` (installs them), `runtime/java/build.py` (dex for Android 17)
 
 **Do**
 1. `Registry.install()` sets `ServiceManager.sServiceManager`. An interface's proxy finds its handler in a map by the interface's class.

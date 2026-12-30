@@ -3,7 +3,9 @@
 The rule: a method without a handler returns an empty value (null, 0, false, an empty list) and is counted. That is right for most of Android's thousands of methods. The ones
 below are not fine with an empty value. The proof's versions are in `Answers.java` and `Manager.java`.
 
-When an app misbehaves, look at the list of unanswered calls first (`tools/kd run --calls`), then at Android's source for what the caller does with the empty value.
+When an app misbehaves, look at the list of unanswered calls first (`KD_CALLS=1` in the runtime's environment prints it when the process ends; `tools/kd run --calls` is still to be written), then at Android's source for what the caller does with the empty value.
+
+A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Registry.install`, with methods named as the interface's. The start stops at a method that fits none. These are for Java: native code asks the binder stand-in, which knows no service.
 
 | Service | Must be answered | With | Otherwise |
 |---|---|---|---|
@@ -20,7 +22,7 @@ When an app misbehaves, look at the list of unanswered calls first (`tools/kd ru
 | activity manager, task manager, client controller | start, finish, results, tasks, services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M1.6, M7 | most apps |
 | alarm | set, cancel | M7.5 | WhatsApp stops |
 | job scheduler | `schedule`, `enqueue`, `cancel`, `getAllPendingJobs` | M7.5 | background work never runs |
-| notification | `areNotificationsEnabled` true, `enqueueNotification*`, `enqueueTextToast*`, channels | M7.4 | |
+| notification | enabled: Android 17 asks the permission `POST_NOTIFICATIONS`, not this service; `enqueueNotification*`, `enqueueTextToast*`, channels | M7.4 | |
 | connectivity | active network, its abilities, `requestNetwork`, `listenForNetwork` with a callback | from the desktop's connection | "no network" although there is one |
 | audio | focus 1, greatest volume 15, current volume, ringer mode | M5 | T33 |
 | media metrics | `get*SessionId` | any new text | T32 |

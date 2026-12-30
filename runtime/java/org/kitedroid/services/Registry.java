@@ -1,0 +1,190 @@
+package org.kitedroid.services;
+
+import android.os.Binder;
+import android.os.IBinder;
+import android.os.IInterface;
+import android.os.IServiceManager;
+import android.os.LocaleList;
+import android.os.Service;
+import android.os.ServiceManager;
+import android.os.ServiceWithMetadata;
+import android.util.Log;
+import java.io.File;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.kitedroid.Hidden;
+
+/**
+ * Android's system services, inside the app's own process. Every name has one, every interface of one is a
+ * stand-in, and a call is answered by the interface's {@link Handler} or else with an empty value
+ * ({@link Empty}) that is counted ({@link CallLog}). docs/SERVICES.md says what must be answered.
+ *
+ * <p>These are for Java. Native code asks the binder driver's stand-in, which knows no service.
+ */
+public final class Registry {
+    private static final String TAG = "kite-droid";
+
+    private static final Hidden.Field<ServiceManager, IServiceManager> MANAGER =
+            Hidden.field(ServiceManager.class, "sServiceManager");
+
+    /** By interface. Filled before the first stand-in is made, then only read, from any thread. */
+    private final Map<Class<?>, Handler> handlers = new HashMap<>();
+    private final Map<String, LocalBinder> services = new ConcurrentHashMap<>();
+    /** The stand-ins for interfaces that calls return: one of each is enough. */
+    private final Map<Class<?>, IInterface> returned = new ConcurrentHashMap<>();
+    final CallLog calls = new CallLog();
+
+    /** Stops at the first handler that does not fit its interface. */
+    Registry(List<Handler> list) {
+        List<Handler> all = new ArrayList<>(list);
+        all.add(new Manager());
+        for (Handler handler : all) {
+            handler.bind();
+            if (handlers.put(handler.answered(), handler) != null) {
+                throw new IllegalStateException("two handlers for " + handler.answered().getSimpleName());
+            }
+        }
+    }
+
+    /**
+     * From now on every service that Android's Java code asks for is a stand-in of ours. Call it before
+     * anything asks: some classes of Android keep the first answer. With {@code KD_CALLS=1} set, the
+     * unanswered calls are printed when the process ends by itself.
+     */
+    public static Registry install() {
+        Registry registry = install(List.of(
+                new DisplayHandler(),
+                new InputHandler(),
+                new LocaleHandler(LocaleList.getDefault()),
+                new UsersHandler(),
+                new StorageHandler(new File("/data/media/0")),
+                new ThermalHandler(),
+                new AutofillHandler()));
+        if ("1".equals(System.getenv("KD_CALLS"))) {
+            Runnable print = () -> System.out.print(registry.calls.report());
+            Runtime.getRuntime().addShutdownHook(new Thread(print));
+        }
+        return registry;
+    }
+
+    static Registry install(List<Handler> handlers) {
+        Registry registry = new Registry(handlers);
+        MANAGER.set(null, (IServiceManager) registry.standInFor(IServiceManager.class, new Binder()));
+        return registry;
+    }
+
+    /** The stand-in for an interface that is not asked for by a service's name. */
+    IInterface standIn(Class<?> type) {
+        return returned.computeIfAbsent(type, wanted -> new LocalBinder(null).face(wanted));
+    }
+
+    private LocalBinder service(String name) {
+        calls.asked(name);
+        return services.computeIfAbsent(name, LocalBinder::new);
+    }
+
+    private IInterface standInFor(Class<?> type, IBinder binder) {
+        InvocationHandler answer = (self, method, arguments) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                return ofObject(self, type, method, arguments);
+            }
+            if (arguments == null && method.getName().equals("asBinder")) {
+                return binder;
+            }
+            Handler handler = handlers.get(type);
+            if (handler != null && handler.answers(method)) {
+                return handler.answer(method, arguments);
+            }
+            calls.unanswered(method);
+            Class<?> result = method.getReturnType();
+            // Another service's interface: the caller goes on to call it, so null will not do.
+            return isInterfaceOfAService(result) ? standIn(result) : Empty.of(result);
+        };
+        ClassLoader loader = Registry.class.getClassLoader();
+        return (IInterface) Proxy.newProxyInstance(loader, new Class<?>[] {type}, answer);
+    }
+
+    private static boolean isInterfaceOfAService(Class<?> type) {
+        return type.isInterface() && type != IInterface.class && IInterface.class.isAssignableFrom(type);
+    }
+
+    /** equals, hashCode and toString: maps and sets need them. */
+    private static Object ofObject(Object self, Class<?> type, Method method, Object[] arguments) {
+        return switch (method.getName()) {
+            case "equals" -> self == arguments[0];
+            case "hashCode" -> System.identityHashCode(self);
+            default -> "stand-in for " + type.getName();
+        };
+    }
+
+    /**
+     * What a service's name stands for. {@code IThing.Stub.asInterface} asks it for the interface by its full
+     * name, and so which interface a service has need not be written down anywhere.
+     */
+    private final class LocalBinder extends Binder {
+        /** Null for a stand-in that a call returned. */
+        private final String name;
+        private final Map<String, IInterface> faces = new ConcurrentHashMap<>();
+
+        LocalBinder(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public IInterface queryLocalInterface(String descriptor) {
+            IInterface made = faces.get(descriptor);
+            if (made != null) {
+                return made;
+            }
+            try {
+                Class<?> type = Class.forName(descriptor, false, Registry.class.getClassLoader());
+                return isInterfaceOfAService(type) ? face(type) : null;
+            } catch (ClassNotFoundException error) {
+                Log.w(TAG, "service " + name + ": asked for " + descriptor + ", which is no interface here");
+                return null;
+            }
+        }
+
+        IInterface face(Class<?> type) {
+            if (name != null && handlers.containsKey(type)) {
+                calls.answered(name);
+            }
+            return faces.computeIfAbsent(type.getName(), ignored -> standInFor(type, this));
+        }
+    }
+
+    /** The list of services itself is a service: every name is in it. */
+    private final class Manager extends Handler {
+        Manager() {
+            super(IServiceManager.class);
+        }
+
+        IBinder getService(String name) {
+            return service(name);
+        }
+
+        IBinder checkService(String name) {
+            return service(name);
+        }
+
+        Service getService2(String name) {
+            return wrapped(name);
+        }
+
+        Service checkService2(String name) {
+            return wrapped(name);
+        }
+
+        private Service wrapped(String name) {
+            ServiceWithMetadata found = new ServiceWithMetadata();
+            found.service = service(name);
+            return Service.serviceWithMetadata(found);
+        }
+    }
+}
