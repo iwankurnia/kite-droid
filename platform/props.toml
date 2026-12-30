@@ -1,0 +1,40 @@
+# Android's settings as kite-droid wants them. platform/props.py lays them over the build's own build.prop
+# files and writes the property file (T1). Keys are Android's.
+
+# Who we say we are, on every partition that names itself (step M1.2: honest, never a phone's).
+[identity]
+brand = "kite-droid"
+device = "kite-droid"
+manufacturer = "kite-droid"
+model = "kite-droid"
+name = "kite-droid"
+
+[settings]
+"ro.hardware" = "kite-droid"
+"ro.zygote" = "zygote64"
+"ro.debuggable" = "0"
+"ro.product.cpu.abi" = "x86_64"
+"ro.product.cpu.abilist" = "x86_64"
+"ro.product.cpu.abilist64" = "x86_64"
+"ro.product.cpu.abilist32" = ""
+"ro.vendor.api_level" = "202604"
+"ro.board.api_level" = "202604"
+"ro.sf.lcd_density" = "160"
+"persist.sys.locale" = "en-GB"
+# The boot image is built for the concurrent-copying collector; the other one needs userfaultfd (T3).
+"dalvik.vm.gctype" = "CC"
+"dalvik.vm.usejit" = "true"
+"dalvik.vm.heapsize" = "128m"
+"dalvik.vm.heapstartsize" = "2m"
+"dalvik.vm.heapgrowthlimit" = "128m"
+# There is no property service and no service manager to wait for.
+"servicemanager.ready" = "true"
+# Ordinary Linux memory files instead of Android's old shared-memory driver (T8).
+"sys.use_memfd" = "true"
+# Sound that has no service yet must not wait five seconds for it (T7).
+"audio.service.client_wait_ms" = "1"
+# Android's own frame timer: it needs no display service (T17). No hints to hardware that is not there (T22).
+"debug.choreographer.vsync" = "false"
+"debug.hwui.renderer" = "skiagl"
+"debug.hwui.use_hint_manager" = "false"
+"ro.hwui.use_vulkan" = "false"

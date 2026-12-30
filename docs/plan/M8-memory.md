@@ -66,7 +66,7 @@ Proof: scripts/props.py, binder_shim.c (`trim`, `mallopt`), Stage.java
 1. Java heap: `dalvik.vm.heapstartsize`, `heapminfree`, `heapmaxfree`, `heaptargetutilization`; the limit as on a phone with 4 GB. Watch how often it is cleaned.
 2. Collect and compact when the window is hidden (`VMRuntime` calls Android itself makes for hidden apps), then give empty pages back.
 3. Native heap: `mallopt(M_DECAY_TIME, 0)`, purge when hidden.
-4. Large pages off for the app (`PR_SET_THP_DISABLE`): they may round small areas up to 2 MB.
+4. Large pages off for the app: done in M1.2 (`runtime/native/memory.c`), 9 MB saved. Left to try: set before `exec`, which may save 2 MB more (T58).
 5. Runtime compiler: smaller cache, or none for apps prepared at install (`verify` against `speed-profile`: compare memory and processor time of both).
 6. glibc's side: one arena (the proof had this), a smaller stack for partner threads, Mesa's shader cache on disk and not in memory.
 7. Caches of Android's renderer: `trimMemory` when hidden, sizes that fit the window and not a phone's screen.

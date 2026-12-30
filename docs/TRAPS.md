@@ -21,6 +21,10 @@ of their group with the next free number, and never reuse a number.
   not; and before that it waits for the setting `servicemanager.ready`.
 - **T8 Shared memory.** Android falls back to an old shared-memory driver. The property `sys.use_memfd=true` switches it to normal Linux memory files.
 - **T9 Prepared app code.** Run `dex2oat64 --compiler-filter=verify` once when an app is installed (1 to 4 seconds). WhatsApp's own memory went from 168 to 58 MB with it.
+- **T56 The settings file must be user 0's.** Bionic takes `/dev/__properties__` only if, as seen inside, user and group 0 own it and nobody else may write it; otherwise Android has no settings at all. So the Android containers run as
+  user 0 inside, which without root is the person outside (M3.2 meets this). A value of 92 bytes or more lies elsewhere in the file, **after** its record: bionic adds the offset as a number without a sign, and one before it crashes.
+- **T57 Android's linker loads libraries from a few folders only.** Ours is refused with `is not accessible for the namespace` from `/src` or `/tmp` inside the container, and accepted from `/data` and from any folder that is
+  in memory (tmpfs). So a trial from `/tmp` on the computer works and the same file in `build/` does not. `kd` mounts `build/native` at `/data/kitedroid`.
 
 ## Starting an app
 
@@ -89,6 +93,9 @@ of their group with the next free number, and never reuse a number.
   out as `ello`. Keep one idle keyboard on the desktop.
 - **T54 GTK 4 takes its settings from the portal.** A `settings.ini` is ignored where a portal runs, so the text cursor kept fading
   and a still picture took seconds. Set them in GSettings (`GSETTINGS_BACKEND=keyfile`).
+- **T58 Huge pages move the memory figures.** With `transparent_hugepage` set to `always`, the idle runtime's own memory was 16.3 MB plus what the kernel had in huge pages at that moment, up to 29.5 MB, from the same files. With them
+  off for the process (`prctl(PR_SET_THP_DISABLE)`, kept across `exec`) ten starts of ten read 16.3 to 16.6 MB. So `libkd_memory.so` switches them off. It is loaded after the first few pages are
+  taken, and 2 MB more are often left (18.3); whoever starts the box could do it before `exec` (M3.2). Say with every figure which it was.
 - **T55 Ending a program does not end what it started.** What sway runs with `exec` is in a session of its own, and lives or lies
   dead after sway is gone. Find processes by a mark in their environment, and count *all* of `/proc` when checking for leftovers.
 

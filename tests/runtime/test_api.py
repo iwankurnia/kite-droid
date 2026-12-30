@@ -3,12 +3,14 @@
 import contextlib
 import importlib.util
 import io
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -74,7 +76,7 @@ public class Hears implements android.fake.Listener {
 }
 
 
-def javac(sources: list[Path], into: Path, classpath: Path | None = None) -> None:
+def javac(sources: list[Path], into: Path, classpath: Path | str | None = None) -> None:
     command = ["javac", "--release", "17", "-d", str(into)]
     if classpath:
         command += ["-classpath", str(classpath)]
@@ -194,10 +196,83 @@ class AndroidTest(unittest.TestCase):
             self.assertIn(f"missing: {line}", done.stdout)
 
 
-@unittest.skip("waits for M1.2: the runtime does not start yet")
-class InsideAndroidTest(unittest.TestCase):
-    def test_every_reference_is_there(self):
-        """Run ApiCheck as dex inside the running Android, with build/api.txt and build/classes.txt."""
+# A class of the check's own with one handle for a private field and one for what is nowhere: it shows that
+# handles are counted, and that Android's limits on hidden members are not in our way. With its limits
+# switched on (`-Xhidden-api-policy:enabled`) the private field is refused too; as start.sh starts the
+# runtime, they are off, and no option is needed.
+PROBE = """package org.kitedroid;
+
+import android.app.ActivityThread;
+import android.os.Handler;
+
+public final class HiddenProbe {
+    private static final Hidden.Field<ActivityThread, Handler> PRIVATE =
+            Hidden.field(ActivityThread.class, "sMainThreadHandler");
+    private static final Hidden.Field<ActivityThread, Object> NOWHERE =
+            Hidden.field(ActivityThread.class, "noSuchField");
+}
+"""
+
+
+@dataclass
+class Checker:
+    """ApiCheck as dex, to be run inside Android beside our classes."""
+
+    environment: dict[str, str]
+    folder: Path
+
+    def run(self, classes: list[str]) -> subprocess.CompletedProcess:
+        listed = self.folder / "asked.txt"
+        listed.write_text("".join(f"{name}\n" for name in classes))
+        command = [sys.executable, "platform/logd.py", "--level", "F", "--", "platform/start.sh"]
+        command += ["org.kitedroid.ApiCheck", str(self.folder / "api.txt"), str(listed)]
+        return subprocess.run(
+            command,
+            cwd=ROOT,
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+
+
+@pytest.fixture(scope="module")
+def checker(android_environment, tmp_path_factory) -> Checker:
+    folder = tmp_path_factory.mktemp("check")
+    ours = Path(android_environment["CLASSPATH"])
+    classes = ours.parent / "classes"
+    options = ["--classes", str(classes), "--into", str(folder / "api.txt")]
+    assert api_check.main(options) == 0
+    probe = folder / "HiddenProbe.java"
+    probe.write_text(PROBE)
+    javac([ROOT / "tests/runtime/ApiCheck.java", probe], folder / "classes", f"{classes}:{build.ANDROID}")
+    build.dex(folder / "classes", folder / "check.jar")
+    with_check = {**android_environment, "CLASSPATH": f"{folder / 'check.jar'}:{ours}"}
+    return Checker(with_check, folder)
+
+
+@pytest.mark.in_android
+def test_every_reference_is_there_in_the_running_android(checker):
+    done = checker.run((checker.folder / "classes.txt").read_text().splitlines())
+    assert done.returncode == 0, done.stdout + done.stderr
+    asked = len((checker.folder / "api.txt").read_text().splitlines())
+    assert f"{asked} there, 0 missing" in done.stdout
+    assert " 0 problems" in done.stdout
+
+
+@pytest.mark.in_android
+def test_hidden_handles_are_counted_in_the_running_android(checker):
+    classes = (checker.folder / "classes.txt").read_text().splitlines()
+    # Only our own class is added: the probe's two handles are all it brings.
+    before = checker.run(classes).stdout
+    count = int(re.search(r"(\d+) hidden members asked for", before)[1])
+    done = checker.run([*classes, "org/kitedroid/HiddenProbe"])
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"{count + 2} hidden members asked for, 1 problems" in done.stdout, done.stdout
+    missing = [line for line in done.stdout.splitlines() if line.startswith("missing: ")]
+    assert len(missing) == 1 and "noSuchField" in missing[0], done.stdout
 
 
 if __name__ == "__main__":

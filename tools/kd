@@ -2,13 +2,16 @@
 """Builds and tests kite-droid in containers: no root, and nothing is installed on this computer."""
 
 import argparse
+import contextlib
 import hashlib
+import importlib.util
 import os
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -25,14 +28,18 @@ DOCKERFILES = {
 }
 # The graphics chip's render node: the only device a container may get.
 RENDER_NODE = Path("/dev/dri/renderD128")
+# Android, once `kd fetch` has unpacked it.
+ANDROID_SYSTEM = ROOT / "cache/android/system"
 # The only folders a container may write to.
 WRITABLE = ("build", "cache")
+# What a container that runs Android must have in the environment (platform/start.sh).
+OUR_CLASSES = f"{INSIDE}/build/kite-droid.jar"
+# Android's linker loads a library only from its own folders, from /data, or from memory (T57).
+OUR_LIBRARIES = "/data/kitedroid"
 # pytest's exit code when it was left with no test to run.
 NO_TESTS = 5
 # What `clean` removes.
 MADE = ("build", "cache", "out")
-# Commands the plan brings later, with the step that does.
-LATER = {"run": "M1.2"}
 
 
 class Problem(Exception):
@@ -84,6 +91,59 @@ class Engine:
             # Input is passed on; a terminal is asked for only where there is one.
             line += ["--interactive", *(["--tty"] if sys.stdin.isatty() else [])]
         return [*line, image, *command]
+
+    def sealed(self, name: str = "") -> list[str]:
+        """The start of a container that has Android's programs in it: no network, no capability and no
+        way to gain one."""
+        line = [self.name, "run", "--rm", "--pull", "never", "--network", "none"]
+        line += ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+        # User 0 inside, which without root is the person outside: bionic takes the property file only from
+        # user 0.
+        line += ["--user", "0:0", "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1"]
+        return [*line, "--name", name] if name else line
+
+    def prepare_command(self, image: str, root: Path) -> list[str]:
+        """For platform/prepare.py: it sees the repository, and may write cache/prepared alone."""
+        line = self.sealed()
+        line += ["--volume", f"{root}:{INSIDE}:ro"]
+        line += ["--volume", f"{root}/cache/prepared:{INSIDE}/cache/prepared"]
+        line += android_folders(root)
+        # Android's tool writes the linker configuration here, and the compiler sends its messages there.
+        for scratch in ("/linkerconfig", "/data", "/dev/socket"):
+            line += ["--tmpfs", scratch]
+        return [*line, "--workdir", INSIDE, image, "python3", "platform/prepare.py"]
+
+    def android_command(
+        self,
+        image: str,
+        command: list[str],
+        root: Path,
+        prepared: Path,
+        shown: tuple[str, ...] = ("",),
+        name: str = "",
+    ) -> list[str]:
+        """A container that Android runs in. It sees the folders of the repository in `shown` (all of it,
+        unless told) and can change nothing but its own scratch folders."""
+        line = self.sealed(name)
+        # A mount needs its source to be there.
+        (root / "build/native").mkdir(parents=True, exist_ok=True)
+        for folder in shown:
+            line += ["--volume", f"{root / folder}:{Path(INSIDE) / folder}:ro"]
+        line += android_folders(root)
+        line += ["--tmpfs", "/data", "--tmpfs", "/dev/socket"]
+        line += ["--volume", f"{root}/build/native:{OUR_LIBRARIES}:ro"]
+        line += ["--volume", f"{prepared}/linkerconfig:/linkerconfig:ro"]
+        line += ["--volume", f"{prepared}/boot:/data/boot:ro"]
+        line += ["--volume", f"{prepared}/properties:/dev/__properties__:ro"]
+        inside = Path(INSIDE) / prepared.relative_to(root)
+        for setting in (f"KD_PREPARED={inside}", f"KD_NATIVE={OUR_LIBRARIES}", f"CLASSPATH={OUR_CLASSES}"):
+            line += ["--env", setting]
+        return [*line, "--workdir", INSIDE, image, *command]
+
+
+def android_folders(root: Path) -> list[str]:
+    android = root / "cache/android"
+    return ["--volume", f"{android}/system:/system:ro", "--volume", f"{android}/apex:/apex:ro"]
 
 
 def rootless(name: str) -> bool:
@@ -139,11 +199,16 @@ def command_line(
     gpu: bool = False,
     name: str = "",
 ) -> list[str]:
-    """What starts that container, its image and the writable folders made ready."""
-    image = build_image(engine, root, kind)
+    """What starts that container, its image and the writable folders made ready.
+
+    `kind` is one of DOCKERFILES, or `android`: the build image with Android in it, sealed.
+    """
+    image = build_image(engine, root, "build" if kind == "android" else kind)
     for folder in WRITABLE:
         # Made here, so that the engine does not make them as another user (T40).
         (root / folder).mkdir(exist_ok=True)
+    if kind == "android":
+        return engine.android_command(image, command, root, prepared_folder(engine, root), name=name)
     return engine.run_command(image, command, root, typed, online, gpu, name)
 
 
@@ -173,8 +238,9 @@ class Part:
 class Running:
     name: str
     client: subprocess.Popen
-    # A file, not a pipe: a part that says much must not wait until it is its turn to be read.
-    said: IO[bytes]
+    # A file, not a pipe: a part that says much must not wait until it is its turn to be read. None where
+    # the words go straight to the screen.
+    said: IO[bytes] | None = None
 
 
 def remove(engine: Engine, running: list[Running]) -> None:
@@ -205,11 +271,43 @@ def interrupted(number: int, frame: object) -> None:
     raise KeyboardInterrupt
 
 
+@contextlib.contextmanager
+def outliving_none(engine: Engine) -> Iterator[list[Running]]:
+    """A list for the containers that are started. Ctrl+C, a closed terminal and `kill` end them before
+    `kd` leaves, and so does any other way out.
+
+    Each client needs a session of its own: Ctrl+C then reaches `kd` alone, which ends the containers.
+    """
+    ending = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    before = {number: signal.getsignal(number) for number in ending}
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        # One that is ignored (`nohup`) stays ignored.
+        if before[number] == signal.SIG_DFL:
+            signal.signal(number, interrupted)
+    running: list[Running] = []
+    try:
+        yield running
+    finally:
+        # A second Ctrl+C must not stop the tidying up.
+        for number in ending:
+            signal.signal(number, signal.SIG_IGN)
+        remove(engine, running)
+        for one in running:
+            if one.said:
+                one.said.close()
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
+def exit_code(code: int) -> int:
+    """As a shell counts it: 128 and the signal, if a signal ended it."""
+    return code if code >= 0 else 128 - code
+
+
 def at_once(parts: list[Part], root: Path = ROOT) -> list[int]:
     """Runs all the parts at the same time and gives their exit codes.
 
-    What each says is printed whole, in the order given. Ctrl+C, a closed terminal and `kill` end every
-    container before `kd` leaves.
+    What each says is printed whole, in the order given.
     """
     engine = find_engine()
     # Images that are missing are built here, one after another, with their messages on the screen.
@@ -219,41 +317,40 @@ def at_once(parts: list[Part], root: Path = ROOT) -> list[int]:
         for name, part in named
     ]
     print(f"Running at the same time: {', '.join(part.title for part in parts)}", flush=True)
-    ending = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-    before = {number: signal.getsignal(number) for number in ending}
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        # One that is ignored (`nohup`) stays ignored.
-        if before[number] == signal.SIG_DFL:
-            signal.signal(number, interrupted)
-    running: list[Running] = []
     codes = []
-    try:
+    with outliving_none(engine) as running:
         for name, line in lines:
-            said = tempfile.TemporaryFile()  # noqa: SIM115 - closed below, with all the others
-            # A session of its own: Ctrl+C reaches `kd` alone, which then ends the containers itself.
+            said = tempfile.TemporaryFile()  # noqa: SIM115 - closed by outliving_none
             client = subprocess.Popen(
                 line, stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
             )
             running.append(Running(name, client, said))
         for part, one in zip(parts, running, strict=True):
-            code = one.client.wait()
-            codes.append(code if code >= 0 else 128 - code)
+            codes.append(exit_code(one.client.wait()))
             one.said.seek(0)
             print(f"\n== {part.title} ==")
             print(one.said.read().decode(errors="replace"), end="", flush=True)
-    finally:
-        # A second Ctrl+C must not stop the tidying up.
-        for number in ending:
-            signal.signal(number, signal.SIG_IGN)
-        remove(engine, running)
-        for one in running:
-            one.said.close()
-        for number, handler in before.items():
-            signal.signal(number, handler)
     failed = [part.title for part, code in zip(parts, codes, strict=True) if code not in (0, NO_TESTS)]
     if failed:
         print(f"\nFailed: {', '.join(failed)}", flush=True)
     return codes
+
+
+def prepared_folder(engine: Engine, root: Path = ROOT) -> Path:
+    """What Android needs beside its own files, made now if it is not there (platform/prepare.py)."""
+    spec = importlib.util.spec_from_file_location("kd_prepare", root / "platform/prepare.py")
+    prepare = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prepare)
+    try:
+        target = prepare.folder(root)
+    except prepare.Problem as problem:
+        raise Problem(str(problem)) from None
+    if not target.is_dir():
+        image = build_image(engine, root, "build")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if subprocess.run(engine.prepare_command(image, root), check=False).returncode:
+            raise Problem("Android could not be prepared; the messages are above.")
+    return target
 
 
 def build(arguments: argparse.Namespace) -> int:
@@ -293,8 +390,11 @@ def test(arguments: argparse.Namespace) -> int:
     if arguments.name:
         java.command.append(arguments.name)
     # The desktop's tests have an image of their own, and only those that ask for it get the graphics chip.
+    # Without Android the tests that run inside it say in the build container why they are skipped.
+    android = "android" if ANDROID_SYSTEM.is_dir() else "build"
     tests = [
-        Part("tests", [*pytest, "tests", "--ignore=tests/desk", *pick]),
+        Part("tests", [*pytest, "tests", "--ignore=tests/desk", "-m", "not in_android", *pick]),
+        Part("Android tests", [*pytest, "tests/runtime", "-m", "in_android", *pick], android),
         Part("desktop tests", [*pytest, "tests/desk", "-m", "not needs_gpu", *pick], "desk"),
         Part(
             "graphics chip tests",
@@ -377,9 +477,27 @@ def clean(arguments: argparse.Namespace, root: Path = ROOT) -> int:
     return 0
 
 
-def later(arguments: argparse.Namespace) -> int:
-    print(f"kd {arguments.command} comes with {LATER[arguments.command]}.", file=sys.stderr)
-    return 2
+def run(arguments: argparse.Namespace, root: Path = ROOT) -> int:
+    """Starts a class of ours in Android's runtime; what it prints and logs comes to this screen."""
+    if not arguments.start:
+        if not arguments.package:
+            print("kd run: say what to start: --class CLASS", file=sys.stderr)
+        else:
+            print("kd run APP.apk comes with M1.5.", file=sys.stderr)
+        return 2
+    engine = find_engine()
+    if not (root / "build/kite-droid.jar").is_file():
+        raise Problem("our classes are not built: run tools/kd build")
+    prepared = prepared_folder(engine, root)
+    image = build_image(engine, root, "build")
+    inside = ["python3", "platform/logd.py", "--level", arguments.log, "--", "platform/start.sh"]
+    name = f"{PREFIX}run-{os.getpid()}"
+    shown = ("platform", "build", str(prepared.relative_to(root)))
+    line = engine.android_command(image, [*inside, *arguments.start], root, prepared, shown, name)
+    with outliving_none(engine) as running:
+        client = subprocess.Popen(line, stdin=subprocess.DEVNULL, start_new_session=True)
+        running.append(Running(name, client))
+        return exit_code(client.wait())
 
 
 def parser() -> argparse.ArgumentParser:
@@ -400,8 +518,18 @@ def parser() -> argparse.ArgumentParser:
     add("clean", clean, "remove everything that was downloaded or built").add_argument(
         "--yes", action="store_true", help="do not ask"
     )
-    for name, step in LATER.items():
-        add(name, later, f"comes with {step}").add_argument("rest", nargs=argparse.REMAINDER)
+    starting = add("run", run, "start an app, or a class of ours, inside Android")
+    starting.add_argument("package", nargs="?", metavar="APP.apk", help="comes with M1.5")
+    starting.add_argument(
+        "--log", default="W", choices=list("VDIWEF"), help="the least of Android's log that is shown"
+    )
+    starting.add_argument(
+        "--class",
+        dest="start",
+        nargs=argparse.REMAINDER,
+        metavar="CLASS",
+        help="a class with `main`, and after it what Android gets as arguments: keep this last",
+    )
     return top
 
 

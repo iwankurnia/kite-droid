@@ -37,6 +37,9 @@ int memfd_create(const char *name, unsigned flags);
 int pause(void);
 long syscall(long number, ...);
 
+// sys/prctl.h
+int prctl(int option, ...);
+
 // sys/ioctl.h. The number is an int in Bionic, not a long.
 int ioctl(int fd, int request, ...);
 

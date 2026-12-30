@@ -27,7 +27,7 @@ Proof: App.java (`get`, `put`, `call`)
 **Done when** `tools/kd test java` passes for: private field in a superclass, static method, missing member's message, original exception.
 
 ## M1.2 The runtime starts
-Status: doing
+Status: done
 Needs: M0.4, M0.5, M1.3
 Model: Sonnet, then review
 Proof: scripts/props.py, scripts/bcp.py, scripts/bootimg.sh, scripts/logd.py, scripts/ap.sh, scripts/box.sh, scripts/setup.sh
@@ -36,14 +36,14 @@ Proof: scripts/props.py, scripts/bcp.py, scripts/bootimg.sh, scripts/logd.py, sc
 
 **Read** T1 to T9
 
-**Files** `platform/props.py`, `platform/props.toml`, `platform/bootclasspath.py`, `platform/prepare.py`, `platform/logd.py`, `platform/start.sh`, `runtime/java/org/kitedroid/BootImage.java`, `tools/kd` (`run`), `tests/unit/test_props.py`, `test_bootclasspath.py`, `test_logd.py`, `test_prepare.py`, `tests/unit/java/BootImageTest.java`, `tests/runtime/test_start.py`
+**Files** `platform/props.py`, `platform/props.toml`, `platform/bootclasspath.py`, `platform/prepare.py`, `platform/logd.py`, `platform/start.sh`, `runtime/java/org/kitedroid/BootImage.java`, `runtime/native/memory.c`, `tools/kd` (`run`), `tests/unit/test_props.py`, `test_bootclasspath.py`, `test_logd.py`, `test_prepare.py`, `tests/unit/java/BootImageTest.java`, `tests/runtime/test_start.py`
 
 **Do**
 1. `props.py`: from `build.prop` files plus `platform/props.toml` (ours) to one property file. Port the layout from the proof with names for every offset. The product is "kite-droid", its fingerprint starts with `kite-droid/`: honest, never a phone's.
 2. `bootclasspath.py`: read the `.pb` lists (T5).
 3. `prepare.py`: linker configuration with Android's own tool, then the boot image, into `cache/prepared/<hash of inputs>/`. Skip when present.
 4. `logd.py`: listen, write text with level and tag, filter by level.
-5. `start.sh`: the environment (`ANDROID_ROOT`, `ANDROID_DATA`, `ANDROID_ART_ROOT`, `ANDROID_I18N_ROOT`, `ANDROID_TZDATA_ROOT`, `BOOTCLASSPATH`, `DEX2OATBOOTCLASSPATH`), then `app_process64 -Ximage:... -Xnorelocate /system/bin org.kitedroid.Main`.
+5. `start.sh`: the environment (`ANDROID_ROOT`, `ANDROID_DATA`, `ANDROID_ART_ROOT`, `ANDROID_I18N_ROOT`, `ANDROID_TZDATA_ROOT`, `BOOTCLASSPATH`, `DEX2OATBOOTCLASSPATH`), then `app_process64 -Xgc:CC -Ximage:... -Xnorelocate /system/bin org.kitedroid.Main`.
 6. Finish M0.4's `ApiCheck` test, now that it can run: `ApiCheck build/api.txt build/classes.txt`, with `kite-droid.jar` on its class path.
 
 **Watch out** Always read the log listener's output when a start fails; the process itself says nothing. An unknown option to `dex2oat64` makes it end in 0.2 s without an image. Check in the log that the boot image is used, or everything still works, only slower and heavier.

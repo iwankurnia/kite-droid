@@ -1,0 +1,41 @@
+#!/bin/sh
+# Starts a class in Android's runtime: start.sh CLASS [arguments]. It runs inside the container or box that
+# has Android's folders at /system and /apex and what platform/prepare.py made at /linkerconfig, /data/boot
+# and /dev/__properties__.
+#
+# CLASSPATH   our dex (and more to test)
+# KD_PREPARED the folder prepare.py made, for the class paths
+# KD_NATIVE   our libraries for Android's side (build/native)
+# KD_BOOT     where the boot image is, if not /data/boot
+set -eu
+: "${CLASSPATH:?the jar to run}" "${KD_PREPARED:?the folder that platform/prepare.py made}"
+: "${KD_NATIVE:?the folder with our libraries for Android}"
+boot=${KD_BOOT:-/data/boot}
+# Ours, loaded before Android's own. Without a binder driver the runtime ends before our first class
+# (ProcessState): the first stands in for one. The second keeps the kernel from handing out huge pages (T58).
+preload=
+for library in libkd_binder.so libkd_memory.so; do
+    if [ ! -f "$KD_NATIVE/$library" ]; then
+        echo "start.sh: $KD_NATIVE/$library is not there: run tools/kd build" >&2
+        exit 2
+    fi
+    preload=$preload${preload:+:}$KD_NATIVE/$library
+done
+
+# shellcheck source=/dev/null
+. "$KD_PREPARED/environment" # BOOTCLASSPATH, DEX2OATBOOTCLASSPATH
+export BOOTCLASSPATH DEX2OATBOOTCLASSPATH
+export ANDROID_ROOT=/system
+export ANDROID_DATA=/data
+export ANDROID_ART_ROOT=/apex/com.android.art
+export ANDROID_I18N_ROOT=/apex/com.android.i18n
+export ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+
+# Where the runtime keeps what it compiles; without it every start warns.
+mkdir -p "$ANDROID_DATA/dalvik-cache/x86_64"
+
+# -Xgc:CC is what the boot image was compiled for (T3). Without -Xnorelocate the runtime makes its own,
+# moved copy of the image: 14 MB more for every app (T4).
+# Set for this program alone: the desktop's own programs, such as a shell's tools, cannot load it.
+LD_PRELOAD=$preload exec /system/bin/app_process64 -Xgc:CC "-Ximage:$boot/boot.art" -Xnorelocate \
+    "-Dkitedroid.boot.image=$boot/boot.art" /system/bin "$@"

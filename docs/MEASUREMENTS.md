@@ -9,7 +9,7 @@ Everything here was a first screen or a few presses, without an account. The cam
 
 | What | PSS | Own |
 |---|---|---|
-| the runtime alone | 33 MB | |
+| the runtime alone (started by `dalvikvm64`, not by `app_process64`) | 33 MB | |
 | small test app, drawn on the processor, in use | 62 MB | 30 MB |
 | three of those together | 110 MB | |
 | Telegram, first screen, drawn on the processor | 110 MB | 43 MB |
@@ -63,3 +63,48 @@ Shattered Pixel Dungeon, Telegram, WhatsApp. Later rounds added Fossify Music, O
 **Graphics buffers are missing from every memory figure above.** On a computer whose chip uses the main memory they are real memory: three pictures of 1920 × 1080 are 25 MB. M8.1 counts them.
 
 A real speaker, microphone, camera or screen; anything after signing in; battery life; an AMD or NVIDIA chip; any other distribution; hours of use.
+
+# Measurements of kite-droid
+
+## The runtime alone (M1.2, 2026-12-30)
+
+`app_process64` with our boot image and the binder stand-in, `Main --stay`, nothing else in it. The same laptop, `transparent_hugepage` set to `always`.
+
+| What | Result |
+|---|---|
+| own memory (private dirty), one alone | 16.3 MB + its huge pages; read between 16.3 and 29.5 MB |
+| by group, without huge pages | boot image 7.0, native libraries 4.8, unnamed (Java and native heap, tables) 4.4 to 4.7 |
+| the group that moves | unnamed: 4.4 to 15.5 MB. The other two stayed to 0.1 MB |
+| PSS, one alone | 122 MB (132 at 27.4 own) |
+| private clean, one alone | 104 to 106 MB |
+| three at once | 166 MB PSS together (61, 53, 53); private clean under 2 MB each |
+| 30 s idle | 1 wake-up, no processor time, 9 threads |
+| start to the printed line | 0.12 s inside the container; `kd run` 0.7 s; the first time 3.8 s (3.1 s of it preparing) |
+| boot image | 41 MB, 14 of the 52 boot jars |
+
+Huge pages: for a while every one of some thirty starts read 27.4 to 27.7 MB; later the same evening five read 16.3, 18.3, 18.3, 20.3 and 18.3; with `PR_SET_THP_DISABLE`, 16.3 to 16.6 in ten starts.
+
+With and without them, by turns in one container (`libkd_memory.so` left out or in; middle values):
+
+| | huge pages | without |
+|---|---|---|
+| own memory, 6 starts | 27.4 MB (18.3 to 27.4) | 18.3 MB (16.3 to 18.6) |
+| PSS | 132 MB | 124 MB |
+| start to the end of `Main`, 12 starts | 126 ms | 126 ms |
+| make 600,000 small objects | 3.7 ms | 3.7 ms |
+| follow 3 million links in random order | 257 ms (92 to 272) | 269 ms (121 to 276) |
+| make 200,000 arrays of 2 KB | 28 ms | 29 ms |
+
+Kept: 9 MB less, and nothing slower by more than the runs differ among themselves.
+
+Where the 105 MB of clean file pages are (what Linux can drop, and processes share):
+
+| Files | Resident | Why |
+|---|---|---|
+| Android's libraries | 45 MB (`libart` 7.8 of 14, `hwui` 2.1 of 12) | touched as they load |
+| boot jars in the image (14, 63 MB on disk) | 29 MB (`framework.jar` 22 of 43) | |
+| boot jars outside the image (38, 12.5 MB) | 12.3 MB: all of them | ART checks each whole file at every start: with `-Xverify:none` (a trial, not for use) 5.7 MB |
+| boot image | 17 MB | |
+
+Reading ahead: 134 `madvise(WILLNEED)` calls, about 16 MB, all on the boot image's `.oat` files. That fills the page cache, not the process's tables, so it is no direct part of the figures above. No
+`MAP_POPULATE`. The linker's own calls could not be seen this way, and `-Xnorelocate` was not varied (without it, 14 MB more: T4). Reducing any of this is M8: more jars in the boot image would spare the check.
