@@ -72,6 +72,8 @@ of their group with the next free number, and never reuse a number.
 - **T41 An empty setting is still set.** `SOFT=` counted as "on". Compare with a value.
 - **T42 The community image is a TV edition.** Its default theme lays bars over the content. Google's build (D1) is a phone edition. Test screens bring their own theme all the same.
 - **T43 Memory of one app alone looks high.** Shared parts count fully for one app. Compare *own* memory, and six apps together.
+- **T48 `docker` may be Podman.** Where the `docker` command talks to Podman's socket, it still refuses `--userns=keep-id`
+  (`invalid USER mode`). `tools/kd` chooses by the command it runs, not by what is behind it: `--user 0:0` for `docker`, which without root is the person outside.
 
 ## Changes within Android 17
 

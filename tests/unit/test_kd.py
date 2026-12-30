@@ -1,0 +1,178 @@
+"""What `tools/kd` asks of the container engine. No engine is needed: its calls are replaced."""
+
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+loader = importlib.machinery.SourceFileLoader("kd", str(ROOT / "tools/kd"))
+kd = importlib.util.module_from_spec(importlib.util.spec_from_loader("kd", loader))
+sys.modules["kd"] = kd
+loader.exec_module(kd)
+
+ROOTLESS = {"podman": "true\n", "docker": '["name=seccomp,profile=default","name=rootless"]\n'}
+ROOTFUL = {"podman": "false\n", "docker": '["name=seccomp,profile=default"]\n'}
+
+
+class EngineTest(unittest.TestCase):
+    def find(self, installed: dict[str, str], environment: dict[str, str] | None = None, user: int = 1000):
+        """`installed` maps an engine's name to what its `info` prints."""
+
+        def info(command, **options):
+            return subprocess.CompletedProcess(command, 0, installed[command[0]], "")
+
+        with (
+            mock.patch.object(kd.shutil, "which", lambda name: name if name in installed else None),
+            mock.patch.object(kd.subprocess, "run", info),
+            mock.patch.object(kd.os, "getuid", lambda: user),
+            mock.patch.dict(os.environ, environment or {}, clear=True),
+        ):
+            return kd.find_engine()
+
+    def test_podman_comes_first(self):
+        self.assertEqual(self.find(ROOTLESS).name, "podman")
+
+    def test_docker_when_it_is_the_only_one(self):
+        self.assertEqual(self.find({"docker": ROOTLESS["docker"]}).name, "docker")
+
+    def test_one_with_root_is_passed_over(self):
+        self.assertEqual(self.find({**ROOTLESS, "podman": ROOTFUL["podman"]}).name, "docker")
+
+    def test_override(self):
+        self.assertEqual(self.find(ROOTLESS, {"KD_ENGINE": "docker"}).name, "docker")
+
+    def test_empty_override_is_not_set(self):
+        self.assertEqual(self.find(ROOTLESS, {"KD_ENGINE": ""}).name, "podman")
+
+    def test_refusals(self):
+        cases = {
+            "without root": (ROOTFUL, {}, 1000),
+            "tried: docker": ({"podman": ROOTLESS["podman"]}, {"KD_ENGINE": "docker"}, 1000),
+            "KD_ENGINE is 'lxc'": (ROOTLESS, {"KD_ENGINE": "lxc"}, 1000),
+            "without sudo": (ROOTLESS, {}, 0),
+        }
+        for expected, (installed, environment, user) in cases.items():
+            with self.subTest(expected), self.assertRaisesRegex(kd.Problem, expected):
+                self.find(installed, environment, user)
+
+
+class RunCommandTest(unittest.TestCase):
+    def command(self, engine: str) -> list[str]:
+        return kd.Engine(engine).run_command("kite-droid-build:abc", ["true"], Path("/r"))
+
+    def test_sealed(self):
+        line = self.command("podman")
+        self.assertIn("--rm", line)
+        self.assertEqual(line[line.index("--network") + 1], "none")
+        volumes = [line[i + 1] for i, word in enumerate(line) if word == "--volume"]
+        self.assertEqual(volumes, ["/r:/src:ro", "/r/build:/src/build", "/r/cache:/src/cache"])
+        self.assertEqual(line[-2:], ["kite-droid-build:abc", "true"])
+
+    def test_files_belong_to_the_caller(self):
+        podman = self.command("podman")
+        self.assertIn("--userns=keep-id", podman)
+        self.assertIn(f"{os.getuid()}:{os.getgid()}", podman)
+        docker = self.command("docker")
+        self.assertNotIn("--userns=keep-id", docker)
+        self.assertEqual(docker[docker.index("--user") + 1], "0:0")
+
+    def test_a_shell_takes_input_with_or_without_a_terminal(self):
+        for terminal in (True, False):
+            with (
+                self.subTest(terminal=terminal),
+                mock.patch.object(kd.sys.stdin, "isatty", return_value=terminal),
+            ):
+                line = kd.Engine("podman").run_command("image", ["bash"], Path("/r"), typed=True)
+                self.assertIn("--interactive", line)
+                self.assertEqual("--tty" in line, terminal)
+
+
+class CommandTest(unittest.TestCase):
+    def quiet(self, function, *arguments) -> tuple[int, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = function(*arguments)
+        return code, out.getvalue() + err.getvalue()
+
+    def test_later_commands(self):
+        for words in (["fetch"], ["run", "app.apk", "--picture", "x.png"]):
+            with self.subTest(words[0]):
+                code, said = self.quiet(kd.main, words)
+                self.assertEqual(code, 2)
+                self.assertIn(f"comes with {kd.LATER[words[0]]}", said)
+
+    def test_tag_follows_the_dockerfile(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dockerfile = Path(folder) / "Dockerfile"
+            dockerfile.write_text("FROM a\n")
+            first = kd.image_name("build", dockerfile)
+            self.assertEqual(kd.image_name("build", dockerfile), first)
+            dockerfile.write_text("FROM b\n")
+            self.assertNotEqual(kd.image_name("build", dockerfile), first)
+            self.assertRegex(first, r"^kite-droid-build:[0-9a-f]{12}$")
+
+
+class CleanTest(unittest.TestCase):
+    def clean(self, root: Path, answer: str, yes: bool = False) -> tuple[list[tuple], str]:
+        removed: list[tuple] = []
+        listed = "localhost/kite-droid-build:abc\t1 GB\ndocker.io/library/debian:trixie\t124 MB\n"
+
+        def output(engine, *arguments):
+            if arguments[0] == "images":
+                return listed
+            removed.append(arguments)
+            return ""
+
+        said = io.StringIO()
+        with (
+            mock.patch.object(kd, "find_engine", lambda: kd.Engine("podman")),
+            mock.patch.object(kd.Engine, "output", output),
+            mock.patch("builtins.input", lambda question: answer),
+            contextlib.redirect_stdout(said),
+        ):
+            kd.clean(kd.argparse.Namespace(yes=yes), root)
+        return removed, said.getvalue()
+
+    def made(self, folder: str) -> Path:
+        root = Path(folder)
+        for name in (*kd.MADE, "docs"):
+            (root / name).mkdir()
+            (root / name / "file").write_text("x")
+        return root
+
+    def test_no_keeps_everything(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.made(folder)
+            removed, said = self.clean(root, "")
+            self.assertEqual(removed, [])
+            self.assertTrue((root / "build/file").exists())
+            self.assertIn("kite-droid-build:abc", said)
+
+    def test_yes_removes_only_ours(self):
+        for answer, yes in (("y", False), ("", True)):
+            with self.subTest(yes=yes), tempfile.TemporaryDirectory() as folder:
+                root = self.made(folder)
+                removed, _ = self.clean(root, answer, yes)
+                self.assertEqual(removed, [("rmi", "localhost/kite-droid-build:abc")])
+                self.assertEqual(sorted(p.name for p in root.iterdir()), ["docs"])
+
+    def test_a_linked_folder_loses_only_the_link(self):
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as elsewhere:
+            (Path(elsewhere) / "kept").write_text("x")
+            root = Path(folder)
+            (root / "cache").symlink_to(elsewhere)
+            self.clean(root, "y")
+            self.assertFalse((root / "cache").is_symlink())
+            self.assertTrue((Path(elsewhere) / "kept").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

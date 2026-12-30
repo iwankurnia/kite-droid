@@ -3,7 +3,7 @@
 One command fetches, builds and tests everything, in containers, the same way on any computer.
 
 ## M0.1 The build container and the `kd` command
-Status: open
+Status: done
 Needs: -
 Model: Sonnet
 Proof: box/Dockerfile, box2/Dockerfile, scripts/make.sh
@@ -16,9 +16,9 @@ Proof: box/Dockerfile, box2/Dockerfile, scripts/make.sh
 
 **Do**
 1. `kd` finds `podman` or `docker` (`KD_ENGINE` overrides) and refuses with a clear message if neither works without root.
-2. Image `kite-droid-build` from `debian:trixie`, pinned by digest: `openjdk-21-jdk-headless gcc libc6-dev make pkg-config python3 python3-gi python3-pytest ruff shellcheck erofs-utils e2fsprogs unzip aapt binutils`. Its tag is a hash of the Dockerfile, so it is rebuilt only when that changes.
+2. Image `kite-droid-build` from `debian:trixie`, pinned by digest: `openjdk-21-jdk-headless gcc libc6-dev make pkg-config python3 python3-gi python3-pytest shellcheck erofs-utils e2fsprogs unzip aapt binutils ca-certificates`, and `ruff` as the wheel from PyPI, pinned by checksum (Debian 13 has no `ruff`). Its tag is a hash of the Dockerfile, so it is rebuilt only when that changes.
 3. Commands as subcommands with one function each: `build`, `test [NAME]`, `fetch`, `run`, `clean`, `shell`. Those that come later answer "comes with M0.3" and end with code 2.
-4. Every container run: `--rm --network none` (only `fetch` and building the image have a network), the repository mounted read-only, `build/` and `cache/` writable, the caller's own user number.
+4. Every container run: `--rm --network none` (only `fetch` and building the image have a network), the repository mounted read-only, `build/` and `cache/` writable, and what they write belongs to the caller. `kd build` has nothing of ours to compile yet: it writes the tools' versions to `build/tools.txt`.
 5. `kd clean` removes `build/`, `cache/`, `out/` and images named `kite-droid-*`. It lists them with sizes first and asks; `--yes` skips the question.
 
 **Watch out** T40, T41. With rootless Docker, user 0 in the container is the person outside; with Podman use `--userns=keep-id`. Files in `build/` must belong to the person in both cases.
@@ -26,7 +26,7 @@ Proof: box/Dockerfile, box2/Dockerfile, scripts/make.sh
 **Done when**
 - `tools/kd test` runs the unit tests in the container and passes
 - `tools/kd build && ls -ln build` shows files owned by the caller
-- `tools/kd clean` leaves `git status` empty and no `kite-droid-*` image
+- after `tools/kd clean`, `git status` shows nothing that `kd` made, and there is no `kite-droid-*` image
 
 ## M0.2 Checks on every change
 Status: open

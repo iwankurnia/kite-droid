@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Builds and tests kite-droid in containers: no root, and nothing is installed on this computer."""
+
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PREFIX = "kite-droid-"
+# Where the repository appears inside a container.
+INSIDE = "/src"
+# The only folders a container may write to.
+WRITABLE = ("build", "cache")
+# What `clean` removes.
+MADE = ("build", "cache", "out")
+# Commands the plan brings later, with the step that does.
+LATER = {"fetch": "M0.3", "run": "M1.2"}
+
+
+class Problem(Exception):
+    """Something the person can act on. The message says what was attempted and what to do."""
+
+
+@dataclass
+class Engine:
+    name: str
+
+    def output(self, *arguments: str) -> str:
+        done = subprocess.run([self.name, *arguments], capture_output=True, text=True, check=False)
+        if done.returncode:
+            raise Problem(f"`{self.name} {' '.join(arguments)}` failed:\n{done.stderr.strip()}")
+        return done.stdout
+
+    def user_options(self) -> list[str]:
+        """Options that make what a container writes belong to the person who ran `kd`."""
+        if self.name == "podman":
+            return ["--userns=keep-id", "--user", f"{os.getuid()}:{os.getgid()}"]
+        # Rootless Docker (and Podman behind the `docker` command): user 0 inside is the person outside.
+        return ["--user", "0:0"]
+
+    def run_command(self, image: str, command: list[str], root: Path, typed: bool = False) -> list[str]:
+        line = [self.name, "run", "--rm", "--pull", "never", "--network", "none", *self.user_options()]
+        line += ["--volume", f"{root}:{INSIDE}:ro"]
+        for folder in WRITABLE:
+            line += ["--volume", f"{root / folder}:{INSIDE}/{folder}"]
+        line += ["--workdir", INSIDE, "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1"]
+        if typed:
+            # Input is passed on; a terminal is asked for only where there is one.
+            line += ["--interactive", *(["--tty"] if sys.stdin.isatty() else [])]
+        return [*line, image, *command]
+
+
+def rootless(name: str) -> bool:
+    question = {"podman": "{{.Host.Security.Rootless}}", "docker": "{{json .SecurityOptions}}"}[name]
+    command = [name, "info", "--format", question]
+    answer = subprocess.run(command, capture_output=True, text=True, check=False)
+    wanted = "true" if name == "podman" else "name=rootless"
+    return answer.returncode == 0 and wanted in answer.stdout
+
+
+def find_engine() -> Engine:
+    if os.getuid() == 0:
+        raise Problem("kd does not run as root. Start it as your normal user, without sudo.")
+    # An empty KD_ENGINE counts as not set (T41).
+    chosen = os.environ.get("KD_ENGINE", "")
+    if chosen not in ("", "podman", "docker"):
+        raise Problem(f"KD_ENGINE is '{chosen}'. Set it to 'podman' or 'docker', or leave it unset.")
+    names = [chosen] if chosen else ["podman", "docker"]
+    for name in names:
+        if shutil.which(name) and rootless(name):
+            return Engine(name)
+    raise Problem(
+        f"No container engine works without root (tried: {', '.join(names)}). Install Podman, or set up"
+        f" rootless Docker (https://docs.docker.com/engine/security/rootless/). `{names[0]} info` shows what"
+        " is wrong."
+    )
+
+
+def image_name(kind: str, dockerfile: Path) -> str:
+    return f"{PREFIX}{kind}:{hashlib.sha256(dockerfile.read_bytes()).hexdigest()[:12]}"
+
+
+def build_image(engine: Engine, root: Path) -> str:
+    """The build image for the Dockerfile as it is now; made only if it does not exist yet."""
+    dockerfile = root / "tools/container/Dockerfile"
+    image = image_name("build", dockerfile)
+    found = subprocess.run([engine.name, "image", "inspect", image], capture_output=True, check=False)
+    if found.returncode:
+        print(f"Building the image {image} (once per change of its Dockerfile)", flush=True)
+        command = [engine.name, "build", "--tag", image, "--file", str(dockerfile), str(dockerfile.parent)]
+        if subprocess.run(command, check=False).returncode:
+            raise Problem(f"Building {image} failed; the engine's messages are above.")
+    return image
+
+
+def in_container(command: list[str], root: Path = ROOT, typed: bool = False) -> int:
+    engine = find_engine()
+    image = build_image(engine, root)
+    for folder in WRITABLE:
+        # Made here, so that the engine does not make them as another user (T40).
+        (root / folder).mkdir(exist_ok=True)
+    return subprocess.run(engine.run_command(image, command, root, typed), check=False).returncode
+
+
+def build(arguments: argparse.Namespace) -> int:
+    # There is nothing of our own to compile yet: record which tools later builds will use.
+    script = (
+        "{ javac --version; gcc --version | head -n 1; python3 --version; ruff --version; } > build/tools.txt"
+        " && cat build/tools.txt"
+    )
+    return in_container(["bash", "-o", "pipefail", "-c", script])
+
+
+def test(arguments: argparse.Namespace) -> int:
+    command = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "tests"]
+    if arguments.name:
+        command += ["-k", arguments.name]
+    return in_container(command)
+
+
+def shell(arguments: argparse.Namespace) -> int:
+    return in_container(["bash"], typed=True)
+
+
+def size_of(path: Path) -> int:
+    """Bytes in a folder, links not followed."""
+    if path.is_symlink():
+        return path.lstat().st_size
+    total = 0
+    for folder, folders, files in os.walk(path):
+        total += sum((Path(folder) / name).lstat().st_size for name in folders + files)
+    return total
+
+
+def readable(size: float) -> str:
+    for unit in ("B", "kB", "MB", "GB"):
+        if size < 1000 or unit == "GB":
+            break
+        size /= 1000
+    return f"{size:.1f} {unit}"
+
+
+def our_images(engine: Engine) -> dict[str, str]:
+    """Name and size of every image of ours."""
+    listed = engine.output("images", "--format", "{{.Repository}}:{{.Tag}}\t{{.Size}}")
+    images = dict(line.split("\t", 1) for line in listed.splitlines())
+    # Podman puts `localhost/` in front of the name.
+    return {name: size for name, size in images.items() if name.rsplit("/", 1)[-1].startswith(PREFIX)}
+
+
+def clean(arguments: argparse.Namespace, root: Path = ROOT) -> int:
+    folders = [root / name for name in MADE if (root / name).exists() or (root / name).is_symlink()]
+    try:
+        engine = find_engine()
+        images = our_images(engine)
+    except Problem as problem:
+        print(f"Images cannot be looked at: {problem}", file=sys.stderr)
+        engine, images = None, {}
+    if not folders and not images:
+        print("Nothing to remove.")
+        return 0
+    print("This removes:")
+    for folder in folders:
+        print(f"  folder {folder.name}/  {readable(size_of(folder))}")
+    for name, size in images.items():
+        print(f"  image  {name}  {size}")
+    if not arguments.yes:
+        try:
+            answer = input("Remove them? [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Nothing was removed.")
+            return 1
+    for folder in folders:
+        if folder.is_symlink():
+            # Only the link: what it points to may hold other things.
+            folder.unlink()
+        else:
+            shutil.rmtree(folder)
+    for name in images:
+        engine.output("rmi", name)
+    return 0
+
+
+def later(arguments: argparse.Namespace) -> int:
+    print(f"kd {arguments.command} comes with {LATER[arguments.command]}.", file=sys.stderr)
+    return 2
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(prog="kd", description=__doc__)
+    commands = top.add_subparsers(dest="command", required=True)
+
+    def add(name: str, function, text: str) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, help=text)
+        command.set_defaults(function=function)
+        return command
+
+    add("build", build, "build everything in containers")
+    add("test", test, "run the checks").add_argument(
+        "name", nargs="?", help="only checks whose name has this"
+    )
+    add("shell", shell, "open a shell in the build container")
+    add("clean", clean, "remove everything that was downloaded or built").add_argument(
+        "--yes", action="store_true", help="do not ask"
+    )
+    for name, step in LATER.items():
+        add(name, later, f"comes with {step}").add_argument("rest", nargs=argparse.REMAINDER)
+    return top
+
+
+def main(words: list[str]) -> int:
+    arguments = parser().parse_args(words)
+    try:
+        return arguments.function(arguments)
+    except Problem as problem:
+        print(f"kd: {problem}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
