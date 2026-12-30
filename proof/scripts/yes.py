@@ -1,0 +1,5 @@
+"""Test only: stands in for KiteOS's question card and says yes after half a second. The card itself is tested on the other desktop (without CHIP)."""
+from gi.repository import Gio, GLib
+X = '<node><interface name="org.freedesktop.impl.portal.Access"><method name="AccessDialog"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="u" direction="out"/><arg type="a{sv}" direction="out"/></method></interface></node>'
+def call(c, who, path, face, name, args, inv): print('asked:', args.unpack()[3], flush=True); GLib.timeout_add(500, lambda: inv.return_value(GLib.Variant('(ua{sv})', (0, {}))) and False)
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.impl.portal.desktop.kite', 0, lambda c, n: c.register_object('/org/freedesktop/portal/desktop', Gio.DBusNodeInfo.new_for_xml(X).interfaces[0], call, None, None), None, None); GLib.MainLoop().run()

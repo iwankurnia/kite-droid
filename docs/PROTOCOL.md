@@ -1,0 +1,109 @@
+# The protocol between an app's box and the desktop side
+
+One unix stream socket per app, at `/kite/socket` in the box. The desktop side creates it before the app starts, so **the socket itself says
+which app is asking**; an app cannot claim another name. This is the design for M2 to M7. The proof used the file requests as they are here, but sent
+pictures through a shared file and input through a named pipe.
+
+## Lines
+
+- one JSON object per line, UTF-8, ending in `\n`; at most 64 KiB
+- open files travel beside the line (`SCM_RIGHTS`), at most 16, in the order the message names them
+- **request**: has `id` (a number, never used twice) and `do`. Exactly one **answer** with the same `id` follows: `{"id":7,"ok":true,...}` or
+  `{"id":7,"ok":false,"why":"cancelled","errno":0}`. Answers may come in any order; a question to the person can take minutes
+- **event**: has `ev` and no `id`; nobody answers it
+- unknown fields are ignored; an unknown `do` gets `ok:false`; an unknown `ev` is ignored
+- a line that is too long, is not JSON, or has more files than allowed closes the connection, and with it the app
+- at most 64 open requests per app; further ones are refused at once
+- every file received beside a line that turns out wrong is closed at once
+
+First message from the app: `{"id":1,"do":"hello","version":1}`. Answer: `{"id":1,"ok":true,"version":1,"features":["files","camera"],
+"density":200,"size":[600,1000],"dark":false,"locale":"en-GB"}`. Both sides use the lower version.
+
+## Windows (M2)
+
+App to desktop:
+
+| Event | Fields | Files | Meaning |
+|---|---|---|---|
+| `buffer` | `layer`, `buf`, `w`, `h`, `fourcc`, `modifier`, `planes:[{offset,stride}]` | one per plane | a graphics buffer the app will use again; announced once |
+| `shm` | `layer`, `buf`, `w`, `h`, `stride` | 1 (sealed memfd) | the same for plain memory, when buffers cannot be shared |
+| `present` | `layers:[{layer,buf,x,y,w,h,dim}]`, `seq` | optional fence | what the window shows now, bottom to top; `dim` 0 to 255 darkens what is behind |
+| `unbuffer` | `layer`, `buf` | | the desktop side may forget it |
+| `title` | `text`, `colour` | | window title and accent |
+| `cursor` | `name` | | cursor shape, by its CSS name |
+| `text-input` | `on`, `x`, `y`, `h`, `kind` | | a text field has the focus; where the cursor is |
+
+Desktop to app:
+
+| Event | Fields | Meaning |
+|---|---|---|
+| `released` | `layer`, `buf`, `seq` | the buffer is free to draw into again |
+| `frame` | `time`, `interval` | draw the next picture now; sent only after a `present` and only while visible |
+| `configure` | `w`, `h`, `density`, `dark`, `visible`, `focused` | the window changed |
+| `touch` | `action`, `changed`, `points:[{id,x,y,pressure}]`, `time`, `source` | Android's action numbers |
+| `scroll` | `x`, `y`, `dx`, `dy`, `smooth` | wheel or touchpad |
+| `text` | `text` | finished text from the input method |
+| `compose` | `text`, `cursor` | unfinished text |
+| `key` | `down`, `code`, `meta`, `repeat` | keys that are not text, in Android's codes |
+| `back` | | the back button or gesture |
+
+**Rules that keep it correct**
+- The app never draws into a buffer between `present` and `released`.
+- No `frame` means no drawing: a hidden or covered window costs nothing.
+- Sizes are real screen pixels, and `density` is the screen's real density. Otherwise text is blurred (T16).
+- The desktop side checks every number (sizes 1 to 8192, strides, offsets inside the buffer) before using it.
+
+## Files (M4)
+
+A picked file or folder is known to the app only as a random `key`; `rel` is a path inside a picked folder.
+
+| Request | Fields | Answer |
+|---|---|---|
+| `pick` | `kind` open, save or folder; `many`; `mimes`; `name` | `files:[{key,rel,name,size,time,dir,mime,write}]` |
+| `open` | `key`, `rel`, `mode` r, w, wt, wa, rw or rwt | one open file |
+| `about` | `key`, `rel` | `file:{...}` |
+| `list` | `key`, `rel` | `files:[...]` |
+| `make` | `key`, `rel`, `name`, `dir` | `file:{...}`; "name (2)" if taken |
+| `rename`, `delete` | `key`, `rel`, `name` | |
+| `keep` | `key`, `off` | remember it after a restart |
+| `kept` | | `keys:[...]` |
+
+`own.Pictures`, `own.Videos`, `own.Music` and `own.Downloads` are keys every app has: a folder with the app's name in the person's own folders, as Android
+lets an app save its own pictures without asking.
+
+The desktop side opens everything with `openat2` and `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`, so the kernel refuses every way out of a picked folder.
+
+## Sound out (M5)
+
+| Request | Fields | Answer |
+|---|---|---|
+| `sound` | | a PipeWire connection that may play, and can see nothing else |
+
+Asked for once, when the app first plays something. It needs no question.
+
+## Questions, camera, microphone and screen (M6)
+
+| Request | Fields | Answer |
+|---|---|---|
+| `state` | | `{"camera":"yes","microphone":"ask"}`: yes, no or ask |
+| `permission` | `what` camera or microphone | `allowed` |
+| `camera` | | `cameras:n` and a PipeWire connection that sees cameras only |
+| `microphone` | | a PipeWire connection that may record from the chosen source only |
+| `screen` | | `key`, `node`, `w`, `h` and a PipeWire connection; always asks |
+| `end` | `key` | stop sharing |
+
+Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it) and `withdrawn` with `what`. After `withdrawn`, the desktop side gives the
+app two seconds and then ends its box, because the app may still hold an open camera.
+
+## Life of an app (M7)
+
+| Direction | Message | Meaning |
+|---|---|---|
+| to the app | event `state`: `visible`, `background`, `trim` | Android's stop, start and memory calls |
+| to the app | event `alarm`: `token` | a time the app asked for has come |
+| to the app | event `clicked`: `tag`, `action` | the person pressed a notification |
+| from the app | request `notify`: `tag`, `title`, `text`, `actions`, `progress`, icon as a file | show or replace a notification |
+| from the app | request `unnotify`: `tag` | remove it |
+| from the app | event `service`: `kind`, `on` | a foreground service runs or has ended: do not freeze |
+| from the app | request `wake-at`: `token`, `time`, `exact` | wake me then, even if I am not running |
+| from the app | request `open-uri`: `uri` or a `key` | open a link or file with a desktop program; http, https, mailto, tel and geo only |

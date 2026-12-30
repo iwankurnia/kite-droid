@@ -1,0 +1,1 @@
+package android.content; public class Context { public Context getApplicationContext(){return null;} public String getPackageName(){return null;} public Object getSystemService(String n){return null;} public void setTheme(int t){} }

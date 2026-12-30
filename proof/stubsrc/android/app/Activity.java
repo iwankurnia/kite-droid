@@ -1,0 +1,1 @@
+package android.app; public class Activity extends android.content.Context { protected void onCreate(android.os.Bundle b){} protected void onResume(){} public void setContentView(android.view.View v){} public android.view.Window getWindow(){return null;} public void setTitle(CharSequence t){} }

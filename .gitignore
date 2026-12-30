@@ -1,0 +1,19 @@
+# Downloads, Android's own files and everything built: never committed
+/cache/
+/build/
+/out/
+__pycache__/
+*.pyc
+*.apk
+*.xapk
+*.apks
+*.apex
+*.img
+# the proof makes these inside its own folder
+/proof/work/
+/proof/download/
+/proof/dl/
+/proof/tools/
+/proof/apps/
+/proof/gl/
+/proof/out/

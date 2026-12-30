@@ -1,0 +1,1 @@
+package com.android.internal.view.menu; public class MenuBuilder { public interface Callback { boolean onMenuItemSelected(MenuBuilder m, android.view.MenuItem i); void onMenuModeChange(MenuBuilder m); } }

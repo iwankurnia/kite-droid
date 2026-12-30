@@ -1,0 +1,1 @@
+package android.os; public class ParcelFileDescriptor { public static ParcelFileDescriptor open(java.io.File f,int m) throws java.io.FileNotFoundException {return null;} public static int parseMode(String m){return 0;} }

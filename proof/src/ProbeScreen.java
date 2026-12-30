@@ -1,0 +1,16 @@
+import android.app.*; import android.content.*; import android.graphics.*; import android.hardware.display.*; import android.media.*; import android.media.projection.*; import android.os.*; import java.util.*;
+/** PROBE=screen: shares the screen the way an app does, inside a real app, and checks what arrives. */
+public class ProbeScreen {
+    static Activity act; static int got; static long first, asked; static String seen = "";
+    static void say(String s) { System.out.println("probe: " + s); }
+    static ImageReader reader(int w, int h, Handler on) { ImageReader r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3); r.setOnImageAvailableListener(x -> { try (Image i = x.acquireLatestImage()) { if (i == null) return; if (got++ == 0) first = SystemClock.uptimeMillis(); Image.Plane p = i.getPlanes()[0]; int[][] at = {{w / 2, h / 2}, {w / 2, 1}, {w - 3, h - 3}}; StringBuilder b = new StringBuilder(w + "x" + h + ":"); for (int[] q : at) { int o = q[1] * p.getRowStride() + q[0] * p.getPixelStride(); b.append(String.format(" %02x%02x%02x", p.getBuffer().get(o), p.getBuffer().get(o + 1), p.getBuffer().get(o + 2))); } seen = "" + b;
+        if (System.getenv("KEYS") != null && got == 3) { Bitmap m = Bitmap.createBitmap(p.getRowStride() / 4, h, Bitmap.Config.ARGB_8888); p.getBuffer().rewind(); m.copyPixelsFromBuffer(p.getBuffer()); try (java.io.FileOutputStream f = new java.io.FileOutputStream("/out/screen.png")) { m.compress(Bitmap.CompressFormat.PNG, 90, f); } catch (Exception e) { say("" + e); } } } }, on); return r; }
+    static void start(Activity a, boolean last) throws Throwable {
+        act = a; got = 0; MediaProjectionManager m = (MediaProjectionManager) a.getSystemService("media_projection"); Intent in = m.createScreenCaptureIntent(); say("asks to share the screen"); asked = SystemClock.uptimeMillis();
+        Probe.act = a; Probe.watch = (c, d) -> {
+            say("answer " + c + " after " + (SystemClock.uptimeMillis() - asked) + " ms"); if (c != Activity.RESULT_OK) { say("nothing shared; app is in front: " + App.get(a, "mResumed")); if (!last) start(a, true); else say("end"); return; } Handler h = new Handler(Looper.getMainLooper()); MediaProjection p = m.getMediaProjection(c, d); p.registerCallback(new MediaProjection.Callback() { @Override public void onStop() { say("told that sharing stopped, " + got + " pictures so far"); if (last) say("end"); } }, h);
+            ImageReader r = reader(1280, 800, h), r2 = reader(360, 640, h); long t = SystemClock.uptimeMillis(); VirtualDisplay v = p.createVirtualDisplay("probe", 1280, 800, 160, 16, r.getSurface(), null, h); say("display " + v.getDisplay().getDisplayId() + " " + v.getDisplay().getName());
+            h.postDelayed(() -> { say("first picture " + (first - t) + " ms after the start; " + got + " in 2 s; middle, top, corner " + seen); v.resize(360, 640, 160); v.setSurface(r2.getSurface()); }, 2000); h.postDelayed(() -> { say("turned: middle, top, corner " + seen); if (!last) { p.stop(); h.postDelayed(() -> { int g = got; say("a new display after the end: " + Probe.attempt(() -> p.createVirtualDisplay("again", 640, 400, 160, 16, r.getSurface(), null, h))); h.postDelayed(() -> { say("pictures after the end: " + (got - g)); Manager.post(() -> start(a, true)); }, 500); }, 300); } }, 3000); };
+        a.startActivityForResult(in, 77);
+    }
+}

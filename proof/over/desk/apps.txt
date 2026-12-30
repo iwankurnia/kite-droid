@@ -1,0 +1,10 @@
+org.kiteos.test|Android test app
+org.fossify.gallery|Fossify Gallery
+org.fossify.notes|Fossify Notes
+org.fossify.filemanager|Fossify File Manager
+net.sourceforge.opencamera|Open Camera
+com.kunzisoft.keepass.libre|KeePassDX
+info.dvkr.screenstream|ScreenStream
+de.markusfisch.android.binaryeye|Binary Eye
+net.gsantner.markor|Markor
+org.videolan.vlc|VLC

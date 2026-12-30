@@ -1,0 +1,74 @@
+# Traps
+
+Every one of these cost time in the proof. Steps name them by number; name them in code comments too. Add new ones at the end
+of their group with the next free number, and never reuse a number.
+
+## Runtime and start-up
+
+- **T1 Settings file.** Android reads its settings (`ro.*` and others) from `/dev/__properties__`. A **single file** in the old one-area layout still works, no
+  property service is needed. `proof/scripts/props.py` shows the layout.
+- **T2 Module list and linker configuration.** The runtime wants `/apex/apex-info-list.xml`, which Android writes at boot. Write it first; then Android's own
+  `linkerconfig` tool generates `/linkerconfig`. A hand-written configuration does not hold up.
+- **T3 Boot image and memory cleaner.** The boot image Android ships is made for a collector that needs `userfaultfd`, which sandboxes refuse. Build our own with
+  `dex2oat64` for concurrent copying (`-Xgc:CC`, `speed-profile` with Android's own two profiles, base `0x70000000`): 4 seconds. Without a boot image, memory and start time multiply.
+- **T4 `-Xnorelocate`.** Without it the runtime makes a private, moved copy of the boot image: 14 MB more per app.
+- **T5 Boot class path.** Its order matters: the runtime's own module, then the system, then the other modules by name. The lists are in each module's `etc/classpaths/bootclasspath.pb`. The compiled
+  boot image covers it only up to `core-icu4j.jar`. The helper program Android has for this crashes outside Android; read the lists directly.
+- **T6 Logging.** Without somebody listening on `/dev/socket/logdw`, every message is lost, crash reasons included. Listen from the very first run. Write on a second thread, or bursts are dropped.
+- **T7 Native calls to missing services.** Native code looks for services through the binder driver and waits five seconds each time. The stand-in driver answers "there is a service list, but it is empty" at once. For sound,
+  the property `audio.service.client_wait_ms=1` ends another wait of five seconds.
+- **T8 Shared memory.** Android falls back to an old shared-memory driver. The property `sys.use_memfd=true` switches it to normal Linux memory files.
+- **T9 Prepared app code.** Run `dex2oat64 --compiler-filter=verify` once when an app is installed (1 to 4 seconds). WhatsApp's own memory went from 168 to 58 MB with it.
+
+## Starting an app
+
+- **T10 The order is fragile.** Follow `proof/src/App.java`, which follows Android's `ActivityThread.handleBindApplication`. Compare with the source before changing it.
+- **T11 `sMainThreadHandler` must be set.** Otherwise the first app that saves settings from another thread stops.
+- **T12 Shared settings block.** `ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create())` before anything draws.
+- **T13 "Close this and those below".** `finishAffinity` may close only the screens that exist when it is called. The proof first also closed a screen opened a moment later, and WhatsApp's welcome page vanished.
+
+## Windows and graphics
+
+- **T14 A second off-screen surface.** In Mesa 25, a second EGL pbuffer in the same context silently loses all drawing: menus and dialogs are invisible. Give every Android window its own framebuffer object.
+- **T15 Attach before measuring.** A window must be attached before its first measure, or pagers stay empty. `mDrawingTime` has to advance, or fades never become visible.
+- **T16 Blurred text.** The app must draw at the screen's real density in real pixels (125 % is 200 dpi). A picture drawn at 100 % and enlarged by the desktop is soft.
+- **T17 The frame clock.** `debug.choreographer.vsync=false` selects Android's built-in timer, which works without a display service. When M2.6 connects the desktop's frame events, that timer must no longer run beside them.
+- **T18 `Surface` objects keep reference counts and fields at fixed places.** In the pinned version, `Surface.isValid()` reads a field at offset 0xd0 of the native object. A home-made native window must leave that area alone. Check the
+  offset again with every new Android version.
+- **T19 Inner surfaces.** Since Android 17 a buffer queue's name tells what it is: real windows start with `VRI[`, everything else belongs to a view inside a window (video, maps, games).
+- **T20 Redirecting native functions.** Some exported functions are only 8 bytes apart. A 12-byte jump overwrites the neighbour and crashes much later, somewhere else. Use a **5-byte** relative jump to a small
+  table placed within 2 GB.
+- **T21 Reading slow memory.** Reading a picture straight from graphics memory takes about 250 ms. Never read back on the processor. If you must, let the chip copy it first.
+- **T22 Warm-ups and hints.** Turn off what looks for phone hardware: `debug.hwui.use_hint_manager=false`, `ro.hwui.use_vulkan=false`, and make `HardwareRenderer.preInitBufferAllocator` do nothing.
+- **T23 The glibc side.** It needs `glibc.pthread.rseq=0`, because the kernel allows one such registration per thread and Bionic has it. Start it with all signals blocked. Every C library keeps its own thread data: never call a glibc function
+  on an Android thread without the bridge, nor the other way round. `errno` does not cross.
+
+## Permissions and safety
+
+- **T24 User number 0 may do everything.** Android skips permission checks for 0. An app in a container sees itself as 0, and gets every permission silently. It must be 10100, for Java and native code.
+- **T25 Permission requests need an answer to `getPermissionRequestState`.** Without it an app goes straight to the camera and never asks.
+- **T26 Taking a permission back.** The app may still hold an open camera. Android ends the app; so do we, from the desktop side.
+- **T27 One screen means no question.** Some desktops' screen pickers answer "yes" without a window when there is only one screen, because they trust the asking program to have asked. Always ask first, by the app's name.
+- **T28 Read-only is not reported.** The general file chooser portal does not tell programs outside a sandbox that the person ticked "read-only". Test whether the file can be written.
+- **T29 Saving where one may not.** The person can choose a folder that is not writable. Ask again with the reason; never fail silently. Open the chooser in Documents or the last folder, never at `/`.
+- **T30 The desktop's own name for the app.** The portal knows a program outside a sandbox only if it registers itself first (`org.freedesktop.host.portal.Registry`, xdg-desktop-portal 1.19 or later), on a bus connection of its own per app.
+  Without it, one yes or no counts for all apps.
+
+## Media
+
+- **T31 Effects.** VLC gives up its whole sound output if the `DynamicsProcessing` effect is refused. Accept effects and remember their settings even when they do nothing yet.
+- **T32 ExoPlayer and Media3** need a session number from `IMediaMetricsManager` and information about `PendingIntent`s, or they stop.
+- **T33 Sound focus.** `requestAudioFocus` must answer 1 (granted), and the greatest volume must not be 0. Players wait silently otherwise.
+- **T34 PipeWire needs its converter.** A video stream needs the `spa/videoconvert` library in the box, or connecting fails with "no format".
+- **T35 VLC's first start** builds a font cache for several seconds and does nothing meanwhile. That is not a hang.
+- **T36 First key picture.** Selecting the sound track must not make the reader skip the video's first key picture.
+- **T37 Screen sharing** needs `getForegroundServiceType` answered: -1 means "as in the manifest". Otherwise the app stops with "Initial foreground service type was not confirmed".
+- **T38 The share ends elsewhere.** The desktop or the person can end it. Watch the PipeWire registry for the node going away, and tell the app each time.
+
+## Testing
+
+- **T39 A test person is faster than an animation.** Wait until the window has stopped changing before pressing. Most "faults" of the last proof round were presses that came too early or a little too low.
+- **T40 Docker makes a folder** where a file to be mounted does not exist. If a build failed, the next run finds an empty folder with the file's name. Check it is empty and remove it with `rmdir`.
+- **T41 An empty setting is still set.** `SOFT=` counted as "on". Compare with a value.
+- **T42 The community image is a TV edition.** Its default theme lays bars over the content. Test screens must bring their own theme.
+- **T43 Memory of one app alone looks high.** Shared parts count fully for one app. Compare *own* memory, and six apps together.

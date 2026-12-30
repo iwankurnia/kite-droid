@@ -1,0 +1,1 @@
+package android.database; public class MatrixCursor implements Cursor { public MatrixCursor(String[] c){} public void addRow(Object[] r){} public boolean moveToFirst(){return true;} public String getString(int i){return null;} public int getColumnIndex(String n){return 0;} }

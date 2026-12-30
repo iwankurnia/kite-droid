@@ -1,0 +1,36 @@
+# What the stand-in services answer
+
+The rule: a method without a handler returns an empty value (null, 0, false, an empty list) and is counted. That is right for most of Android's thousands of methods. The ones
+below are not fine with an empty value. The proof's versions are in `Answers.java` and `Manager.java`.
+
+When an app misbehaves, look at the list of unanswered calls first (`tools/kd run --calls`), then at Android's source for what the caller does with the empty value.
+
+| Service | Must be answered | With | Otherwise |
+|---|---|---|---|
+| display | `getDisplayInfo`, `getDisplayIds` | size, real density, one mode, `presentationDeadlineNanos`, a unique name | no window, or 0-sized |
+| window session | `addToDisplay*`, `relayout*`, `remove` | M2.3 | nothing is laid out |
+| input | `getInputDeviceIds`, `getInputDevice` | one device, -1, with a **full** keyboard map | Backspace, Delete and arrows do nothing |
+| input method | the current method, `startInput` | none; the desktop side sends text | an app waits for a keyboard |
+| locale | `get*Locales` | the desktop's languages | null crash |
+| user | `isUserUnlocked`, `isUserRunning` and the like | true | Telegram waits for the phone to be unlocked |
+| storage | `getVolumeList` | one mounted volume, `/data/media/0` | null crash in pickers and players |
+| clipboard | get, set, clear, has | M4.6 | |
+| package manager | the app's own package, activities, services, providers, receivers from its manifest; `queryIntent*`; `getInstallSourceInfo`; `getPackagesForUid`; `hasSystemFeature` | from the parsed package; features **honestly** | F-Droid, Firebase and share menus stop |
+| permission manager | `checkPermission`, `getPermissionRequestState` | granted or not, from the door | T25 |
+| activity manager, task manager, client controller | start, finish, results, tasks, services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M1.6, M7 | most apps |
+| alarm | set, cancel | M7.5 | WhatsApp stops |
+| job scheduler | `schedule`, `enqueue`, `cancel`, `getAllPendingJobs` | M7.5 | background work never runs |
+| notification | `areNotificationsEnabled` true, `enqueueNotification*`, `enqueueTextToast*`, channels | M7.4 | |
+| connectivity | active network, its abilities, `requestNetwork`, `listenForNetwork` with a callback | from the desktop's connection | "no network" although there is one |
+| audio | focus 1, greatest volume 15, current volume, ringer mode | M5 | T33 |
+| media metrics | `get*SessionId` | any new text | T32 |
+| camera | the list of cameras, their characteristics, sessions | M6.2 | |
+| thermal | registering listeners: true | | WebView stops |
+| WebView update | which package provides web pages | the image's own | no web pages |
+| autofill | the `ResultReceiver` gets an answer | 0 | the first text field waits five seconds |
+| uri grants | persisted permissions | M4.3 | files forgotten after a restart |
+
+## Features to claim
+
+Only what is true on this computer: touch screen (if there is one, but many apps refuse to start without `android.hardware.touchscreen.multitouch` or `faketouch`; claim `faketouch` always), both screen orientations, Wi-Fi or Ethernet, normal memory,
+web view, camera and microphone if the door offers them. Never telephony, NFC, fingerprint, Play services or a hardware key store.
