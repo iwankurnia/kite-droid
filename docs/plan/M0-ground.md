@@ -81,7 +81,7 @@ Proof: scripts/fetch.sh, scripts/apex.sh, scripts/apexlist.py
 - changing one digit of a checksum in `pins.toml` makes `kd fetch` stop with the part's name (unit test)
 
 ## M0.4 Compiling Java against Android 17's real classes
-Status: open
+Status: done
 Needs: M0.3
 Model: Sonnet
 Proof: scripts/build.sh, stubsrc/
@@ -90,14 +90,14 @@ Proof: scripts/build.sh, stubsrc/
 
 **Read** T5
 
-**Known** (looked up in the jar's index on 2026-12-30, nothing compiled yet): 63,199 classes, API 37, build `CLR2.260407.049`, hidden members included (`ActivityThread.sMainThreadHandler`, `ServiceManager.sServiceManager`, `IActivityManager`). The class files are **Java 21** (version 65), so an older `javac` cannot read them. **They are older than our Android:** API 37.0 against 37.2. Classes such as `AddWindowResult` are missing: use a newer jar if there is one, otherwise make a small one from the running Android's own classes (`dex2jar` is not needed: empty versions of the few missing classes are enough, as in `proof/stubsrc/`), and let `api_check.py` find them.
+**Known** (looked up in the jar's index on 2026-12-30, nothing compiled yet): 63,199 classes, API 37, build `CLR2.260407.049`, hidden members included (`ActivityThread.sMainThreadHandler`, `ServiceManager.sServiceManager`, `IActivityManager`). The class files are **Java 21** (version 65), so an older `javac` cannot read them. **They are older than our Android:** API 37.0 against 37.2. Classes such as `AddWindowResult` are missing: use a newer jar if there is one (on 2026-12-30 there was none), otherwise make a small one from the running Android's own classes (`dex2jar` is not needed: empty versions of the few missing classes are enough, as in `proof/stubsrc/`), and let `api_check.py` find them.
 
-**Files** `runtime/java/build.py`, `runtime/java/org/kitedroid/Main.java` (prints one line), `tools/api_check.py`, `tests/runtime/test_api.py`
+**Files** `runtime/java/build.py`, `runtime/java/org/kitedroid/Main.java` (prints one line), `tools/api_check.py`, `tests/runtime/test_api.py`, `tests/runtime/ApiCheck.java`, `tools/kd` (`build` runs both scripts)
 
 **Do**
 1. Compile with JDK 21's `javac --release 17 -proc:none -cp android-classes.jar` (our code stays Java 17, only the compiler is newer), then D8 (`--min-api 34 --lib android-classes.jar`) into `build/kite-droid.jar` (a dex file in a zip).
 2. `android.*` comes from the jar, `java.*` from the JDK. Android's own additions to `java.*` and `dalvik.*` are seldom needed: reach a hidden `java.*` member through `Hidden` (M1.1). If D8 refuses the jar as `--lib`, give it as `--classpath`, and write down in the hand-off which worked.
-3. `api_check.py`: list every Android class, method and field our classes refer to (from `javap -c -p -v` output, constant pool), write them to `build/api.txt`, one per line in JVM notation.
+3. `api_check.py`: list every Android class, method and field our classes refer to (from the class files' constant pool, read directly: a member inherited from Android is named under our own class, and finding where it comes from needs each class's supertypes and members), write them to `build/api.txt`, one per line in JVM notation.
 4. `ApiCheck.java` (test code, runs inside Android once M1.2 works) reads that list and looks each one up in the running classes. Until then the test is marked as waiting for M1.2.
 
 **Watch out** The jar was built from a different Android 17 build than our image; small differences are likely. That is what the check is for: a missing method must be found here, not by a crash in an app.

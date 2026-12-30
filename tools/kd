@@ -112,10 +112,10 @@ def in_container(command: list[str], root: Path = ROOT, typed: bool = False, onl
 
 
 def build(arguments: argparse.Namespace) -> int:
-    # There is nothing of our own to compile yet: record which tools later builds will use.
     script = (
+        # Which tools this build was made with.
         "{ javac --version; gcc --version | head -n 1; python3 --version; ruff --version; } > build/tools.txt"
-        " && cat build/tools.txt"
+        " && python3 runtime/java/build.py && python3 tools/api_check.py"
     )
     return in_container(["bash", "-o", "pipefail", "-c", script])
 

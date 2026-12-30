@@ -5,21 +5,23 @@
 ## State (2026-12-30)
 
 - The proof is finished; its source is in `proof/`. The Android files, apps and containers it used were deleted. `proof/README.md` says how to rebuild it.
-- The design and the plan are written. **No product code exists yet**; `tools/kd` (M0.1) builds and tests in a container, and checks style and our own rules (M0.2). `tools/kd fetch` gets the pinned parts and unpacks Android into `cache/android/` (M0.3).
-- Next: `tools/plan.py next`, which is **M0.4**.
+- The design and the plan are written. **No product code exists yet**; `tools/kd` (M0.1) builds and tests in a container, and checks style and our own rules (M0.2). `tools/kd fetch` gets the pinned parts and unpacks Android into `cache/android/` (M0.3). `tools/kd build` compiles our Java into `build/kite-droid.jar` and lists what it needs from Android in `build/api.txt` (M0.4).
+- Next: `tools/plan.py next`, which is **M0.5**.
+- **D8 accepts the classes jar as `--lib`**, without a warning; `javac --release 17` takes it on the class path.
+- For M1.2: turn `tests/runtime/ApiCheck.java` into dex, run it in the box with `build/api.txt`, and take the skip off `InsideAndroidTest`. Until then nothing checks our references against the Android that runs.
 - In `cache/downloads/`: `system.img`, `product.img` (not unpacked yet; M3.7), `manifest.xml`, `sbom.spdx.json`, `android-classes.jar`, `r8.jar`.
-- **`tools/kd clean` deletes the downloads too** (1.7 GB). Google deletes old builds: keep a copy of the first four files.
+- **`tools/kd clean` deletes the downloads too** (1.7 GB). Google deletes old builds, so a checked copy of the first four files is in the owner's home folder, in `kite-droid-backup/android-17174557/`. Put them back into `cache/downloads/` and `tools/kd fetch` accepts them. The copy is on the same disk: it does not protect against a disk failure. Do not change or delete it.
 - A test that needs Android's files is marked `needs_android`, one that needs the graphics chip `needs_gpu` (`tests/conftest.py`). `ruff`'s rules are the pinned version's own defaults.
 
 ## Waiting for the owner
 
-- a backup of `system.img`, `product.img`, `manifest.xml` and `sbom.spdx.json` from `cache/downloads/` (M0.3)
 - **D1** renting a machine for a few hours to build Android: before M9. Development needs nothing: Google's ready-made build works
 - **D14** the memory goal, 100 MB per app: before M8.2
 - everything marked "Proposed" in [DECISIONS.md](DECISIONS.md): silence means the plan's choice stands
 
 ## Known gaps in what was proven
 
+- **`api.txt` holds what our code calls, not what it overrides or has to implement.** A callback that Android 17.2 renamed would never be called, and an interface method it added would be missing only when called. Think of this at M1.4 (stand-ins for Android's interfaces)
 - **`needs_gpu` tests can never run yet:** `/dev/dri/renderD128` is not passed into the container, so they are skipped even on a computer with a graphics chip. The first step with such a test must pass the device in (`tools/kd`)
 - `.github/workflows/check.yml` has never run: it assumes the hosted Ubuntu 24.04 runner has a Podman that works without root
 - the proof ran in a rootless Docker container; `bubblewrap` was never tried (M3.2)
@@ -36,3 +38,4 @@
 - **2026-12-30** M0.1: `tools/kd` and the build image (1.44 GB, 64 s to build, `tools/kd build`). `ruff` is not in Debian 13, so it comes as a pinned wheel. `docker` here is Podman (T48). The package list and two sentences of M0.1 were corrected.
 - **2026-12-30** M0.2: `kd test lint` (ruff, shellcheck, the plan, four rules of our own), skip markers, a GitHub workflow. Three old findings in `tools/plan.py` fixed. No shell scripts yet, so `shellcheck` checks 0 files.
 - **2026-12-30** M0.3: `tools/kd fetch`. Downloads about 1.35 GB and resumes after a break; unpacks 38 modules and 3825 files (295 links) in about 25 s; a second run takes 3 s; `cache/` is 3.6 GB. This build has no compressed modules (the case is tested with a made-up one). All 37 ext4 modules hold as many entries as their images.
+- **2026-12-30** M0.4: `runtime/java/build.py`, `Main.java`, `tools/api_check.py`, `ApiCheck.java`. There is no classes jar newer than API 37.0. The lister reads class files itself; all 63,199 classes of the jar parse, and 300 compared with `javap` agree. `ApiCheck` was tried on the computer's Java against the jar, not yet in Android.
