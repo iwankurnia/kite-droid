@@ -48,7 +48,12 @@ class Programs:
     def run(self, command: list[str], timeout: float = 30) -> bytes:
         """Runs a program to its end and gives what it printed."""
         done = subprocess.run(
-            command, env=self.environment, capture_output=True, timeout=timeout, check=False
+            command,
+            env=self.environment,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            start_new_session=True,  # `_left` tells ours from the test's own by the session
         )
         if done.returncode:
             raise DeskError(f"`{' '.join(command)}` failed:\n{done.stderr.decode(errors='replace')}")
@@ -84,6 +89,9 @@ class Programs:
     def _left(self) -> list[int]:
         """Collects what has ended and gives what is still there."""
         running = {pid for pid, process in self.started.items() if process.poll() is None}
+        # First who is alive, then who has ended: one that ends between the two looks is still in the first,
+        # so the caller looks again.
+        alive = running | self._marked()
         for pid in processes():
             with contextlib.suppress(OSError):
                 # "pid (name) state parent group session ...", where the name may hold anything.
@@ -92,6 +100,11 @@ class Programs:
                 # An orphan of the desktop that has ended. All of the desktop's programs are in sessions
                 # other than ours; a child of the test itself is in ours and stays for the test to collect.
                 ours = int(parent) == os.getpid() and int(session) != os.getsid(0)
-                if state == "Z" and ours and pid not in self.started:
+                if not ours or pid in self.started:
+                    continue
+                if state == "Z":
                     os.waitpid(pid, os.WNOHANG)
-        return sorted(running | self._marked())
+                else:
+                    # Also one that is just ending: its mark can no longer be read.
+                    alive.add(pid)
+        return sorted(alive)
