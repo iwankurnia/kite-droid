@@ -30,7 +30,7 @@ real check with a fixed answer to make it pass.
 - **Never sign in, create accounts or accept terms** while testing. Tests use a made-up camera, microphone, screen and files,
   and a silent speaker. Nothing opens on the owner's desktop unless the owner asks for it.
 - **Builds and tests run in containers** without root (`docker` or `podman`). Install nothing on the computer itself.
-- **The community Android image** (see D1) is for development only. It must never end up in anything released.
+- **Google's ready-made Android build** (see D1) is for development only, and so is the proof's community image. Neither may end up in anything released, nor in this repository.
 - **Battery first:** wait for events, never poll. Nothing always-on without saying what it costs, measured.
 - Downloads are pinned by checksum in `platform/pins.toml`. A changed checksum stops the build; never update one just to get past it.
 

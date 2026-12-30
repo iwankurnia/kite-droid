@@ -6,7 +6,7 @@ when it starts to be expensive to change.
 | | Question | State | Choice and reason | Decide before |
 |---|---|---|---|---|
 | D0 | Goal | Decided | Android 17, a translator and never an emulator, as light as possible, several apps in windows, standalone on any Linux, KiteOS integration later | |
-| D1 | Where Android's own files come from | **Proposed, needs the owner** | Develop with the community build used in the proof (WayDroid-ATV, 2026-10-17). Release only with files we build ourselves from Google's public source, tag `android-17.0.0_r2`. Google asks for 400 GB of free disk and 64 GB of memory for a full build, more than the owner's laptop has, so it needs a rented machine or another computer | M9 |
+| D1 | Where Android's own files come from | **Development: decided by test. Release: proposed, needs the owner** | **Development:** Google's own ready-made build, `aosp_cf_x86_64_only_phone`, number 17174557 (see below). Nothing has to be compiled. **Release:** the same source built by ourselves on a machine rented by the hour, a few euros each time, needed once per Android version | release: M9 |
 | D2 | Licence | Proposed | MIT, like KiteOS. Apache-2.0 would match Android and adds a patent grant | first public push |
 | D3 | Public or private repository | Decided 2026-12-30 | Public: `github.com/iwankurnia/kite-droid`. Nothing personal goes into it, pictures and logs included | |
 | D4 | Who owns the window | Proposed | The desktop side, with GTK 4, one process for all apps. A Wayland client inside the app would save a step, but hands the app the display socket and needs a second solution for X11 | M2.2 |
@@ -21,6 +21,23 @@ when it starts to be expensive to change.
 | D13 | Lower memory | Decided | Planned as its own milestone (M8), measured before and after each step | |
 | D14 | How light is light enough | **Proposed, needs the owner** | Six real apps in 600 MB together, 100 MB each (948 and 158 in the proof). M8.1 shows whether that is realistic | M8.2 |
 | D15 | One shared parent process | Open | Saves memory, but all apps then share one memory layout, as on a phone. Decided on the figures of M8.3 | M8.4 |
+
+## D1: the ways to get Android, compared (30 December 2026)
+
+| Way | Cost | For development | For a release |
+|---|---|---|---|
+| **Google's ready-made build** from its public build server | nothing | **Yes.** Android 17, clean, no closed parts, no TV edition. Three real apps ran on it | Not cleared: the server's page links only to Google's general terms, which forbid passing software on except where an open-source licence says otherwise. Old builds are also deleted |
+| **Build it on a rented machine** | about 0.38 euro an hour for 16 processors and 64 GB; a full build should take 2 to 5 hours, our estimate | not needed | **Yes, proposed.** We know what is in it and may pass it on |
+| Free GitHub machines | nothing | no | No: 16 GB of memory and 14 GB of disk, where Android asks for 64 and 400 |
+| The owner's laptop | nothing | no | No: 8 GB of memory, 82 GB of free disk |
+| Each user's computer downloads Google's build | nothing | - | Only a way out: it breaks when Google deletes the build, and the terms are the same |
+| The community build of the proof (WayDroid-ATV) | nothing | no longer needed | No: one person's build |
+
+What was checked about Google's build: Android 17, API 37.2, security patch of December 2026. `art`, `frameworks/base`, `frameworks/native` and `bionic` have exactly the commits of the public tag
+`android-17.0.0_r2`; the other projects were not compared. Its file list holds no Widevine, no Google apps and no ARM translator (it claims ARM64 support, but has nothing for it). It comes with
+`manifest_17174557.xml` (every project's commit) and `sbom/sbom.spdx.json` (a list of its parts).
+
+Prices are those of Hetzner's CCX43 on that day, without tax. Its 360 GB disk is below Google's 400: use a checkout without history, or add a volume.
 
 ## How to add one
 

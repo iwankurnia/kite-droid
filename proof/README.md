@@ -4,7 +4,7 @@ This is the working experiment of 30 December 2026 that kite-droid is planned fr
 **Read it to learn how something works. Do not copy its style, do not import from it, do not edit it.** The code is dense, puts everything in
 one package, and was written to answer questions, not to last.
 
-The only changes made for this repository: personal folder names were replaced by relative ones. It has **not been run again** from here.
+The only changes made for this repository: personal folder names were replaced by relative ones. It was run again from here once, on Google's build, with three apps.
 
 ## What each file did, and where it goes
 
@@ -38,7 +38,9 @@ The only changes made for this repository: personal folder names were replaced b
 
 `stubsrc/` holds empty versions of newer Android classes, to compile against an older set. M0.4 makes it unnecessary.
 
-`pictures/` shows the results: apps, sound and video, files and camera.
+`pictures/` shows the results: apps, sound and video, files and camera; `result-google-build.png` is the later run on Google's own build.
+
+`google-build.patch` holds the changes that make the proof run on Google's ready-made build of Android 17 (D1, T44 to T46): `patch -p0 < google-build.patch` in this folder, then put its `system.img` in place of the community one.
 
 ## Rebuilding it
 

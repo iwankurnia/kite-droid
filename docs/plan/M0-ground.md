@@ -64,18 +64,20 @@ Proof: scripts/fetch.sh, scripts/apex.sh, scripts/apexlist.py
 
 **Do**
 1. `pins.toml`: one table per part with `url`, `sha256`, `size`, `licence`, `use` (`dev` or `release`). Start with:
-   - `android-dev`: `https://github.com/WayDroid-ATV/waydroid-builds/releases/download/20261017/lineage-24.0-20261017-VANILLA-waydroid_x86_64-system.zip`, sha256 `4c7e13a39bcbecc598726c959c6f4eb2aa8a89e67f2902581ab250ec6a75184b`, `use = "dev"`
+   - `android-dev`: Google's build 17174557, target `aosp_cf_x86_64_only_phone-userdebug`, `use = "dev"`. Two files out of `aosp_cf_x86_64_only_phone-target_files-17174557.zip` (2.6 GB): `IMAGES/system.img` (788 MB to download, 1,195,532,288 bytes unpacked, sha256 `a38f852ed2014de49703bb58f75dc36c323434a010192089a03207e164940a67`) and `IMAGES/product.img` (233 MB, holds the web view; write down its checksum). Also `manifest_17174557.xml` and `sbom/sbom.spdx.json`
    - `android-classes`: `https://repo1.maven.org/maven2/org/robolectric/android-all/17-robolectric-16653203/android-all-17-robolectric-16653203.jar`, sha256 `60f983b8bf180fa0790596c22a130c79ecf18b6d991b719de23100d4d6ff61a1`, 231,203,411 bytes, Apache-2.0
    - `r8`: a fixed version from Google's Maven repository. Take the newest once, and write down its checksum
+   - How to get at it: `https://ci.android.com/builds/submitted/17174557/aosp_cf_x86_64_only_phone-userdebug/latest/view/FILE` is a page that contains `"artifactUrl":"..."`. That address answers `Range` requests, so Python's `zipfile` over a small reader fetches single files out of the big archive. The address runs out after a while: ask for it anew each time.
+   - **Google deletes old builds.** After the first download keep the files in the owner's own backup. If they are gone, take the newest build of the branch `aosp-android-latest-release` and run all tests on it.
 2. `fetch.py`: continues a broken download, checks size and sha256, writes to a temporary name and renames, shows progress, does nothing when the file is there and right.
-3. `unpack.py`: `system.img` from the zip (erofs: `fsck.erofs --extract`), then every `system/apex/*.apex`. A module's inner image is erofs or ext4 (`debugfs rdump`); a compressed module has `original_apex` inside. Result: `cache/android/system`, `cache/android/apex/<name>`, `apex-info-list.xml`, and `cache/android/manifest.json` with every file's size and sha256.
+3. `unpack.py`: `system.img` (erofs: `fsck.erofs --extract`; Android's files are in its folder `system`), then every `system/apex/*.apex`. A module's inner image is erofs or ext4 (`debugfs rdump`); a compressed module has `original_apex` inside. Result: `cache/android/system`, `cache/android/apex/<name>`, `apex-info-list.xml`, and `cache/android/manifest.json` with every file's size and sha256.
 4. Unpack into a new folder and rename at the end, so a broken run leaves nothing half done.
 
-**Watch out** An archive may hold paths such as `../x`: refuse any entry that leaves the target folder, and test it. The unpacked modules are named without version numbers.
+**Watch out** An archive may hold paths such as `../x`: refuse any entry that leaves the target folder, and test it. The unpacked modules are named without version numbers. Unpacked files keep strict rights (`build.prop` is 0600): they must belong to the user who starts the box, or Android starts without any settings and stops with "abilist64 is not expected to be empty".
 
 **Done when**
 - `tools/kd fetch` twice: the second run takes under 5 seconds and downloads nothing
-- `ls cache/android/apex | wc -l` says 37
+- `ls cache/android/apex | wc -l` says 39 (38 modules and the list)
 - changing one digit of a checksum in `pins.toml` makes `kd fetch` stop with the part's name (unit test)
 
 ## M0.4 Compiling Java against Android 17's real classes
@@ -88,7 +90,7 @@ Proof: scripts/build.sh, stubsrc/
 
 **Read** T5
 
-**Known** (looked up in the jar's index on 2026-12-30, nothing compiled yet): 63,199 classes, API 37, build `CLR2.260407.049`, hidden members included (`ActivityThread.sMainThreadHandler`, `ServiceManager.sServiceManager`, `IActivityManager`). The class files are **Java 21** (version 65), so an older `javac` cannot read them.
+**Known** (looked up in the jar's index on 2026-12-30, nothing compiled yet): 63,199 classes, API 37, build `CLR2.260407.049`, hidden members included (`ActivityThread.sMainThreadHandler`, `ServiceManager.sServiceManager`, `IActivityManager`). The class files are **Java 21** (version 65), so an older `javac` cannot read them. **They are older than our Android:** API 37.0 against 37.2. Classes such as `AddWindowResult` are missing: use a newer jar if there is one, otherwise make a small one from the running Android's own classes (`dex2jar` is not needed: empty versions of the few missing classes are enough, as in `proof/stubsrc/`), and let `api_check.py` find them.
 
 **Files** `runtime/java/build.py`, `runtime/java/org/kitedroid/Main.java` (prints one line), `tools/api_check.py`, `tests/runtime/test_api.py`
 

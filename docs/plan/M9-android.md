@@ -1,7 +1,6 @@
 # M9: Our own Android
 
-Until here, Android's files come from a community build that one person made. Nothing may be released with it (D1). At the end of this milestone every file is built by us from
-Google's public source, or is replaced.
+Until here, Android's files are Google's own ready-made build. It is not cleared for passing on (D1), so before a release we build the same source ourselves, on a machine rented for a few hours.
 
 ## M9.1 The list of files we really need
 Status: open
@@ -31,15 +30,15 @@ Proof: -
 
 **Goal** Know what a build of Android 17 needs, before paying for a machine: time, disk, memory, and which targets are enough.
 
-**Read** DECISIONS D1; https://source.android.com/docs/setup/start/requirements ; the manifest at tag `android-17.0.0_r2`
+**Read** DECISIONS D1; https://source.android.com/docs/setup/start/requirements ; `manifest_17174557.xml` from M0.3
 
 **Files** `platform/aosp/README.md`, `platform/aosp/manifest.xml` (our reduced one), `platform/aosp/build.sh`
 
 **Do**
-1. **Ask the owner first where it may run** (a rented machine costs money; the owner's laptop is too small: 8 GB of memory, 82 GB of free disk). Google asks for 400 GB of disk and 64 GB of memory for a full checkout and build. Name the machine, its price per hour and the most it can cost, and wait for a yes.
+1. **Ask the owner first** (a rented machine costs money, and the account is the owner's to open). Name the machine, its price per hour and the most it can cost, and wait for a yes. Say how it is deleted again: a machine that is only switched off may still cost money.
 2. While waiting, work out from the source which modules make the files of M9.1: the framework jars, ART, `libhwui`, `libandroid_runtime`, Bionic, ICU, conscrypt, fonts, the web view package. A partial checkout (`repo init --depth=1`, only those projects and what they need) may need far less.
-3. Choose the product: a plain x86-64 phone target without Google parts, or a small product of our own that inherits from it. Not a TV one (T42).
-4. Build in a container described by a Dockerfile, with the source pinned by commit.
+3. Build the same target as Google's build, `aosp_cf_x86_64_only_phone`, from the commits in its manifest. **Compare the two file by file:** what differs beyond dates and signatures needs an explanation. A small product of our own can follow later.
+4. Build in a container described by a Dockerfile. Fetch the result, then delete the machine.
 
 **Watch out** Google now publishes source only a few times a year. Security fixes in between come as bulletins and patches: note how they would reach us.
 
@@ -51,7 +50,7 @@ Needs: M9.2
 Model: Sonnet, then review
 Proof: -
 
-**Goal** All tests pass with our own build, and the community image is gone from `pins.toml`.
+**Goal** All tests pass with our own build, and Google's ready-made build is gone from the release's `pins.toml`.
 
 **Files** `platform/pins.toml`, `platform/files.toml`, `docs/TRAPS.md`, wherever a test finds a difference
 
@@ -61,7 +60,7 @@ Proof: -
 3. **Patches to Android stay few.** Each is a file in `platform/aosp/patches/` with its reason and what breaks without it. Prefer a stand-in in our code over a patch.
 4. Replace `android-classes` with the classes of our own build.
 
-**Done when** `grep -ri waydroid platform tools host runtime` finds nothing; all tests pass; every file in the package has a source and a licence in `files.toml`.
+**Done when** `kd package` stops when a part marked `use = "dev"` would go in; all tests pass; every file in the package has a source and a licence in `files.toml`.
 
 ## M9.4 Licences and keeping up
 Status: open

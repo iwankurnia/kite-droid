@@ -1,0 +1,46 @@
+--- src/Answers.java
++++ src/Answers.java
+@@ -22,7 +22,8 @@
+         if (App.pkg != null && k.startsWith("IAlarmManager.")) { Object r = Manager.alarm(m, a); if (r != Manager.NO) return r; }
+         if (k.equals("IActivityManager.getContentProvider") && Door.there() && Arrays.asList(a).contains("media")) try { return Shelf.holder(App.app); } catch (Throwable t) { throw new Exception(t); }
+         if (k.equals("IActivityManager.getContentProvider") && Arrays.asList(a).contains(Docs.AUTHORITY)) try { return Docs.holder(App.app); } catch (Throwable t) { throw new Exception(t); }
+-        if (k.startsWith("IWindowSession.") && m.getName().matches("addToDisplay.*|relayout.*|remove")) { int r = Win.session(m.getName(), a); return m.getReturnType() == int.class ? (Object) r : null; }
++        if (k.equals("IWindowSession.prepareFrame")) return true;
++        if (k.startsWith("IWindowSession.") && m.getName().matches("addToDisplay.*|relayout.*|remove")) { if (m.getReturnType().getSimpleName().equals("AddWindowResult")) return added(m, a); int r = Win.session(m.getName(), a); return m.getReturnType() == int.class ? (Object) r : null; }
+         if (k.equals("INotificationManager.enqueueTextToast")) { for (Object x : a) if (x instanceof CharSequence) System.out.println("toast: " + x); return m.getReturnType() == boolean.class ? (Object) true : null; }
+         if (k.startsWith("IClipboard.")) {
+             if (k.endsWith(".setPrimaryClip")) clip = a[0]; if (k.endsWith(".clearPrimaryClip")) clip = null; if (k.endsWith(".getPrimaryClip")) return clip; if (k.endsWith(".hasPrimaryClip") || k.endsWith(".hasClipboardText")) return clip != null;
+@@ -75,6 +76,14 @@
+         if (list != null) { Object[] l = (Object[]) App.get(App.pkg, list); if (l != null) for (Object x : l) if (((android.content.ComponentName) a[0]).getClassName().equals(App.get(x, "name"))) return x; }
+         return null;
+     }
++    /* Android 17 QPR2: what adding a window answers comes back as one object. */
++    static Object made(Class<?> c) throws Exception { java.lang.reflect.Constructor<?> k = c.getDeclaredConstructor(); k.setAccessible(true); return k.newInstance(); }
++    static Object added(java.lang.reflect.Method m, Object[] a) { try {
++        Object r = made(m.getReturnType()); Object[] b = java.util.Arrays.copyOf(a, a.length + 2);
++        java.lang.reflect.Field c = r.getClass().getDeclaredField("inputChannel"); c.setAccessible(true); Object[] pair = (Object[]) App.call(c.getType(), "openInputChannelPair", "kite"); Win.held.add(pair[0]); c.set(r, pair[1]);
++        java.lang.reflect.Field v = r.getClass().getDeclaredField("relayoutResult"); v.setAccessible(true); if (v.get(r) == null) v.set(r, made(v.getType())); b[a.length] = v.get(r);
++        java.lang.reflect.Field f = r.getClass().getDeclaredField("returnCode"); f.setAccessible(true); int code = Win.session(m.getName(), b); f.setInt(r, code < 0 ? code : 0); for (String x : new String[] {"inTouchMode", "appVisible"}) { java.lang.reflect.Field g = r.getClass().getDeclaredField(x); g.setAccessible(true); g.setBoolean(r, true); } return r;
++    } catch (Throwable e) { throw new RuntimeException(e); } }
+     static Object empty(Class<?> r) {
+         if (r == boolean.class) return false; if (r == int.class) return 0; if (r == long.class) return 0L; if (r == float.class) return 1f; if (r == double.class) return 0d;
+         if (r == byte.class) return (byte) 0; if (r == char.class) return (char) 0; if (r == short.class) return (short) 0;
+--- src/Gl.java
++++ src/Gl.java
+@@ -6,7 +6,7 @@
+     static String sig(Class<?> c) { return c == void.class ? "V" : c == int.class ? "I" : c == long.class ? "J" : c == boolean.class ? "Z" : c == float.class ? "F" : c == double.class ? "D" : c == byte.class ? "B" : c == char.class ? "C" : c == short.class ? "S" : c.isArray() ? "[" + sig(c.getComponentType()) : "L" + c.getName().replace('.', '/') + ";"; }
+     /** Android's screen layers do nothing here: Win puts windows on top of each other itself. */
+     static void layers() throws Throwable {
+-        for (Method m : Class.forName("android.graphics.HardwareRenderer").getDeclaredMethods()) if (m.getName().equals("nSetSurfaceControl")) quiet(m.getDeclaringClass(), m.getName(), "(JJ)V", 0);
++        for (Method m : Class.forName("android.graphics.HardwareRenderer").getDeclaredMethods()) if (m.getName().matches("n?[sS]etCornerRadiiCallback") && Modifier.isNative(m.getModifiers())) { StringBuilder q = new StringBuilder("("); for (Class<?> x : m.getParameterTypes()) q.append(sig(x)); quiet(m.getDeclaringClass(), m.getName(), q.append(")").append(sig(m.getReturnType())).toString(), 0); } else if (m.getName().equals("nSetSurfaceControl")) quiet(m.getDeclaringClass(), m.getName(), "(JJ)V", 0);
+         for (Method m : Class.forName("android.view.Surface").getDeclaredMethods()) if (Modifier.isNative(m.getModifiers()) && m.getName().matches("native.*From(SurfaceControl|Blast).*")) quiet(m.getDeclaringClass(), m.getName(), "(" + (m.getParameterTypes().length == 2 ? "JJ" : "J") + ")J", m.getName().contains("Blast") ? 5 : 0);
+         for (String c : new String[] {"android.graphics.BaseRecordingCanvas", "android.graphics.BaseCanvas"}) for (Method m : Class.forName(c).getDeclaredMethods()) if (m.getName().equals("nPunchHole")) quiet(m.getDeclaringClass(), "nPunchHole", "(JFFFFFFF)V", 0);
+         Constructor<?> n = Class.forName("android.view.Surface").getDeclaredConstructor(); n.setAccessible(true); empty(n.newInstance());
+--- src/sound.h
++++ src/sound.h
+@@ -70,4 +70,4 @@
+     for (u64 i = 0; i < sizeof sounds / sizeof *sounds; i++) if (!strcmp(sounds[i].n, k)) m.f = sounds[i].f; return ((int (*)(void *, void *, void *, int))jf(env, 215))(env, target, &m, 1);
+ }
+ /* A service that is not there is not waited for: the call that polls for five seconds becomes the one that looks once. */
+-static void hurry(void) { u64 b = (u64)dlsym(0, "_ZN7android21defaultServiceManagerEv"); if (!b) return; u64 *slot = (u64 *)(b - 0x5dff0 + 0xd4cd0); if (slot[0] != b - 0x5dff0 + 0xa3630) return; syscall(10, (u64)slot & ~4095ul, 8192, 3); slot[0] = slot[1]; }
++static void hurry(void) { return; u64 b = (u64)dlsym(0, "_ZN7android21defaultServiceManagerEv"); if (!b) return; u64 *slot = (u64 *)(b - 0x5dff0 + 0xd4cd0); if (slot[0] != b - 0x5dff0 + 0xa3630) return; syscall(10, (u64)slot & ~4095ul, 8192, 3); slot[0] = slot[1]; }

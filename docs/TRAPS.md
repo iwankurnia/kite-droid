@@ -70,5 +70,14 @@ of their group with the next free number, and never reuse a number.
 - **T39 A test person is faster than an animation.** Wait until the window has stopped changing before pressing. Most "faults" of the last proof round were presses that came too early or a little too low.
 - **T40 Docker makes a folder** where a file to be mounted does not exist. If a build failed, the next run finds an empty folder with the file's name. Check it is empty and remove it with `rmdir`.
 - **T41 An empty setting is still set.** `SOFT=` counted as "on". Compare with a value.
-- **T42 The community image is a TV edition.** Its default theme lays bars over the content. Test screens must bring their own theme.
+- **T42 The community image is a TV edition.** Its default theme lays bars over the content. Google's build (D1) is a phone edition. Test screens bring their own theme all the same.
 - **T43 Memory of one app alone looks high.** Shared parts count fully for one app. Compare *own* memory, and six apps together.
+
+## Changes within Android 17
+
+Found when the proof was moved from the community build (first Android 17) to Google's build of December (API 37.2). The changes that made it run are in `proof/google-build.patch`.
+
+- **T44 Adding a window answers with one object.** `IWindowSession.addToDisplayAsUser` returns an `AddWindowResult`. The input channel goes in there; an empty `InputChannel` can no longer be made. "Visible" and "touch" are now the fields `appVisible` and `inTouchMode`, and `returnCode` is 0. Without `appVisible` the app runs without any error and never draws a picture.
+- **T45 New native calls get our made-up handles.** `HardwareRenderer`'s `setCornerRadiiCallback` uses the picture queue, which is only a number of ours: a crash. Go through *all* native methods of a class we stand in for, and stop with a message at one we do not know.
+- **T46 Never use fixed distances inside a library.** The proof's `hurry()` looked for a table at a measured distance and crashed on the next build. Use names of functions, or check first what is there.
+- **T47 Ask Android why it does not draw.** `ViewRootImpl` keeps the reason in `mLastPerformTraversalsSkipDrawReason` and `mLastPerformDrawSkippedReason`.
