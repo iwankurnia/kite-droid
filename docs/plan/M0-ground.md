@@ -108,7 +108,7 @@ Proof: scripts/build.sh, stubsrc/
 - `build/api.txt` lists those classes
 
 ## M0.5 Compiling C for Bionic and for glibc
-Status: open
+Status: done
 Needs: M0.3
 Model: Sonnet, then review
 Proof: scripts/cc.sh, scripts/gl.sh, scripts/media.sh
@@ -117,15 +117,15 @@ Proof: scripts/cc.sh, scripts/gl.sh, scripts/media.sh
 
 **Read** T23, DESIGN.md "Graphics"
 
-**Files** `runtime/native/Makefile`, `runtime/native/include/bionic.h`, `runtime/native/hello.c`, `bridge/Makefile`, `bridge/hello.c`, `tests/runtime/test_native.py`
+**Files** `runtime/native/Makefile`, `runtime/native/include/bionic.h`, `runtime/native/hello.c`, `bridge/Makefile`, `bridge/hello.c`, `tests/runtime/test_native.py`, `tests/runtime/load.c`, `tools/container/bridge.Dockerfile`, `tools/glibc_check.py`, `tests/unit/test_glibc_check.py`
 
 **Do**
-1. **Android's side:** Debian's `gcc` with `-nostdlib -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mfsgsbase -fPIC -fvisibility=hidden`, linked against the unpacked `libc.so` of the runtime module, `-Wl,--hash-style=both,-z,max-page-size=16384`. No NDK: Google's licence for it is a separate question, and this is enough.
-2. `bionic.h` declares the few functions we use. Declare them by hand with a comment naming the Bionic header they come from. Never include glibc headers in this folder; the Makefile uses `-nostdinc` with GCC's own include folder only.
+1. **Android's side:** Debian's `gcc` with `-nostdlib -ffreestanding -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mfsgsbase -fPIC -fvisibility=hidden`, linked against the unpacked `libc.so` of the runtime module, `-Wl,--hash-style=both,-z,max-page-size=16384,-z,defs` (a function no library has stops the build). No NDK: Google's licence for it is a separate question, and this is enough.
+2. `bionic.h` declares the few functions we use. Declare them by hand with a comment naming the Bionic header they come from. Never include glibc headers in this folder; the Makefile uses `-nostdinc` with GCC's own include folder only. `-ffreestanding` above is for that: without it GCC's `stdint.h` looks for glibc's and the build stops.
 3. **The desktop's side:** normal compile, in a container with an **older glibc** (`debian:bookworm`, 2.36), so the result runs on every distribution named in D7. `kd build` checks with `objdump -T` that no symbol newer than `GLIBC_2.36` is used.
-4. A `hello` library on each side, with a test that loads it.
+4. A `hello` library on each side, with a test that loads it. Android's linker loads the one for Android's side without the box: `linker64 /full/path/program` with `LD_LIBRARY_PATH` set to the runtime module's `lib64/bionic`. It warns that it has no `ld.config.txt`; that is expected there.
 
-**Watch out** GCC may turn a loop into a call to `memset`; `-fno-builtin` alone does not prevent it. Provide `memset`, `memcpy` and `memmove` from Bionic, never your own copy with the same name.
+**Watch out** GCC calls `memcpy` and `memset` on its own: copying a large structure becomes a `memcpy` even with `-fno-builtin` (which, with GCC 14, does stop a plain loop becoming `memset`). Provide `memset`, `memcpy` and `memmove` from Bionic, never your own copy with the same name.
 
 **Done when**
 - `tools/kd build` makes `build/native/libkd_hello.so` with `readelf -d` showing only `libc.so` as needed

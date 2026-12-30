@@ -128,6 +128,36 @@ class CommandTest(unittest.TestCase):
     def test_nothing_is_unpacked_after_a_failed_download(self):
         self.assertEqual(self.fetched(1), (1, ["fetch.py online"]))
 
+    def built(self, codes: tuple[int, ...]) -> tuple[int, list[tuple[str, str]]]:
+        """The exit code of `kd build`, and for each container its image and what it was given to run."""
+        asked: list[tuple[str, str]] = []
+
+        def in_container(command, kind):
+            asked.append((kind, command[-1]))
+            return codes[len(asked) - 1]
+
+        with mock.patch.object(kd, "in_container", in_container):
+            return kd.main(["build"]), asked
+
+    def test_the_desktop_side_is_built_on_the_old_glibc_then_checked(self):
+        code, asked = self.built((0, 0, 0))
+        self.assertEqual(code, 0)
+        self.assertEqual([kind for kind, _ in asked], ["build", "bridge", "build"])
+        self.assertIn("-C runtime/native", asked[0][1])
+        self.assertIn("-C bridge", asked[1][1])
+        self.assertIn("glibc_check.py", asked[2][1])
+
+    def test_a_failed_build_stops_there(self):
+        for codes, ran in (((2,), 1), ((0, 2), 2), ((0, 0, 1), 3)):
+            with self.subTest(codes=codes):
+                code, asked = self.built(codes)
+                self.assertEqual((code, len(asked)), (codes[-1], ran))
+
+    def test_every_image_has_its_file(self):
+        for kind, path in kd.DOCKERFILES.items():
+            with self.subTest(kind):
+                self.assertRegex((ROOT / path).read_text(), r"\nFROM \S+@sha256:[0-9a-f]{64}\n")
+
     def test_tag_follows_the_dockerfile(self):
         with tempfile.TemporaryDirectory() as folder:
             dockerfile = Path(folder) / "Dockerfile"

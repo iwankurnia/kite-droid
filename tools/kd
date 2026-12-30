@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "kite-droid-"
 # Where the repository appears inside a container.
 INSIDE = "/src"
+# Each image, and the file that says what is in it.
+DOCKERFILES = {"build": "tools/container/Dockerfile", "bridge": "tools/container/bridge.Dockerfile"}
 # The only folders a container may write to.
 WRITABLE = ("build", "cache")
 # What `clean` removes.
@@ -89,10 +91,10 @@ def image_name(kind: str, dockerfile: Path) -> str:
     return f"{PREFIX}{kind}:{hashlib.sha256(dockerfile.read_bytes()).hexdigest()[:12]}"
 
 
-def build_image(engine: Engine, root: Path) -> str:
-    """The build image for the Dockerfile as it is now; made only if it does not exist yet."""
-    dockerfile = root / "tools/container/Dockerfile"
-    image = image_name("build", dockerfile)
+def build_image(engine: Engine, root: Path, kind: str) -> str:
+    """The image of that kind for its Dockerfile as it is now; made only if it does not exist yet."""
+    dockerfile = root / DOCKERFILES[kind]
+    image = image_name(kind, dockerfile)
     found = subprocess.run([engine.name, "image", "inspect", image], capture_output=True, check=False)
     if found.returncode:
         print(f"Building the image {image} (once per change of its Dockerfile)", flush=True)
@@ -102,9 +104,11 @@ def build_image(engine: Engine, root: Path) -> str:
     return image
 
 
-def in_container(command: list[str], root: Path = ROOT, typed: bool = False, online: bool = False) -> int:
+def in_container(
+    command: list[str], root: Path = ROOT, typed: bool = False, online: bool = False, kind: str = "build"
+) -> int:
     engine = find_engine()
-    image = build_image(engine, root)
+    image = build_image(engine, root, kind)
     for folder in WRITABLE:
         # Made here, so that the engine does not make them as another user (T40).
         (root / folder).mkdir(exist_ok=True)
@@ -112,12 +116,23 @@ def in_container(command: list[str], root: Path = ROOT, typed: bool = False, onl
 
 
 def build(arguments: argparse.Namespace) -> int:
-    script = (
+    android = (
         # Which tools this build was made with.
         "{ javac --version; gcc --version | head -n 1; python3 --version; ruff --version; } > build/tools.txt"
         " && python3 runtime/java/build.py && python3 tools/api_check.py"
+        # -B: from scratch, like the Java. Android's files are dated 1970: make cannot see that one changed.
+        " && make -B --no-print-directory -C runtime/native"
     )
-    return in_container(["bash", "-o", "pipefail", "-c", script])
+    # The desktop's side is compiled against the oldest glibc we support, and then checked for it.
+    desktop = (
+        "{ printf 'bridge: '; gcc --version | head -n 1; } >> build/tools.txt"
+        " && make -B --no-print-directory -C bridge"
+    )
+    check = "python3 tools/glibc_check.py build/bridge/*.so"
+    for kind, script in (("build", android), ("bridge", desktop), ("build", check)):
+        if code := in_container(["bash", "-o", "pipefail", "-c", script], kind=kind):
+            return code
+    return 0
 
 
 def fetch(arguments: argparse.Namespace) -> int:

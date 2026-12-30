@@ -78,6 +78,9 @@ of their group with the next free number, and never reuse a number.
   and odd things fail. Tests load its files by path.
 - **T50 `debugfs` always reports success.** `rdump` ends with 0 even when the image cannot be opened. Read its error output: without
   root, only the lines about changing ownership are harmless.
+- **T51 Some of Android's files are links that lead nowhere outside the box.** For one,
+  `cache/android/apex/com.android.runtime/lib64/ld-android.so` points to `/system/lib64/`. Outside the box take the file from
+  `cache/android/system/`, or the build fails with `ld-android.so ... not found` and `undefined reference to __loader_shared_globals`.
 
 ## Changes within Android 17
 
