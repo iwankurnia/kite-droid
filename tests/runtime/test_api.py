@@ -129,7 +129,7 @@ class AndroidTest(unittest.TestCase):
             cls.jar = build.build(cls.folder)
             options = ["--classes", str(cls.folder / "classes"), "--into", str(cls.api_list())]
             assert api_check.main(options) == 0
-        javac([ROOT / "tests/runtime/ApiCheck.java"], cls.folder / "check")
+        javac([ROOT / "tests/runtime/ApiCheck.java"], cls.folder / "check", cls.folder / "classes")
 
     @classmethod
     def api_list(cls) -> Path:
@@ -154,8 +154,9 @@ class AndroidTest(unittest.TestCase):
         """ApiCheck on the computer's Java, against the classes jar we compile with."""
         listed = self.folder / "asked.txt"
         listed.write_text("".join(f"{line}\n" for line in lines))
-        classpath = f"{self.folder / 'check'}:{build.ANDROID}"
-        command = ["java", "-classpath", classpath, "org.kitedroid.ApiCheck", str(listed)]
+        classpath = f"{self.folder / 'check'}:{self.folder / 'classes'}:{build.ANDROID}"
+        ours = str(self.folder / "classes.txt")
+        command = ["java", "-classpath", classpath, "org.kitedroid.ApiCheck", str(listed), ours]
         return subprocess.run(command, capture_output=True, text=True, check=False)
 
     def test_the_checker_finds_what_is_there(self):
@@ -170,6 +171,14 @@ class AndroidTest(unittest.TestCase):
         done = self.check(lines)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn(f"{len(lines)} there, 0 missing", done.stdout)
+
+    def test_every_class_of_ours_is_listed(self):
+        compiled = self.folder / "classes"
+        expected = sorted(
+            str(path.relative_to(compiled))[: -len(".class")] for path in compiled.rglob("*.class")
+        )
+        self.assertIn("org/kitedroid/Hidden$Field", expected)
+        self.assertEqual((self.folder / "classes.txt").read_text().splitlines(), expected)
 
     def test_the_checker_reports_what_is_not_there(self):
         lines = [
@@ -188,7 +197,7 @@ class AndroidTest(unittest.TestCase):
 @unittest.skip("waits for M1.2: the runtime does not start yet")
 class InsideAndroidTest(unittest.TestCase):
     def test_every_reference_is_there(self):
-        """Run ApiCheck as dex inside the running Android, with build/api.txt."""
+        """Run ApiCheck as dex inside the running Android, with build/api.txt and build/classes.txt."""
 
 
 if __name__ == "__main__":

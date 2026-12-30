@@ -5,6 +5,7 @@ import importlib.machinery
 import importlib.util
 import io
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -179,7 +180,7 @@ class CommandTest(unittest.TestCase):
 
 
 class TestCommandTest(unittest.TestCase):
-    def ran(self, name: str | None, codes: tuple[int, ...] = (0, 0, 0, 0), chip: bool = True):
+    def ran(self, name: str | None, codes: tuple[int, ...] = (0, 0, 0, 0, 0), chip: bool = True):
         """The exit code of `kd test NAME`; for each container its image, the chip and what it runs."""
         asked: list[tuple[str, bool, str]] = []
 
@@ -187,40 +188,121 @@ class TestCommandTest(unittest.TestCase):
             asked.append((kind, gpu, " ".join(command)))
             return codes[len(asked) - 1]
 
+        def at_once(parts):
+            return [in_container(part.command, part.kind, part.gpu) for part in parts]
+
         node = mock.Mock(exists=lambda: chip)
-        with mock.patch.object(kd, "in_container", in_container), mock.patch.object(kd, "RENDER_NODE", node):
+        with (
+            mock.patch.object(kd, "in_container", in_container),
+            mock.patch.object(kd, "at_once", at_once),
+            mock.patch.object(kd, "RENDER_NODE", node),
+        ):
             return kd.test(kd.argparse.Namespace(name=name)), asked
 
     def test_lint_alone(self):
         self.assertEqual(self.ran("lint")[1], [("build", False, "python3 tools/lint.py")])
+
+    def test_the_java_tests_alone(self):
+        self.assertEqual(self.ran("java")[1], [("build", False, "python3 tools/java_test.py")])
 
     def test_no_name_runs_everything_and_only_one_run_has_the_chip(self):
         code, asked = self.ran(None)
         self.assertEqual(code, 0)
         self.assertEqual(
             [(kind, gpu) for kind, gpu, _ in asked],
-            [("build", False), ("build", False), ("desk", False), ("desk", True)],
+            [("build", False), ("build", False), ("desk", False), ("desk", True), ("build", False)],
         )
+        self.assertEqual(asked[0][2], "python3 tools/lint.py")
         self.assertTrue(asked[1][2].endswith("tests --ignore=tests/desk"), asked[1][2])
         self.assertTrue(asked[2][2].endswith("tests/desk -m not needs_gpu"), asked[2][2])
         self.assertTrue(asked[3][2].endswith("tests/desk -m needs_gpu"), asked[3][2])
+        self.assertEqual(asked[4][2], "python3 tools/java_test.py")
 
     def test_no_chip_is_passed_in_where_there_is_none(self):
         self.assertFalse(any(gpu for _, gpu, _ in self.ran(None, chip=False)[1]))
 
     def test_a_failure_is_kept(self):
-        for codes, expected in (((1, 0, 0, 0), 1), ((0, 0, 2, 0), 2), ((0, 0, 0, 3), 3), ((0, 5, 0, 0), 5)):
+        for codes, expected in (
+            ((1, 0, 0, 0, 0), 1),
+            ((0, 0, 2, 0, 0), 2),
+            ((0, 0, 0, 3, 0), 3),
+            ((0, 5, 0, 0, 0), 5),
+            ((0, 0, 0, 0, 1), 1),
+        ):
             with self.subTest(codes=codes):
                 self.assertEqual(self.ran(None, codes)[0], expected)
 
     def test_a_name_picks_tests_wherever_they_are(self):
-        code, asked = self.ran("plan", (0, 5, 5))
-        self.assertEqual((code, len(asked)), (0, 3))
-        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked))
-        self.assertEqual(self.ran("desk", (5, 1, 0))[0], 1)
+        code, asked = self.ran("plan", (0, 5, 5, 5))
+        self.assertEqual((code, len(asked)), (0, 4))
+        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:3]))
+        self.assertEqual(asked[3][2], "python3 tools/java_test.py plan")
+        self.assertEqual(self.ran("desk", (5, 1, 0, 5))[0], 1)
 
     def test_a_name_that_picks_nothing_is_not_a_pass(self):
-        self.assertEqual(self.ran("no_such_test", (5, 5, 5))[0], 5)
+        self.assertEqual(self.ran("no_such_test", (5, 5, 5, 5))[0], 5)
+
+
+class AtOnceTest(unittest.TestCase):
+    """The containers are stood in for by shells of this computer: what is tested is what `kd` does."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.removed: list[str] = []
+
+        def command_line(engine, command, root, kind, gpu, name):
+            return ["sh", "-c", command[0], name]
+
+        patches = (
+            mock.patch.object(kd, "find_engine", lambda: kd.Engine("true")),
+            mock.patch.object(kd, "command_line", command_line),
+        )
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ran(self, *scripts: str) -> tuple[list[int], str]:
+        parts = [kd.Part(f"part {number}", [script]) for number, script in enumerate(scripts)]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            codes = kd.at_once(parts)
+        return codes, out.getvalue()
+
+    def test_they_run_at_the_same_time_and_are_printed_in_order(self):
+        # The first ends only when the second has started: one after the other would never end.
+        pipe = self.folder / "pipe"
+        os.mkfifo(pipe)
+        codes, said = self.ran(
+            f"read line < {pipe}; echo first; echo $line", f"echo go > {pipe}; echo second"
+        )
+        self.assertEqual(codes, [0, 0])
+        self.assertEqual(said.split("\n\n== ")[1:], ["part 0 ==\nfirst\ngo", "part 1 ==\nsecond\n"])
+
+    def test_every_failure_is_kept_and_named(self):
+        codes, said = self.ran("echo fine", "echo oh >&2; exit 3", "exit 5", "kill -9 $$")
+        self.assertEqual(codes, [0, 3, 5, 137])
+        self.assertIn("== part 1 ==\noh\n", said)
+        self.assertIn("Failed: part 1, part 3", said)
+
+    def test_much_output_does_not_stop_a_part(self):
+        codes, said = self.ran("sleep 0.2", "head -c 2000000 /dev/zero | tr '\\0' x")
+        self.assertEqual(codes, [0, 0])
+        self.assertEqual(said.count("x"), 2000000)
+
+    def test_an_interrupt_removes_what_still_runs(self):
+        def remove(engine, running):
+            for one in running:
+                if one.client.poll() is None:
+                    self.removed.append(one.name)
+                    one.client.kill()
+                    one.client.wait()
+
+        with mock.patch.object(kd, "remove", remove), self.assertRaises(KeyboardInterrupt):
+            self.ran("true", f"sleep 0.2; kill -TERM {os.getpid()}; exec sleep 30")
+        self.assertEqual(len(self.removed), 1, self.removed)
+        self.assertTrue(self.removed[0].endswith("-1"), self.removed)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 
 
 class CleanTest(unittest.TestCase):

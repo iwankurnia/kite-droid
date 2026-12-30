@@ -4,7 +4,7 @@ Android's own runtime starts our code, then a real app; its first screen is writ
 container instead of the real box.
 
 ## M1.1 Reaching private members in one place
-Status: open
+Status: done
 Needs: M0.4
 Model: Sonnet
 Proof: App.java (`get`, `put`, `call`)
@@ -13,13 +13,14 @@ Proof: App.java (`get`, `put`, `call`)
 
 **Read** CLAUDE.md "Style"
 
-**Files** `runtime/java/org/kitedroid/Hidden.java`, `tests/unit/java/HiddenTest.java`, a small Java test runner in `tools/kd test java` (plain JVM, no Android)
+**Files** `runtime/java/org/kitedroid/Hidden.java`, `tests/unit/java/HiddenTest.java`, a small Java test runner (`tests/unit/java/Runner.java`, `tools/java_test.py`, `tools/kd test java`; plain JVM, no Android), `tests/runtime/ApiCheck.java`, `tools/api_check.py`
 
 **Do**
 1. `Hidden.field(Class<T> owner, String name)` returns a typed handle with `get(obj)` and `set(obj, value)`; `Hidden.method(owner, name, paramTypes...)` returns a handle with `call(obj, args...)`. Look them up once and keep them in `static final` fields of the class that uses them.
 2. A missing member throws `MissingMember` with owner, name and the members of the same name or type that do exist.
 3. Calls pass on the original exception, not `InvocationTargetException`.
-4. Every handle registers itself, so `ApiCheck` (M0.4) can test them all at once.
+4. Every handle registers itself, so `ApiCheck` (M0.4) can test them all at once. A handle only registers once its class is set up: `tools/api_check.py` writes every compiled class of ours to `build/classes.txt`, and `ApiCheck` sets each up before it asks. So a static initialiser of ours only makes handles and constants: it starts nothing and loads no library.
+5. A missing member is therefore thrown at the first use, not while the class is set up, and is listed by `ApiCheck` with all the others.
 
 **Watch out** The proof searches by name and number of arguments at each call. That is slow and picks the wrong overload when two match. Always give the parameter types.
 
@@ -43,7 +44,7 @@ Proof: scripts/props.py, scripts/bcp.py, scripts/bootimg.sh, scripts/logd.py, sc
 3. `prepare.py`: linker configuration with Android's own tool, then the boot image, into `cache/prepared/<hash of inputs>/`. Skip when present.
 4. `logd.py`: listen, write text with level and tag, filter by level.
 5. `start.sh`: the environment (`ANDROID_ROOT`, `ANDROID_DATA`, `ANDROID_ART_ROOT`, `ANDROID_I18N_ROOT`, `ANDROID_TZDATA_ROOT`, `BOOTCLASSPATH`, `DEX2OATBOOTCLASSPATH`), then `app_process64 -Ximage:... -Xnorelocate /system/bin org.kitedroid.Main`.
-6. Finish M0.4's `ApiCheck` test, now that it can run.
+6. Finish M0.4's `ApiCheck` test, now that it can run: `ApiCheck build/api.txt build/classes.txt`, with `kite-droid.jar` on its class path.
 
 **Watch out** Always read the log listener's output when a start fails; the process itself says nothing. An unknown option to `dex2oat64` makes it end in 0.2 s without an image. Check in the log that the boot image is used, or everything still works, only slower and heavier.
 

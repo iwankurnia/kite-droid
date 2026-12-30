@@ -5,10 +5,13 @@ import argparse
 import hashlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "kite-droid-"
@@ -61,8 +64,11 @@ class Engine:
         typed: bool = False,
         online: bool = False,
         gpu: bool = False,
+        name: str = "",
     ) -> list[str]:
         line = [self.name, "run", "--rm", "--pull", "never", *self.user_options()]
+        if name:
+            line += ["--name", name]
         if not online:
             line += ["--network", "none"]
         if gpu:
@@ -123,6 +129,24 @@ def build_image(engine: Engine, root: Path, kind: str) -> str:
     return image
 
 
+def command_line(
+    engine: Engine,
+    command: list[str],
+    root: Path = ROOT,
+    typed: bool = False,
+    online: bool = False,
+    kind: str = "build",
+    gpu: bool = False,
+    name: str = "",
+) -> list[str]:
+    """What starts that container, its image and the writable folders made ready."""
+    image = build_image(engine, root, kind)
+    for folder in WRITABLE:
+        # Made here, so that the engine does not make them as another user (T40).
+        (root / folder).mkdir(exist_ok=True)
+    return engine.run_command(image, command, root, typed, online, gpu, name)
+
+
 def in_container(
     command: list[str],
     root: Path = ROOT,
@@ -131,13 +155,105 @@ def in_container(
     kind: str = "build",
     gpu: bool = False,
 ) -> int:
-    engine = find_engine()
-    image = build_image(engine, root, kind)
-    for folder in WRITABLE:
-        # Made here, so that the engine does not make them as another user (T40).
-        (root / folder).mkdir(exist_ok=True)
-    line = engine.run_command(image, command, root, typed, online, gpu)
+    line = command_line(find_engine(), command, root, typed, online, kind, gpu)
     return subprocess.run(line, check=False).returncode
+
+
+@dataclass
+class Part:
+    """One container's share of `kd test`."""
+
+    title: str
+    command: list[str]
+    kind: str = "build"
+    gpu: bool = False
+
+
+@dataclass
+class Running:
+    name: str
+    client: subprocess.Popen
+    # A file, not a pipe: a part that says much must not wait until it is its turn to be read.
+    said: IO[bytes]
+
+
+def remove(engine: Engine, running: list[Running]) -> None:
+    """Ends the containers that have not ended.
+
+    Asked again while the client lives: a container can appear a moment after its client was started.
+    """
+    # Podman would first give a program that ignores the request to end ten seconds.
+    at_once = ["--time", "0"] if engine.name == "podman" else []
+    for _ in range(10):
+        alive = [one for one in running if one.client.poll() is None]
+        if not alive:
+            return
+        for one in alive:
+            line = [engine.name, "rm", "--force", *at_once, one.name]
+            subprocess.run(line, capture_output=True, check=False)
+        for one in alive:
+            try:
+                one.client.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+    for one in alive:
+        one.client.kill()
+        one.client.wait()
+
+
+def interrupted(number: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+def at_once(parts: list[Part], root: Path = ROOT) -> list[int]:
+    """Runs all the parts at the same time and gives their exit codes.
+
+    What each says is printed whole, in the order given. Ctrl+C, a closed terminal and `kill` end every
+    container before `kd` leaves.
+    """
+    engine = find_engine()
+    # Images that are missing are built here, one after another, with their messages on the screen.
+    named = [(f"{PREFIX}test-{os.getpid()}-{number}", part) for number, part in enumerate(parts)]
+    lines = [
+        (name, command_line(engine, part.command, root, kind=part.kind, gpu=part.gpu, name=name))
+        for name, part in named
+    ]
+    print(f"Running at the same time: {', '.join(part.title for part in parts)}", flush=True)
+    ending = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    before = {number: signal.getsignal(number) for number in ending}
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        # One that is ignored (`nohup`) stays ignored.
+        if before[number] == signal.SIG_DFL:
+            signal.signal(number, interrupted)
+    running: list[Running] = []
+    codes = []
+    try:
+        for name, line in lines:
+            said = tempfile.TemporaryFile()  # noqa: SIM115 - closed below, with all the others
+            # A session of its own: Ctrl+C reaches `kd` alone, which then ends the containers itself.
+            client = subprocess.Popen(
+                line, stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
+            )
+            running.append(Running(name, client, said))
+        for part, one in zip(parts, running, strict=True):
+            code = one.client.wait()
+            codes.append(code if code >= 0 else 128 - code)
+            one.said.seek(0)
+            print(f"\n== {part.title} ==")
+            print(one.said.read().decode(errors="replace"), end="", flush=True)
+    finally:
+        # A second Ctrl+C must not stop the tidying up.
+        for number in ending:
+            signal.signal(number, signal.SIG_IGN)
+        remove(engine, running)
+        for one in running:
+            one.said.close()
+        for number, handler in before.items():
+            signal.signal(number, handler)
+    failed = [part.title for part, code in zip(parts, codes, strict=True) if code not in (0, NO_TESTS)]
+    if failed:
+        print(f"\nFailed: {', '.join(failed)}", flush=True)
+    return codes
 
 
 def build(arguments: argparse.Namespace) -> int:
@@ -167,26 +283,33 @@ def fetch(arguments: argparse.Namespace) -> int:
 
 
 def test(arguments: argparse.Namespace) -> int:
-    """`lint` is the style checks, another name picks tests, and no name runs both."""
-    lint = ["python3", "tools/lint.py"]
-    if arguments.name == "lint":
-        return in_container(lint)
+    """`lint` is the style checks, `java` the Java tests, another name picks tests, no name runs all."""
+    lint = Part("style checks", ["python3", "tools/lint.py"])
+    java = Part("Java tests", ["python3", "tools/java_test.py"])
+    if alone := {"lint": lint, "java": java}.get(arguments.name):
+        return in_container(alone.command)
     pytest = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "--strict-markers", "-rs"]
     pick = ["-k", arguments.name] if arguments.name else []
-    linted = [] if arguments.name else [in_container(lint)]
+    if arguments.name:
+        java.command.append(arguments.name)
     # The desktop's tests have an image of their own, and only those that ask for it get the graphics chip.
-    ran = [
-        in_container([*pytest, "tests", "--ignore=tests/desk", *pick]),
-        in_container([*pytest, "tests/desk", "-m", "not needs_gpu", *pick], kind="desk"),
-        in_container(
-            [*pytest, "tests/desk", "-m", "needs_gpu", *pick], kind="desk", gpu=RENDER_NODE.exists()
+    tests = [
+        Part("tests", [*pytest, "tests", "--ignore=tests/desk", *pick]),
+        Part("desktop tests", [*pytest, "tests/desk", "-m", "not needs_gpu", *pick], "desk"),
+        Part(
+            "graphics chip tests",
+            [*pytest, "tests/desk", "-m", "needs_gpu", *pick],
+            "desk",
+            RENDER_NODE.exists(),
         ),
+        java,
     ]
     # All of them run, so that one failure does not hide the next.
-    if arguments.name and set(ran) != {NO_TESTS}:
-        # A name usually picks tests from only one of the three; that the others have none is no failure.
-        ran = [code for code in ran if code != NO_TESTS]
-    return next((code for code in linted + ran if code), 0)
+    codes = at_once(tests if arguments.name else [lint, *tests])
+    if arguments.name and set(codes) != {NO_TESTS}:
+        # A name usually picks tests from only one of them; that the others have none is no failure.
+        codes = [code for code in codes if code != NO_TESTS]
+    return next((code for code in codes if code), 0)
 
 
 def shell(arguments: argparse.Namespace) -> int:
@@ -270,7 +393,7 @@ def parser() -> argparse.ArgumentParser:
 
     add("build", build, "build everything in containers")
     add("test", test, "run the checks").add_argument(
-        "name", nargs="?", help="`lint`, or only tests whose name has this"
+        "name", nargs="?", help="`lint`, `java`, or only tests whose name has this"
     )
     add("fetch", fetch, "download the pinned parts and unpack Android")
     add("shell", shell, "open a shell in the build container")

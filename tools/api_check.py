@@ -7,6 +7,9 @@ One per line, as the Java virtual machine writes them:
     android/os/Build$VERSION.RELEASE:Ljava/lang/String;
     android/app/ActivityThread.currentActivityThread:()Landroid/app/ActivityThread;
 
+Beside it, classes.txt lists our own classes, all of them: `ApiCheck` sets each up, so that every handle of
+`Hidden` is made and can be checked.
+
 `tests/runtime/ApiCheck.java` then looks each line up in the Android that is running. The class files are read
 directly: their format is fixed, and a member that our class inherits from Android can only be found with it.
 """
@@ -189,8 +192,11 @@ def main(words: list[str]) -> int:
     if not paths:
         print(f"api_check: no classes in {arguments.classes}: build first", file=sys.stderr)
         return 1
-    lines = references([parse(path.read_bytes()) for path in paths])
-    arguments.into.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    files = [parse(path.read_bytes()) for path in paths]
+    lines = references(files)
+    ours = sorted(file.name for file in files)
+    for path, content in ((arguments.into, lines), (arguments.into.with_name("classes.txt"), ours)):
+        path.write_text("".join(f"{line}\n" for line in content), encoding="utf-8")
     print(f"api_check: {len(lines)} references to Android in {arguments.into.name}", flush=True)
     return 0
 

@@ -10,8 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Looks up every line of build/api.txt (tools/api_check.py) in the classes that are running, and prints those
- * that are not there. Test code: it is never part of kite-droid.jar.
+ * Looks up every line of build/api.txt (tools/api_check.py) in the classes that are running, and every member
+ * that our code asks {@link Hidden} for, and prints those that are not there. Test code: it is never part of
+ * kite-droid.jar.
+ *
+ * <p>Run as {@code ApiCheck api.txt classes.txt}.
  *
  * <p>This is reflection on purpose: it asks what exists, it does not use it.
  */
@@ -20,12 +23,43 @@ public final class ApiCheck {
 
     public static void main(String[] args) throws IOException {
         List<String> lines = Files.readAllLines(Path.of(args[0]));
-        List<String> missing = missing(lines, ApiCheck.class.getClassLoader());
+        List<String> ours = Files.readAllLines(Path.of(args[1]));
+        ClassLoader loader = ApiCheck.class.getClassLoader();
+        List<String> missing = missing(lines, loader);
+        List<String> hidden = hidden(ours, loader);
         for (String line : missing) {
             System.out.println("missing: " + line);
         }
+        for (String problem : hidden) {
+            System.out.println("missing: " + problem);
+        }
         System.out.println((lines.size() - missing.size()) + " there, " + missing.size() + " missing");
-        System.exit(missing.isEmpty() ? 0 : 1);
+        System.out.println(Hidden.count() + " hidden members asked for, " + hidden.size() + " problems");
+        System.exit(missing.isEmpty() && hidden.isEmpty() ? 0 : 1);
+    }
+
+    /**
+     * What is wrong with our handles. A handle is made, and registers, when its class is set up: so every
+     * class of ours is set up first, from the list that tools/api_check.py writes of all that were compiled
+     * (build/classes.txt). A class that nothing has used yet is checked too. This runs our static
+     * initialisers, which therefore only make handles and constants and start nothing.
+     */
+    static List<String> hidden(List<String> classes, ClassLoader loader) {
+        List<String> problems = new ArrayList<>();
+        if (classes.isEmpty()) {
+            problems.add("no classes of ours are listed, so no handle was checked");
+        }
+        for (String name : classes) {
+            try {
+                Class.forName(name.replace('/', '.'), true, loader);
+            } catch (ClassNotFoundException | LinkageError error) {
+                problems.add(name + " cannot be set up (" + error + ")");
+            }
+        }
+        for (Hidden.MissingMember member : Hidden.missing()) {
+            problems.add(member.getMessage());
+        }
+        return problems;
     }
 
     static List<String> missing(List<String> lines, ClassLoader loader) {
