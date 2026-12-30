@@ -120,6 +120,33 @@ class CommandTest(unittest.TestCase):
             self.assertRegex(first, r"^kite-droid-build:[0-9a-f]{12}$")
 
 
+class TestCommandTest(unittest.TestCase):
+    def ran(self, name: str | None, codes: tuple[int, ...] = (0, 0)) -> tuple[int, list[str]]:
+        """The exit code of `kd test NAME`, and what each container was given to run."""
+        asked: list[str] = []
+
+        def in_container(command):
+            asked.append(" ".join(command))
+            return codes[len(asked) - 1]
+
+        with mock.patch.object(kd, "in_container", in_container):
+            return kd.test(kd.argparse.Namespace(name=name)), asked
+
+    def test_lint_alone(self):
+        self.assertEqual(self.ran("lint")[1], ["python3 tools/lint.py"])
+
+    def test_a_name_picks_tests(self):
+        (only,) = self.ran("plan")[1]
+        self.assertTrue(only.endswith("tests -k plan"), only)
+
+    def test_no_name_runs_both_and_keeps_a_failure(self):
+        for codes, expected in (((0, 0), 0), ((1, 0), 1), ((0, 2), 2)):
+            with self.subTest(codes=codes):
+                code, asked = self.ran(None, codes)
+                self.assertEqual(code, expected)
+                self.assertEqual(len(asked), 2)
+
+
 class CleanTest(unittest.TestCase):
     def clean(self, root: Path, answer: str, yes: bool = False) -> tuple[list[tuple], str]:
         removed: list[tuple] = []

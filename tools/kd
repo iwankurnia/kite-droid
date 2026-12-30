@@ -117,10 +117,18 @@ def build(arguments: argparse.Namespace) -> int:
 
 
 def test(arguments: argparse.Namespace) -> int:
-    command = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "tests"]
-    if arguments.name:
-        command += ["-k", arguments.name]
-    return in_container(command)
+    """`lint` is the style checks, another name picks tests, and no name runs both."""
+    tests = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "--strict-markers", "-rs", "tests"]
+    lint = ["python3", "tools/lint.py"]
+    if arguments.name == "lint":
+        wanted = [lint]
+    elif arguments.name:
+        wanted = [[*tests, "-k", arguments.name]]
+    else:
+        wanted = [lint, tests]
+    # All of them run, so that one failure does not hide the next.
+    codes = [in_container(command) for command in wanted]
+    return next((code for code in codes if code), 0)
 
 
 def shell(arguments: argparse.Namespace) -> int:
@@ -204,7 +212,7 @@ def parser() -> argparse.ArgumentParser:
 
     add("build", build, "build everything in containers")
     add("test", test, "run the checks").add_argument(
-        "name", nargs="?", help="only checks whose name has this"
+        "name", nargs="?", help="`lint`, or only tests whose name has this"
     )
     add("shell", shell, "open a shell in the build container")
     add("clean", clean, "remove everything that was downloaded or built").add_argument(

@@ -1,0 +1,20 @@
+# The same checks as on a developer's computer. The runner has neither Android's files nor a graphics chip:
+# tests that need them are skipped, and pytest's last lines say how many and why.
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tools/kd test

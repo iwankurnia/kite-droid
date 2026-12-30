@@ -29,7 +29,7 @@ Proof: box/Dockerfile, box2/Dockerfile, scripts/make.sh
 - after `tools/kd clean`, `git status` shows nothing that `kd` made, and there is no `kite-droid-*` image
 
 ## M0.2 Checks on every change
-Status: open
+Status: done
 Needs: M0.1
 Model: Sonnet
 Proof: -
@@ -38,11 +38,11 @@ Proof: -
 
 **Read** .editorconfig
 
-**Files** `tools/lint.py`, `ruff.toml`, `.github/workflows/check.yml`, `tests/unit/test_lint.py`
+**Files** `tools/lint.py`, `ruff.toml`, `.github/workflows/check.yml`, `tests/unit/test_lint.py`, `tests/conftest.py` (the markers), `tools/kd`
 
 **Do**
-1. `kd test lint`: `ruff check`, `ruff format --check`, `shellcheck`, `tools/plan.py check`, and that no file outside `proof/` has a line over 110 characters (`.md` excepted).
-2. Our own rules in `tools/lint.py`: no absolute `/home/` path; the word "kiteos" in `host/`, `runtime/` or `bridge/` only in `host/kitedroid/backends/kiteos.py`; no import from `proof`.
+1. `kd test lint`: `ruff check`, `ruff format --check`, `shellcheck`, `tools/plan.py check`, and that no file outside `proof/` has a line over 110 characters (`.md` excepted). `kd test` without a name runs this and then all tests.
+2. Our own rules in `tools/lint.py`, `proof/` left out: no path into somebody's home folder (`/home/` and a name); the word "kiteos" in `host/`, `runtime/` or `bridge/` only in `host/kitedroid/backends/kiteos.py`; no import from `proof`.
 3. The workflow runs `kd test` on push and pull request, with `permissions: contents: read` and actions pinned by commit. Tests that need Android's files are skipped there by a marker, **and the run says how many were skipped**.
 
 **Watch out** A hosted runner has no graphics render node; mark those tests `needs_gpu`.

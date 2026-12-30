@@ -1,0 +1,5 @@
+# The rules are ruff's own choice in the pinned version (tools/container/Dockerfile).
+line-length = 110
+target-version = "py311"
+extend-include = ["tools/kd"]
+extend-exclude = ["proof", "build", "cache", "out"]

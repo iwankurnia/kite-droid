@@ -39,7 +39,7 @@ def order(name: str) -> tuple[int, int, str]:
 def read(root: Path = ROOT) -> dict[str, Step]:
     steps: dict[str, Step] = {}
     for file in (root / "docs/plan").glob("M*.md"):
-        blocks = re.split(r"^## (?=M\d+\.\d+)", file.read_text(encoding="utf-8"), flags=re.M)[1:]
+        blocks = re.split(r"^## (?=M\d+\.\d+)", file.read_text(encoding="utf-8"), flags=re.MULTILINE)[1:]
         for block in blocks:
             head, _, body = block.partition("\n")
             name, _, title = head.partition(" ")
@@ -71,10 +71,10 @@ def loops(steps: dict[str, Step]) -> list[str]:
 def check(steps: dict[str, Step], root: Path = ROOT) -> list[str]:
     wrong: list[str] = []
     traps = (root / "docs/TRAPS.md").read_text(encoding="utf-8")
-    known_traps = set(re.findall(r"^- \*\*T(\d+) ", traps, flags=re.M))
+    known_traps = set(re.findall(r"^- \*\*T(\d+) ", traps, flags=re.MULTILINE))
     overview = (root / "docs/PLAN.md").read_text(encoding="utf-8")
     for step in steps.values():
-        say = lambda text, name=step.name: wrong.append(f"{name}: {text}")  # noqa: E731
+        say = lambda text, name=step.name: wrong.append(f"{name}: {text}")
         for key in FIELDS:
             if key not in step.fields:
                 say(f"no '{key}:' line")
