@@ -132,7 +132,7 @@ Proof: scripts/cc.sh, scripts/gl.sh, scripts/media.sh
 - the glibc check fails when a newer symbol is used on purpose (unit test)
 
 ## M0.6 The hidden test desktop
-Status: open
+Status: done
 Needs: M0.1
 Model: Sonnet
 Proof: scripts/desk.sh, scripts/desk-inside.sh, scripts/yes.py, scripts/mover.py, scripts/viewer.py, scripts/mem.py, box3/Dockerfile
@@ -141,12 +141,12 @@ Proof: scripts/desk.sh, scripts/desk-inside.sh, scripts/yes.py, scripts/mover.py
 
 **Read** T39, T27, T34
 
-**Files** `tools/container/desk.Dockerfile`, `tests/desk/desk.py`, `tests/desk/person.py`, `tests/desk/test_desk.py`, `tools/measure.py`
+**Files** `tools/container/desk.Dockerfile`, `tests/desk/desk.py`, `tests/desk/person.py`, `tests/desk/test_desk.py`, `tools/measure.py`, `tests/desk/pointer.py`, `tests/desk/programs.py`, `tests/desk/window.py`, `tests/unit/test_measure.py`
 
 **Do**
-1. Image `kite-droid-desk`: `sway grim wtype wlr-randr xwayland dbus pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr gir1.2-gtk-4.0 python3-gi tesseract-ocr`.
-2. `desk.py` is a context manager: starts a private session bus, PipeWire with a silent speaker, portals, and `sway` headless; with `gpu=True` it passes `/dev/dri/renderD128` and uses the gles2 renderer. It ends everything it started, also after an error.
-3. `person.py`: `picture()`, `wait_still()` (two equal pictures 200 ms apart, at most 10 s), `find_text(text)` (OCR, returns a place), `press(x, y)` or `press("Allow")`, `type(text)`, `key(name)`, `drag(...)`. Presses always wait for a still window first.
+1. Image `kite-droid-desk`: `sway grim wtype wlr-randr xwayland dbus pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr gir1.2-gtk-4.0 python3-gi tesseract-ocr tesseract-ocr-eng fonts-dejavu-core python3-pytest libgl1-mesa-dri libegl-mesa0`. Without the font GTK draws boxes in place of letters.
+2. `desk.py` is a context manager: starts a private session bus, PipeWire with a silent speaker, portals, and `sway` headless; with `gpu=True` it uses `/dev/dri/renderD128` and the gles2 renderer. `kd` passes that device into the container, for the tests marked `needs_gpu` only. It ends everything it started, also after an error. A headless sway has no pointer and no keyboard: the desktop brings its own (T52, T53).
+3. `person.py`: `picture()`, `wait_still()` (two equal pictures 200 ms apart, at most 10 s), `find_text(text)` (OCR, returns a place), `press(x, y)` or `press("Allow")`, `type(text)`, `key(name)`, `drag(...)`. Presses always wait for a still window first (T54).
 4. `measure.py PID`: PSS, own, and the groups of `proof/scripts/mem.py`; processor time and wake-ups over a given time; JSON output.
 
 **Watch out** `sway` headless without a graphics chip gives formats the screen cast portal refuses; screen sharing tests need `gpu=True`.

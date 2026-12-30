@@ -15,9 +15,17 @@ PREFIX = "kite-droid-"
 # Where the repository appears inside a container.
 INSIDE = "/src"
 # Each image, and the file that says what is in it.
-DOCKERFILES = {"build": "tools/container/Dockerfile", "bridge": "tools/container/bridge.Dockerfile"}
+DOCKERFILES = {
+    "build": "tools/container/Dockerfile",
+    "bridge": "tools/container/bridge.Dockerfile",
+    "desk": "tools/container/desk.Dockerfile",
+}
+# The graphics chip's render node: the only device a container may get.
+RENDER_NODE = Path("/dev/dri/renderD128")
 # The only folders a container may write to.
 WRITABLE = ("build", "cache")
+# pytest's exit code when it was left with no test to run.
+NO_TESTS = 5
 # What `clean` removes.
 MADE = ("build", "cache", "out")
 # Commands the plan brings later, with the step that does.
@@ -46,11 +54,22 @@ class Engine:
         return ["--user", "0:0"]
 
     def run_command(
-        self, image: str, command: list[str], root: Path, typed: bool = False, online: bool = False
+        self,
+        image: str,
+        command: list[str],
+        root: Path,
+        typed: bool = False,
+        online: bool = False,
+        gpu: bool = False,
     ) -> list[str]:
         line = [self.name, "run", "--rm", "--pull", "never", *self.user_options()]
         if not online:
             line += ["--network", "none"]
+        if gpu:
+            line += ["--device", str(RENDER_NODE)]
+            if self.name == "podman":
+                # Where a group gives access to the node, the container has to keep the caller's groups.
+                line += ["--group-add", "keep-groups"]
         line += ["--volume", f"{root}:{INSIDE}:ro"]
         for folder in WRITABLE:
             line += ["--volume", f"{root / folder}:{INSIDE}/{folder}"]
@@ -105,14 +124,20 @@ def build_image(engine: Engine, root: Path, kind: str) -> str:
 
 
 def in_container(
-    command: list[str], root: Path = ROOT, typed: bool = False, online: bool = False, kind: str = "build"
+    command: list[str],
+    root: Path = ROOT,
+    typed: bool = False,
+    online: bool = False,
+    kind: str = "build",
+    gpu: bool = False,
 ) -> int:
     engine = find_engine()
     image = build_image(engine, root, kind)
     for folder in WRITABLE:
         # Made here, so that the engine does not make them as another user (T40).
         (root / folder).mkdir(exist_ok=True)
-    return subprocess.run(engine.run_command(image, command, root, typed, online), check=False).returncode
+    line = engine.run_command(image, command, root, typed, online, gpu)
+    return subprocess.run(line, check=False).returncode
 
 
 def build(arguments: argparse.Namespace) -> int:
@@ -143,17 +168,25 @@ def fetch(arguments: argparse.Namespace) -> int:
 
 def test(arguments: argparse.Namespace) -> int:
     """`lint` is the style checks, another name picks tests, and no name runs both."""
-    tests = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "--strict-markers", "-rs", "tests"]
     lint = ["python3", "tools/lint.py"]
     if arguments.name == "lint":
-        wanted = [lint]
-    elif arguments.name:
-        wanted = [[*tests, "-k", arguments.name]]
-    else:
-        wanted = [lint, tests]
+        return in_container(lint)
+    pytest = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "--strict-markers", "-rs"]
+    pick = ["-k", arguments.name] if arguments.name else []
+    linted = [] if arguments.name else [in_container(lint)]
+    # The desktop's tests have an image of their own, and only those that ask for it get the graphics chip.
+    ran = [
+        in_container([*pytest, "tests", "--ignore=tests/desk", *pick]),
+        in_container([*pytest, "tests/desk", "-m", "not needs_gpu", *pick], kind="desk"),
+        in_container(
+            [*pytest, "tests/desk", "-m", "needs_gpu", *pick], kind="desk", gpu=RENDER_NODE.exists()
+        ),
+    ]
     # All of them run, so that one failure does not hide the next.
-    codes = [in_container(command) for command in wanted]
-    return next((code for code in codes if code), 0)
+    if arguments.name and set(ran) != {NO_TESTS}:
+        # A name usually picks tests from only one of the three; that the others have none is no failure.
+        ran = [code for code in ran if code != NO_TESTS]
+    return next((code for code in linted + ran if code), 0)
 
 
 def shell(arguments: argparse.Namespace) -> int:

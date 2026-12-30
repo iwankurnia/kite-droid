@@ -53,7 +53,7 @@ When the proof and Android's source disagree, look at the source for the pinned 
 
 ## Commands
 
-These come into being with M0; until then only `tools/plan.py` exists.
+`kd run` comes with M1.2; the others work since M0.
 
 ```bash
 tools/plan.py next            # the next open step

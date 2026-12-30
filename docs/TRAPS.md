@@ -81,6 +81,14 @@ of their group with the next free number, and never reuse a number.
 - **T51 Some of Android's files are links that lead nowhere outside the box.** For one,
   `cache/android/apex/com.android.runtime/lib64/ld-android.so` points to `/system/lib64/`. Outside the box take the file from
   `cache/android/system/`, or the build fails with `ld-android.so ... not found` and `undefined reference to __loader_shared_globals`.
+- **T52 A headless compositor has no pointer.** `swaymsg seat - cursor press` answers `success` and nothing is pressed. A test needs
+  a virtual pointer of its own (`tests/desk/pointer.py`), made before the program starts.
+- **T53 A keyboard that arrives with the first key loses it.** Each `wtype` brings a keyboard and takes it away again: `Hello` came
+  out as `ello`. Keep one idle keyboard on the desktop.
+- **T54 GTK 4 takes its settings from the portal.** A `settings.ini` is ignored where a portal runs, so the text cursor kept fading
+  and a still picture took seconds. Set them in GSettings (`GSETTINGS_BACKEND=keyfile`).
+- **T55 Ending a program does not end what it started.** What sway runs with `exec` is in a session of its own, and lives or lies
+  dead after sway is gone. Find processes by a mark in their environment, and count *all* of `/proc` when checking for leftovers.
 
 ## Changes within Android 17
 

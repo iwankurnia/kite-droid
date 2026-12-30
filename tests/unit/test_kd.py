@@ -76,6 +76,15 @@ class RunCommandTest(unittest.TestCase):
         self.assertEqual(volumes, ["/r:/src:ro", "/r/build:/src/build", "/r/cache:/src/cache"])
         self.assertEqual(line[-2:], ["kite-droid-build:abc", "true"])
 
+    def test_the_graphics_chip_only_when_asked_for(self):
+        self.assertNotIn("--device", self.command("podman"))
+        for engine, groups in (("podman", True), ("docker", False)):
+            with self.subTest(engine):
+                line = kd.Engine(engine).run_command("image", ["true"], Path("/r"), gpu=True)
+                self.assertEqual(line[line.index("--device") + 1], "/dev/dri/renderD128")
+                self.assertEqual(line.count("--device"), 1)
+                self.assertEqual("--group-add" in line, groups)
+
     def test_a_network_only_when_asked_for(self):
         line = kd.Engine("podman").run_command("image", ["true"], Path("/r"), online=True)
         self.assertNotIn("--network", line)
@@ -170,30 +179,48 @@ class CommandTest(unittest.TestCase):
 
 
 class TestCommandTest(unittest.TestCase):
-    def ran(self, name: str | None, codes: tuple[int, ...] = (0, 0)) -> tuple[int, list[str]]:
-        """The exit code of `kd test NAME`, and what each container was given to run."""
-        asked: list[str] = []
+    def ran(self, name: str | None, codes: tuple[int, ...] = (0, 0, 0, 0), chip: bool = True):
+        """The exit code of `kd test NAME`; for each container its image, the chip and what it runs."""
+        asked: list[tuple[str, bool, str]] = []
 
-        def in_container(command):
-            asked.append(" ".join(command))
+        def in_container(command, kind="build", gpu=False):
+            asked.append((kind, gpu, " ".join(command)))
             return codes[len(asked) - 1]
 
-        with mock.patch.object(kd, "in_container", in_container):
+        node = mock.Mock(exists=lambda: chip)
+        with mock.patch.object(kd, "in_container", in_container), mock.patch.object(kd, "RENDER_NODE", node):
             return kd.test(kd.argparse.Namespace(name=name)), asked
 
     def test_lint_alone(self):
-        self.assertEqual(self.ran("lint")[1], ["python3 tools/lint.py"])
+        self.assertEqual(self.ran("lint")[1], [("build", False, "python3 tools/lint.py")])
 
-    def test_a_name_picks_tests(self):
-        (only,) = self.ran("plan")[1]
-        self.assertTrue(only.endswith("tests -k plan"), only)
+    def test_no_name_runs_everything_and_only_one_run_has_the_chip(self):
+        code, asked = self.ran(None)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [(kind, gpu) for kind, gpu, _ in asked],
+            [("build", False), ("build", False), ("desk", False), ("desk", True)],
+        )
+        self.assertTrue(asked[1][2].endswith("tests --ignore=tests/desk"), asked[1][2])
+        self.assertTrue(asked[2][2].endswith("tests/desk -m not needs_gpu"), asked[2][2])
+        self.assertTrue(asked[3][2].endswith("tests/desk -m needs_gpu"), asked[3][2])
 
-    def test_no_name_runs_both_and_keeps_a_failure(self):
-        for codes, expected in (((0, 0), 0), ((1, 0), 1), ((0, 2), 2)):
+    def test_no_chip_is_passed_in_where_there_is_none(self):
+        self.assertFalse(any(gpu for _, gpu, _ in self.ran(None, chip=False)[1]))
+
+    def test_a_failure_is_kept(self):
+        for codes, expected in (((1, 0, 0, 0), 1), ((0, 0, 2, 0), 2), ((0, 0, 0, 3), 3), ((0, 5, 0, 0), 5)):
             with self.subTest(codes=codes):
-                code, asked = self.ran(None, codes)
-                self.assertEqual(code, expected)
-                self.assertEqual(len(asked), 2)
+                self.assertEqual(self.ran(None, codes)[0], expected)
+
+    def test_a_name_picks_tests_wherever_they_are(self):
+        code, asked = self.ran("plan", (0, 5, 5))
+        self.assertEqual((code, len(asked)), (0, 3))
+        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked))
+        self.assertEqual(self.ran("desk", (5, 1, 0))[0], 1)
+
+    def test_a_name_that_picks_nothing_is_not_a_pass(self):
+        self.assertEqual(self.ran("no_such_test", (5, 5, 5))[0], 5)
 
 
 class CleanTest(unittest.TestCase):
