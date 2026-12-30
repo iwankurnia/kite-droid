@@ -10,6 +10,7 @@ import android.util.ArrayMap;
 import android.util.Log;
 import java.io.File;
 import java.util.Locale;
+import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.Registry;
 import org.kitedroid.start.AppStart;
 import org.kitedroid.start.BadPackage;
@@ -21,7 +22,12 @@ import org.kitedroid.start.StartFailed;
  *
  * <pre>
  * Main [--stay]                               no app: say that Android is there
- * Main --app PACKAGE.apk [--until application]   start that app
+ * Main --app PACKAGE.apk [--until POINT]      start that app and open its first screen
+ * </pre>
+ *
+ * <pre>
+ * --until application   end after the application's onCreate, with no screen opened
+ * --until screen        end once the first screen is resumed
  * </pre>
  */
 public final class Main {
@@ -44,7 +50,7 @@ public final class Main {
         }
         Log.i(TAG, "boot image in use: " + System.getProperty(BootImage.PROPERTY));
         if (args.length > 1 && args[0].equals("--app")) {
-            start(new File(args[1]), args.length > 3 && args[2].equals("--until"));
+            start(new File(args[1]), args.length > 3 && args[2].equals("--until") ? args[3] : "");
         } else {
             sayHello(args.length > 0 && args[0].equals("--stay"));
         }
@@ -69,28 +75,57 @@ public final class Main {
         }
     }
 
-    /** Starts the app and runs its main thread; with {@code untilStarted} only as long as it has work. */
-    private static void start(File apk, boolean untilStarted) {
+    /**
+     * Starts the app, opens its first screen and runs its main thread until the last screen closes.
+     *
+     * @param until {@code application} or {@code screen} to end there, once what led to it is done
+     */
+    private static void start(File apk, String until) {
         long begun = System.nanoTime();
         try {
-            Application application = AppStart.prepare(features()).bind(apk);
-            String said = "started " + application.getPackageName();
-            Log.i(TAG, said);
-            double took = (System.nanoTime() - begun) / 1e6;
-            System.out.printf(Locale.ROOT, "kite-droid: %s in %.0f ms%n", said, took);
+            AppStart start = AppStart.prepare(features());
+            Application application = start.bind(apk);
+            said("started " + application.getPackageName(), begun);
+            if (until.equals("application")) {
+                endWhenIdle();
+            } else {
+                open(start.screens(), until.equals("screen"), begun);
+            }
         } catch (BadPackage bad) {
             give(BAD_PACKAGE, "cannot start this file: " + bad.getMessage(), bad);
         } catch (StartFailed failed) {
             give(START_FAILED, failed.getMessage(), failed);
         }
-        if (untilStarted) {
-            // Once what the start left to the main thread is done.
-            Looper.myQueue().addIdleHandler(() -> {
-                System.exit(0);
-                return false;
-            });
-        }
         Looper.loop();
+    }
+
+    private static void open(ScreenStack screens, boolean untilShown, long begun) {
+        screens.whenFirstShown(() -> {
+            said("first screen resumed", begun);
+            if (untilShown) {
+                endWhenIdle();
+            }
+        });
+        screens.whenLastClosed(Main::endWhenIdle);
+        if (!screens.open()) {
+            System.out.println("kite-droid: the app has no screen to open");
+            endWhenIdle();
+        }
+    }
+
+    /** Says it, with the time since the process began to start the app. */
+    private static void said(String what, long begun) {
+        Log.i(TAG, what);
+        double took = (System.nanoTime() - begun) / 1e6;
+        System.out.printf(Locale.ROOT, "kite-droid: %s in %.0f ms%n", what, took);
+    }
+
+    /** Once what has been left to the main thread is done. */
+    private static void endWhenIdle() {
+        Looper.myQueue().addIdleHandler(() -> {
+            System.exit(0);
+            return false;
+        });
     }
 
     /** One line that says what went wrong; where it went wrong is in the log, for who asks for it. */

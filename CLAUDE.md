@@ -62,7 +62,7 @@ tools/plan.py check           # is the plan itself in order?
 tools/kd fetch                # download and check the pinned parts
 tools/kd build                # build everything in containers
 tools/kd test [NAME]          # run the checks
-tools/kd run APP.apk          # start an app inside Android; --until application ends after its start
+tools/kd run APP.apk          # start an app inside Android; --until application or screen ends there
 tools/kd run --class CLASS    # start a class of ours inside Android
 tools/kd clean                # remove everything that was downloaded or built
 ```

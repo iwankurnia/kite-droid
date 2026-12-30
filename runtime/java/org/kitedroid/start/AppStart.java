@@ -35,6 +35,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
 import org.kitedroid.Hidden;
+import org.kitedroid.screens.NoWindow;
+import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
 
@@ -57,6 +59,10 @@ public final class AppStart {
             Hidden.field(ActivityThread.class, "mInstrumentation");
     private static final Hidden.Field<ActivityThread, Application> APPLICATION =
             Hidden.field(ActivityThread.class, "mInitialApplication");
+    private static final Hidden.Field<ActivityThread, Object> PROFILER =
+            Hidden.field(ActivityThread.class, "mProfiler");
+    private static final Hidden.Constructor<Object> NEW_PROFILER =
+            Hidden.constructor(Hidden.type("android.app.ActivityThread$Profiler"));
     private static final Hidden.Method<ActivityThread, Void> INSTALL_PROVIDERS =
             Hidden.method(ActivityThread.class, "installContentProviders", Context.class, List.class);
 
@@ -93,6 +99,7 @@ public final class AppStart {
     private final ActivityThread thread;
     private final Configuration screen;
     private boolean bound;
+    private ScreenStack screens;
 
     private AppStart(Stages stages, Registry registry, ActivityThread thread, Configuration screen) {
         this.stages = stages;
@@ -117,6 +124,8 @@ public final class AppStart {
         stages.run("shared settings block",
                 () -> ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create()));
         ActivityThread thread = stages.get("activity thread", ActivityThread::systemMain);
+        // Looked at whenever a screen has been resumed and the main thread is idle.
+        PROFILER.set(thread, NEW_PROFILER.call());
         Configuration screen = stages.get("screen configuration", () -> configureScreen(thread));
         stages.run("mainline modules", ActivityThread::initializeMainlineModules);
         stages.run("key store provider", AndroidKeyStoreProvider::install);
@@ -131,6 +140,11 @@ public final class AppStart {
         if (Looper.getMainLooper() == null) {
             Looper.prepareMainLooper();
         }
+    }
+
+    /** The activities of the app, from the moment it is bound. */
+    public ScreenStack screens() {
+        return screens;
     }
 
     /** The app of this package file, started up to the end of its {@code Application.onCreate}. */
@@ -166,6 +180,8 @@ public final class AppStart {
         makeFolder(app.application().dataDir);
         makeFolder(app.application().deviceProtectedDataDir);
         registry.installed(app);
+        screens = new ScreenStack(thread, app, screen);
+        registry.shown(screens);
         return app;
     }
 
@@ -226,6 +242,7 @@ public final class AppStart {
         NetworkSecurityConfigProvider.install(APP_CONTEXT.call(null, thread, loaded));
         Application application = loaded.makeApplicationInner(false, null);
         APPLICATION.set(thread, application);
+        NoWindow.install(application);
         return application;
     }
 

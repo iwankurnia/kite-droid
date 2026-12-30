@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * The activity service, as far as who may do what: {@code Context.checkSelfPermission} asks here, and an
- * unanswered call would say 0, "granted". Screens come with M1.6.
+ * unanswered call would say 0, "granted". Screens are the activity task service's ({@link TaskHandler}).
  */
 final class ActivityHandler extends Handler {
     private final AppHolder app;

@@ -1,6 +1,8 @@
 package org.kitedroid.services;
 
+import android.app.AppOpsManager;
 import android.content.pm.PackageManager;
+import org.kitedroid.screens.ScreenStack;
 
 /**
  * What the stand-ins know of the app: nothing until it is bound, then this one app. Set on the main thread,
@@ -8,12 +10,22 @@ import android.content.pm.PackageManager;
  */
 final class AppHolder {
     private volatile InstalledApp app;
+    private volatile ScreenStack screens;
 
     void hold(InstalledApp held) {
         if (app != null) {
             throw new IllegalStateException("this process has its app already");
         }
         app = held;
+    }
+
+    void hold(ScreenStack stack) {
+        screens = stack;
+    }
+
+    /** Null before the app is bound: no code of the app's has run, so nobody asks for a screen. */
+    ScreenStack screens() {
+        return screens;
     }
 
     /** Null before the app is bound. */
@@ -37,5 +49,20 @@ final class AppHolder {
         return held != null && held.grants().holds(permission)
                 ? PackageManager.PERMISSION_GRANTED
                 : PackageManager.PERMISSION_DENIED;
+    }
+
+    /**
+     * A {@code AppOpsManager.MODE_*}: what an operation may do for whoever asks. An operation that belongs to
+     * no permission is as Android has it for a new app.
+     */
+    int opMode(int operation, int uid, String packageName) {
+        InstalledApp held = runningAs(uid);
+        if (held == null || !held.name().equals(packageName)) {
+            return AppOpsManager.MODE_IGNORED;
+        }
+        String permission = AppOpsManager.opToPermission(operation);
+        return permission == null
+                ? AppOpsManager.opToDefaultMode(operation)
+                : held.grants().opMode(permission);
     }
 }

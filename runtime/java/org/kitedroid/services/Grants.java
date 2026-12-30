@@ -1,5 +1,6 @@
 package org.kitedroid.services;
 
+import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PermissionInfo;
@@ -77,10 +78,29 @@ final class Grants {
                 : Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE;
     }
 
-    /** Normal, and not one of those the user switches on in the settings ("appop"). */
+    /**
+     * What {@code AppOpsManager} says of an operation that belongs to this permission: a {@code MODE_*}. One
+     * that the owner switches on in the settings says "default", as on a new phone, and Android's code then
+     * asks for the permission, which is not held.
+     */
+    int opMode(String permission) {
+        Integer level = android.apply(permission);
+        if (level == null) {
+            level = own.get(permission);
+        }
+        if (level != null && isSwitched(level)) {
+            return AppOpsManager.MODE_DEFAULT;
+        }
+        return holds(permission) ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED;
+    }
+
+    /** Normal, and not one of those the user switches on in the settings. */
     private static boolean isNormal(int level) {
-        return base(level) == PermissionInfo.PROTECTION_NORMAL
-                && (level & PermissionInfo.PROTECTION_FLAG_APPOP) == 0;
+        return base(level) == PermissionInfo.PROTECTION_NORMAL && !isSwitched(level);
+    }
+
+    private static boolean isSwitched(int level) {
+        return (level & PermissionInfo.PROTECTION_FLAG_APPOP) != 0;
     }
 
     private static int base(int level) {

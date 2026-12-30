@@ -94,6 +94,7 @@ and shares all pages neither side changes.
    - **b** the parent stays outside, and the copy enters a box that `bwrap` has prepared (`setns`)
 4. Only one thread may exist when copying: stop the runtime's helper threads as Android does. **The bridge to the desktop's C library may start only after the copy**, since its threads would be missing there.
 5. All copies share one memory layout, so an app that learns its own addresses knows those of others. Phones accept that; write it into `docs/security.md` for the owner to decide.
+6. The one wake-up every 30 s with a screen open: Android's tracing thread (`TracingMuxer`) looks for a service that is not there. Find what starts it and leave that out (M1.6).
 
 **Watch out** Nothing the parent has open may reach an app: check every open file in the copy. The parent never reads a package or anything else from an app.
 

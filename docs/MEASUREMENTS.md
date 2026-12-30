@@ -66,6 +66,20 @@ A real speaker, microphone, camera or screen; anything after signing in; battery
 
 # Measurements of kite-droid
 
+## Screens of the test app (M1.6, 2026-12-31)
+
+As below. No window yet: nothing is measured or drawn.
+
+| | |
+|---|---|
+| "started" to the first screen resumed, middle of 20 starts | 9 ms (8 to 11); `Main` begins to first screen 73 ms (72 to 79) |
+| process start to "first screen resumed" | 187 ms (185 to 216) |
+| own memory (private dirty), one screen, 8 starts | 31.0 MB (30.9 to 31.2); the app with no screen (M1.5) 28.0 to 30.2 |
+| own memory, two screens (the first stopped), 8 starts | 31.2 MB (31.1 to 31.2) |
+| PSS, one and two screens (middle) | 185 MB |
+| 30 s idle from 3 s after the start | 5 to 8 wake-ups, no processor time, 11 threads |
+| idle later, one screen, up to 8 minutes | 1 wake-up every 30 s (`TracingMuxer`, Android's tracing); the runtime alone: none |
+
 ## Starting the test app (M1.5, 2026-12-31)
 
 `tests/apps/hello`, inside the container, the same laptop, huge pages off for the process. Times are the middle of 20 starts.

@@ -559,7 +559,9 @@ def parser() -> argparse.ArgumentParser:
     starting = add("run", run, "start an app, or a class of ours, inside Android")
     starting.add_argument("package", nargs="?", metavar="APP.apk", help="the app to start")
     starting.add_argument(
-        "--until", choices=["application"], help="end there: `application` is after its onCreate"
+        "--until",
+        choices=["application", "screen"],
+        help="end there: `application` is after its onCreate, `screen` once the first one is resumed",
     )
     starting.add_argument(
         "--calls",

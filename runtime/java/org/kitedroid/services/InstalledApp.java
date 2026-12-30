@@ -1,18 +1,28 @@
 package org.kitedroid.services;
 
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
+import android.content.pm.ResolveInfo;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * The one app of this process, as read from its package, and what it may do. The package and permission
- * services answer from this and know nothing else.
+ * The one app of this process, as read from its package, and what it may do. The package, permission and
+ * activity task services answer from this and know nothing else.
+ *
+ * @param filters what each activity offers to do: its class to the manifest's intent filters
  */
-public record InstalledApp(PackageInfo info, Grants grants) {
+public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> filters, Grants grants) {
     /**
      * The first number Android gives an app. It is only what the app is told, here and by {@code getuid}
      * (runtime/native/binder.c): the process stays the container's user, 0, until M3.2 makes a box in which
@@ -20,8 +30,60 @@ public record InstalledApp(PackageInfo info, Grants grants) {
      */
     public static final int UID = 10100;
 
-    public static InstalledApp of(PackageInfo info) {
-        return new InstalledApp(info, Grants.of(info, new PlatformPermissions()));
+    private static final String TAG = "kite-droid";
+
+    public static InstalledApp of(PackageInfo info, Map<String, List<IntentFilter>> filters) {
+        return new InstalledApp(info, Map.copyOf(filters), Grants.of(info, new PlatformPermissions()));
+    }
+
+    /** The activity of this class that may be started, or null. */
+    public ActivityInfo activity(String className) {
+        ActivityInfo found = named(info.activities, className);
+        return found != null && found.enabled && found.applicationInfo.enabled ? found : null;
+    }
+
+    /**
+     * The activities that offer to do what an intent without a class asks, matched as Android matches: by its
+     * {@link IntentFilter}, the best first. Only this app's are known; whether one is exported is of no
+     * account within it.
+     *
+     * @param type the intent's MIME type as resolved, or null
+     * @param defaultOnly as for {@code startActivity}: the filter must name the default category
+     */
+    public List<ResolveInfo> activitiesFor(Intent intent, String type, boolean defaultOnly) {
+        ComponentName asked = intent.getComponent();
+        if (asked != null) {
+            ActivityInfo one = asked.getPackageName().equals(name()) ? activity(asked.getClassName()) : null;
+            return one == null ? List.of() : List.of(resolved(one, 0, false));
+        }
+        if (intent.getPackage() != null && !intent.getPackage().equals(name())) {
+            return List.of();
+        }
+        List<ResolveInfo> found = new ArrayList<>();
+        for (ActivityInfo activity : info.activities == null ? new ActivityInfo[0] : info.activities) {
+            if (activity(activity.name) == null) {
+                continue;
+            }
+            for (IntentFilter filter : filters.getOrDefault(activity.name, List.of())) {
+                int match = filter.match(intent.getAction(), type, intent.getScheme(), intent.getData(),
+                        intent.getCategories(), TAG);
+                if (match >= 0 && (!defaultOnly || filter.hasCategory(Intent.CATEGORY_DEFAULT))) {
+                    found.add(resolved(activity, match, filter.hasCategory(Intent.CATEGORY_DEFAULT)));
+                    break;
+                }
+            }
+        }
+        // A phone would ask its owner which; here the better match wins, then the manifest's order.
+        found.sort(Comparator.<ResolveInfo>comparingInt(one -> one.match).reversed());
+        return found;
+    }
+
+    private static ResolveInfo resolved(ActivityInfo activity, int match, boolean isDefault) {
+        ResolveInfo one = new ResolveInfo();
+        one.activityInfo = new ActivityInfo(activity);
+        one.match = match;
+        one.isDefault = isDefault;
+        return one;
     }
 
     public String name() {

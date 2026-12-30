@@ -1,5 +1,6 @@
 package org.kitedroid.start;
 
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
@@ -7,8 +8,20 @@ import android.content.pm.PackageManager;
 import android.content.res.ApkAssets;
 import android.content.res.XmlResourceParser;
 import android.os.Build;
+import android.os.UserHandle;
+import com.android.internal.pm.parsing.PackageInfoCommonUtils;
+import com.android.internal.pm.parsing.PackageParser2;
+import com.android.internal.pm.parsing.PackageParserException;
+import com.android.internal.pm.parsing.pkg.ParsedPackage;
+import com.android.internal.pm.pkg.component.ParsedActivity;
+import com.android.internal.pm.pkg.component.ParsedIntentInfo;
+import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
 import java.io.File;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 import org.xmlpull.v1.XmlPullParserException;
@@ -29,7 +42,10 @@ final class PackageReader {
             | PackageManager.GET_INSTRUMENTATION
             | PackageManager.GET_URI_PERMISSION_PATTERNS
             | PackageManager.GET_SIGNING_CERTIFICATES
-            | PackageManager.MATCH_DISABLED_COMPONENTS;
+            | PackageManager.MATCH_DISABLED_COMPONENTS
+            // Without these two the parts are left out; the package manager adds them for its caller.
+            | PackageManager.MATCH_DIRECT_BOOT_AWARE
+            | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
 
     /** Parts of letters, digits and underscores, with dots between: narrower than what Android lets pass. */
     private static final Pattern NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
@@ -42,7 +58,8 @@ final class PackageReader {
 
     static InstalledApp read(PackageManager packages, File apk) throws BadPackage {
         lookInto(apk);
-        PackageInfo info = parse(packages, apk);
+        Parsed parsed = parse(packages, apk);
+        PackageInfo info = parsed.info();
         String name = info.packageName;
         if (name == null || name.length() > LONGEST || !NAME.matcher(name).matches()) {
             // Not quoted: whatever is in it would go to the terminal.
@@ -55,7 +72,7 @@ final class PackageReader {
                 part.applicationInfo = info.applicationInfo;
             }
         }
-        return InstalledApp.of(info);
+        return InstalledApp.of(info, parsed.filters());
     }
 
     /**
@@ -82,18 +99,61 @@ final class PackageReader {
         }
     }
 
-    private static PackageInfo parse(PackageManager packages, File apk) throws BadPackage {
+    /** What a package file says of its app: the parts, and what each activity offers to do. */
+    private record Parsed(PackageInfo info, Map<String, List<IntentFilter>> filters) {}
+
+    /**
+     * As {@code PackageManager.getPackageArchiveInfo} does it, which drops the intent filters on the way: so
+     * the same is done here, and they are kept.
+     */
+    private static Parsed parse(PackageManager packages, File apk) throws BadPackage {
         String unreadable = "Android cannot read its package: it is damaged, or not signed as it must be";
-        try {
-            PackageInfo info = packages.getPackageArchiveInfo(
-                    apk.getPath(), PackageManager.PackageInfoFlags.of(FLAGS));
+        try (PackageParser2 parser = new PackageParser2(null, null, null, new Phone(packages))) {
+            ParsedPackage parsed =
+                    parser.parsePackage(apk, ParsingPackageUtils.PARSE_COLLECT_CERTIFICATES, false);
+            parsed.hideAsFinal();
+            PackageInfo info = PackageInfoCommonUtils.generate(parsed, FLAGS, UserHandle.myUserId());
             if (info == null || info.applicationInfo == null) {
                 throw new BadPackage(unreadable);
             }
-            return info;
-        } catch (RuntimeException error) {
+            Map<String, List<IntentFilter>> filters = new HashMap<>();
+            for (ParsedActivity activity : parsed.getActivities()) {
+                filters.put(activity.getName(),
+                        activity.getIntents().stream().map(ParsedIntentInfo::getIntentFilter).toList());
+            }
+            return new Parsed(info, filters);
+        } catch (PackageParserException | RuntimeException error) {
             // Android's parser catches what it expects; a file made to upset it can do other things.
             throw new BadPackage(unreadable, error);
+        }
+    }
+
+    /** What Android's parser asks of the phone it is on. */
+    private static final class Phone extends PackageParser2.Callback {
+        private final PackageManager packages;
+
+        Phone(PackageManager packages) {
+            this.packages = packages;
+        }
+
+        @Override
+        public boolean hasFeature(String feature) {
+            return packages.hasSystemFeature(feature);
+        }
+
+        @Override
+        public Set<String> getHiddenApiWhitelistedApps() {
+            return Set.of();
+        }
+
+        @Override
+        public Set<String> getInstallConstraintsAllowlist() {
+            return Set.of();
+        }
+
+        @Override
+        public boolean isChangeEnabled(long change, ApplicationInfo app) {
+            return false;
         }
     }
 

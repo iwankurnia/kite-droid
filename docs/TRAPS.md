@@ -37,8 +37,16 @@ of their group with the next free number, and never reuse a number.
 - **T61 An app's number brings the app's rules.** Once `getuid` says 10100, ART refuses to load code from a file the process may write to: `Attempt to load writable dex file`, and the runtime does not even start when the file is our own jar.
   Our jar and the app's package must be read-only to the process: a read-only mount, or mode 0444 with no capability.
 - **T62 "No answer" means "granted".** A call that returns a number gets 0 from an empty stand-in, and 0 is `PERMISSION_GRANTED`, `SIGNATURE_MATCH` and the request state "granted". Every service that decides what is allowed needs a handler:
-  permission manager, permission checker, package manager, and the activity service's `checkPermission*` and `checkUriPermission*`.
+  permission manager, permission checker (`checkOp` too), package manager, app operations (0 is "allowed"), and the activity service's `checkPermission*` and `checkUriPermission*`.
 - **T63 `Map.copyOf` fails on Android's `ArrayMap`** with `UnsupportedOperationException`: its set of entries cannot be turned into an array. Use `new HashMap<>(map)`.
+- **T64 A package file read the public way has no intent filters.** `getPackageArchiveInfo` drops them, so parse with `PackageParser2` and keep them (`PackageReader`). And what `PackageInfoCommonUtils` is asked for
+  must include `MATCH_DIRECT_BOOT_AWARE` and `..._UNAWARE`, or the info holds no activity at all.
+- **T65 A screen's token must not be a `Binder`.** `ActivityThread` takes a `Binder` for a token it made itself, and `Activity.recreate` then does nothing, without a word. Use an `IBinder` of another kind.
+- **T66 `systemMain` makes no profiler.** After the first resume `ActivityThread`'s idle handler reads `mProfiler` and throws. Put one in.
+- **T67 Without a window, give a window manager that places nothing** (`screens/NoWindow`), and set `ThreadedRenderer.sRendererEnabled` false, or Android looks for SurfaceFlinger. Setting the activity invisible does not
+  work: `performResume` then insists it called `finish()`.
+- **T68 A configuration change is counted with `diffPublicOnly`.** `diff` also reports the window's bounds, which no `android:configChanges` names, so every screen would be made anew on a resize.
+- **T69 Without `AppCompatCallbacks` every compatibility change reads as on,** also those the image marks `disabled`, and whatever the app targets (`Compatibility.isChangeEnabled`). Not yet put right.
 
 ## Windows and graphics
 

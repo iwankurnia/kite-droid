@@ -1,6 +1,8 @@
 package org.kitedroid.start;
 
 import android.app.ActivityThread;
+import android.app.AlarmManager;
+import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -10,7 +12,9 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.Environment;
 import android.os.Process;
+import android.provider.Settings;
 import android.system.Os;
 import java.io.File;
 import java.io.IOException;
@@ -114,6 +118,57 @@ public final class AppTest {
                 APP.getPermissionRequestState("android.permission.CAMERA"));
         equal(Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE,
                 APP.getPermissionRequestState("org.example.NOBODY_HAS_HEARD_OF_IT"));
+    }
+
+    /** Left to itself the app-ops service says "allowed" to everything (T62). */
+    public void testAnOperationFollowsItsPermission() {
+        operation(AppOpsManager.OPSTR_WAKE_LOCK, AppOpsManager.MODE_ALLOWED);
+        // Dangerous and not granted; normal and not asked for.
+        operation(AppOpsManager.OPSTR_CAMERA, AppOpsManager.MODE_IGNORED);
+        operation(AppOpsManager.OPSTR_VIBRATE, AppOpsManager.MODE_IGNORED);
+    }
+
+    public void testWhatTheOwnerWouldSwitchOnIsOff() {
+        for (String switched : new String[] {AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW,
+                AppOpsManager.OPSTR_WRITE_SETTINGS, AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE,
+                AppOpsManager.OPSTR_REQUEST_INSTALL_PACKAGES, AppOpsManager.OPSTR_GET_USAGE_STATS,
+                AppOpsManager.OPSTR_SCHEDULE_EXACT_ALARM}) {
+            // As on a new phone: "default", and then the permission decides, which is not held.
+            operation(switched, AppOpsManager.MODE_DEFAULT);
+        }
+        assert !Settings.canDrawOverlays(APP);
+        assert !Settings.System.canWrite(APP);
+        assert !Environment.isExternalStorageManager();
+        assert !APP.getPackageManager().canRequestPackageInstalls();
+        assert !APP.getSystemService(AlarmManager.class).canScheduleExactAlarms();
+    }
+
+    public void testAnOrdinaryOperationIsAllowedToThisAppAlone() {
+        operation(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, AppOpsManager.MODE_ALLOWED);
+        AppOpsManager operations = APP.getSystemService(AppOpsManager.class);
+        equal(AppOpsManager.MODE_IGNORED, operations.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), "com.google.android.gms"));
+        operations.checkPackage(Process.myUid(), NAME);
+        try {
+            operations.checkPackage(Process.myUid(), "com.google.android.gms");
+            throw new AssertionError("another app's name passes for this one");
+        } catch (SecurityException expected) {
+            // Not this app.
+        }
+    }
+
+    /** Asking, noting, starting and the permission checker give one answer. */
+    private static void operation(String name, int mode) {
+        AppOpsManager operations = APP.getSystemService(AppOpsManager.class);
+        int uid = Process.myUid();
+        equal(mode, operations.unsafeCheckOpNoThrow(name, uid, NAME));
+        equal(mode, operations.unsafeCheckOpRawNoThrow(name, uid, NAME));
+        equal(mode, operations.noteOpNoThrow(name, uid, NAME, null, null));
+        equal(mode, operations.startOpNoThrow(name, uid, NAME, null, null));
+        operations.finishOp(name, uid, NAME, (String) null);
+        equal(mode, operations.noteProxyOpNoThrow(name, NAME, uid, null, null));
+        int checked = PermissionChecker.checkOpForPreflight(APP, name, APP.getAttributionSource(), null);
+        equal(mode == AppOpsManager.MODE_ALLOWED, checked == PermissionChecker.PERMISSION_GRANTED);
     }
 
     public void testOnlyItsOwnAddresses() {

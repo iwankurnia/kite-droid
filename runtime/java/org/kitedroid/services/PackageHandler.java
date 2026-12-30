@@ -1,6 +1,7 @@
 package org.kitedroid.services;
 
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.FeatureInfo;
@@ -10,12 +11,14 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.ProviderInfo;
+import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
-import android.os.Parcel;
-import android.os.Parcelable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import org.kitedroid.Parcels;
 
 /**
  * The package service of a phone that has this one app and no other. Every answer is a copy, as it would be
@@ -37,7 +40,7 @@ final class PackageHandler extends Handler {
 
     PackageInfo getPackageInfo(String packageName, long flags, int userId) {
         InstalledApp held = app.called(packageName);
-        return held == null ? null : copy(held.info(), PackageInfo.CREATOR);
+        return held == null ? null : Parcels.copy(held.info(), PackageInfo.CREATOR);
     }
 
     ApplicationInfo getApplicationInfo(String packageName, long flags, int userId) {
@@ -78,7 +81,29 @@ final class PackageHandler extends Handler {
         ActivityInfo found = held == null
                 ? null
                 : InstalledApp.named(held.info().activities, component.getClassName());
-        return visible(found, flags) ? copy(found, ActivityInfo.CREATOR) : null;
+        return visible(found, flags) ? Parcels.copy(found, ActivityInfo.CREATOR) : null;
+    }
+
+    /* Who would do what an intent asks: this app's activities, as far as they offer to (M4.5 adds more). */
+
+    ResolveInfo resolveIntent(Intent intent, String type, long flags, int userId) {
+        List<ResolveInfo> found = activities(intent, type, flags);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    ParceledListSlice<ResolveInfo> queryIntentActivities(Intent intent, String type, long flags, int userId) {
+        return new ParceledListSlice<>(activities(intent, type, flags));
+    }
+
+    private List<ResolveInfo> activities(Intent intent, String type, long flags) {
+        InstalledApp held = app.get();
+        if (held == null) {
+            return new ArrayList<>();
+        }
+        boolean defaultOnly = (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0;
+        return held.activitiesFor(intent, type, defaultOnly).stream()
+                .map(found -> Parcels.copy(found, ResolveInfo.CREATOR))
+                .collect(Collectors.toList());
     }
 
     ActivityInfo getReceiverInfo(ComponentName component, long flags, int userId) {
@@ -86,7 +111,7 @@ final class PackageHandler extends Handler {
         ActivityInfo found = held == null
                 ? null
                 : InstalledApp.named(held.info().receivers, component.getClassName());
-        return visible(found, flags) ? copy(found, ActivityInfo.CREATOR) : null;
+        return visible(found, flags) ? Parcels.copy(found, ActivityInfo.CREATOR) : null;
     }
 
     ServiceInfo getServiceInfo(ComponentName component, long flags, int userId) {
@@ -95,7 +120,7 @@ final class PackageHandler extends Handler {
                 ? null
                 : InstalledApp.named(held.info().services, component.getClassName());
         return found != null && (found.enabled || matchesDisabled(flags))
-                ? copy(found, ServiceInfo.CREATOR)
+                ? Parcels.copy(found, ServiceInfo.CREATOR)
                 : null;
     }
 
@@ -105,14 +130,14 @@ final class PackageHandler extends Handler {
                 ? null
                 : InstalledApp.named(held.info().providers, component.getClassName());
         return found != null && (found.enabled || matchesDisabled(flags))
-                ? copy(found, ProviderInfo.CREATOR)
+                ? Parcels.copy(found, ProviderInfo.CREATOR)
                 : null;
     }
 
     ProviderInfo resolveContentProvider(String authority, long flags, int userId) {
         InstalledApp held = app.get();
         ProviderInfo found = held == null ? null : held.provider(authority);
-        return found == null ? null : copy(found, ProviderInfo.CREATOR);
+        return found == null ? null : Parcels.copy(found, ProviderInfo.CREATOR);
     }
 
     boolean hasSystemFeature(String name, int version) {
@@ -151,16 +176,5 @@ final class PackageHandler extends Handler {
 
     private static boolean matchesDisabled(long flags) {
         return (flags & PackageManager.MATCH_DISABLED_COMPONENTS) != 0;
-    }
-
-    private static <T extends Parcelable> T copy(T original, Parcelable.Creator<T> creator) {
-        Parcel parcel = Parcel.obtain();
-        try {
-            original.writeToParcel(parcel, 0);
-            parcel.setDataPosition(0);
-            return creator.createFromParcel(parcel);
-        } finally {
-            parcel.recycle();
-        }
     }
 }

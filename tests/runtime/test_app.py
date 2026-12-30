@@ -50,11 +50,11 @@ class Started:
     log: list[str]
 
 
-def start(environment: dict[str, str], folder: Path, apk: Path) -> Started:
-    """What `kd run APP.apk --until application` runs, with the log at the level it shows by default."""
+def start(environment: dict[str, str], folder: Path, apk: Path, until: str = "application") -> Started:
+    """What `kd run APP.apk --until UNTIL` runs, with the log at the level it shows by default."""
     every = folder / "all.log"
     command = [sys.executable, "platform/logd.py", "--level", "W", "--file", str(every), "--"]
-    command += ["platform/start.sh", MAIN, "--app", str(apk), "--until", "application"]
+    command += ["platform/start.sh", MAIN, "--app", str(apk), "--until", until]
     done = subprocess.run(
         command,
         cwd=ROOT,
@@ -77,6 +77,16 @@ def started(android_environment, hello, tmp_path_factory) -> Started:
 def test_the_app_starts(started):
     assert started.code == 0, started.complaints
     assert re.fullmatch(rf"kite-droid: started {NAME} in \d+ ms\n", started.printed), started.printed
+
+
+def test_the_first_screen_is_resumed(android_environment, hello, tmp_path):
+    forget()
+    done = start(android_environment, tmp_path, hello, "screen")
+    assert done.code == 0, done.complaints
+    lines = rf"kite-droid: started {NAME} in \d+ ms\nkite-droid: first screen resumed in \d+ ms\n"
+    assert re.fullmatch(lines, done.printed), done.printed
+    # No render thread looks for a display server that is not there yet.
+    assert not [line for line in done.log if "surfaceflinger" in line.lower()], done.log
 
 
 def test_provider_then_application_then_started(started):
@@ -119,14 +129,14 @@ def test_settings_saved_from_a_second_thread(started):
     assert not [line for line in started.log if "FATAL EXCEPTION" in line]
 
 
-def test_what_android_tells_the_app(java_in_android, hello, tmp_path):
+def inside(environment: dict, apk: Path, tests: str, *words: str) -> None:
+    """Java tests that run inside Android beside the app, in a process of their own."""
     forget()
-    environment = java_in_android([ROOT / "tests/runtime/app/AppTest.java"], tmp_path)
     command = [sys.executable, "platform/logd.py", "--level", "E", "--", "platform/start.sh"]
     done = subprocess.run(
-        [*command, "org.kitedroid.Runner", "", "org.kitedroid.start.AppTest"],
+        [*command, tests, *words],
         cwd=ROOT,
-        env={**environment, "KD_TEST_APK": str(hello)},
+        env={**environment, "KD_TEST_APK": str(apk)},
         capture_output=True,
         text=True,
         errors="replace",
@@ -134,6 +144,16 @@ def test_what_android_tells_the_app(java_in_android, hello, tmp_path):
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr[-6000:]
+
+
+def test_what_android_tells_the_app(java_in_android, hello, tmp_path):
+    environment = java_in_android([ROOT / "tests/runtime/app/AppTest.java"], tmp_path)
+    inside(environment, hello, "org.kitedroid.Runner", "", "org.kitedroid.start.AppTest")
+
+
+def test_screens_follow_android(java_in_android, hello, tmp_path):
+    environment = java_in_android([ROOT / "tests/runtime/screens/ScreensTest.java"], tmp_path)
+    inside(environment, hello, "org.kitedroid.screens.ScreensTest", "")
 
 
 def remade(apk: Path, out: Path, change) -> Path:

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.kitedroid.Hidden;
+import org.kitedroid.screens.ScreenStack;
 
 /**
  * Android's system services, inside the app's own process. Every name has one, every interface of one is a
@@ -72,7 +73,10 @@ public final class Registry {
                 new PackageHandler(app, features),
                 new PermissionHandler(app),
                 new PermissionCheckerHandler(app),
+                new AppOpsHandler(app),
                 new ActivityHandler(app),
+                new TaskHandler(app),
+                new ClientHandler(app),
                 new DisplayHandler(),
                 new InputHandler(),
                 new LocaleHandler(LocaleList.getDefault()),
@@ -100,6 +104,11 @@ public final class Registry {
     /** From now on the package and permission services know this app: the only one there is. */
     public void installed(InstalledApp held) {
         app.hold(held);
+    }
+
+    /** And the activity task services move these. */
+    public void shown(ScreenStack screens) {
+        app.hold(screens);
     }
 
     /** The stand-in for an interface that is not asked for by a service's name. */

@@ -1,5 +1,6 @@
 package org.kitedroid.services;
 
+import android.app.AppOpsManager;
 import android.content.AttributionSourceState;
 import android.content.Context;
 import android.content.PermissionChecker;
@@ -24,6 +25,14 @@ final class PermissionCheckerHandler extends Handler {
             case Context.PERMISSION_REQUEST_STATE_GRANTED -> PermissionChecker.PERMISSION_GRANTED;
             case Context.PERMISSION_REQUEST_STATE_REQUESTABLE -> PermissionChecker.PERMISSION_SOFT_DENIED;
             default -> PermissionChecker.PERMISSION_HARD_DENIED;
+        };
+    }
+
+    int checkOp(int op, AttributionSourceState source) {
+        return switch (app.opMode(op, source.uid, source.packageName)) {
+            case AppOpsManager.MODE_ALLOWED -> PermissionChecker.PERMISSION_GRANTED;
+            case AppOpsManager.MODE_ERRORED -> PermissionChecker.PERMISSION_HARD_DENIED;
+            default -> PermissionChecker.PERMISSION_SOFT_DENIED;
         };
     }
 }

@@ -138,7 +138,7 @@ Proof: App.java (`main`, `run`), Packages.java
 - an app that saves `SharedPreferences` from a second thread does not stop
 
 ## M1.6 Screens
-Status: open
+Status: done
 Needs: M1.5
 Model: Sonnet, then review
 Proof: Manager.java (`Screen`, `finish`, `opened`), App.java (`launch`), Outside.java
@@ -172,9 +172,10 @@ Proof: App.java (`picture`), Win.java (constructor), Stage.java
 
 **Read** T15, T17, T22, T42
 
-**Files** `runtime/java/org/kitedroid/window/PictureWindow.java`, `services/WindowHandler.java` (smallest version), `tests/apps/known.toml`, `tests/apps/test_first_screen.py`, `tests/apps/fetch.py`
+**Files** `runtime/java/org/kitedroid/start/Changes.java`, `runtime/java/org/kitedroid/window/PictureWindow.java`, `services/WindowHandler.java` (smallest version), `tests/apps/known.toml`, `tests/apps/test_first_screen.py`, `tests/apps/fetch.py`
 
 **Do**
+0. Before any real app: Android's compatibility changes follow the app's target version (T69). Read the image's own list (`/system/etc/compatconfig/`), work out what is off for this app as `CompatConfig` does, and install it with `AppCompatCallbacks` in `bind()`, before the app's code runs.
 1. Attach the decor view, measure and lay out at the given size and density, run the frame clock for a second, draw into a bitmap, save it.
 2. `known.toml`: ten open-source apps by F-Droid id, version code and sha256, each with words its first screen must show. Start with Fossify Notes, Markor, KeePassDX, Aegis, AntennaPod, Tasks, NewPipe, K-9 Mail, Organic Maps, Breezy Weather.
 3. The test runs each app, looks for its words with OCR, and prints a table: app, start time, own memory, result, unanswered calls.
@@ -182,5 +183,6 @@ Proof: App.java (`picture`), Win.java (constructor), Stage.java
 **Watch out** Do not press anything that accepts terms or signs in. An app that fails goes into `known.toml` with its reason (rule 4 of the plan), and the test then expects that failure.
 
 **Done when**
+- a change that begins with a target version is on for an app that targets it and off for an older one; a disabled one is off
 - `tools/kd test apps` shows at least 8 of 10 apps with the right words
 - the table is in the hand-off

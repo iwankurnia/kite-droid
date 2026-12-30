@@ -17,10 +17,12 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | user | `isUserUnlocked`, `isUserRunning` and the like | true | Telegram waits for the phone to be unlocked |
 | storage | `getVolumeList` | one mounted volume, `/data/media/0` | null crash in pickers and players |
 | clipboard | get, set, clear, has | M4.6 | |
-| package manager | the app's own package, activities, services, providers, receivers from its manifest; `queryIntent*` (M1.6); `getInstallSourceInfo`; `getPackagesForUid`; `checkPermission`, `checkSignatures`; `hasSystemFeature` | from the parsed package; features **honestly**; no other package exists | F-Droid, Firebase and share menus stop |
+| package manager | the app's own package, activities, services, providers, receivers from its manifest; `queryIntentActivities`, `resolveIntent`; `getInstallSourceInfo`; `getPackagesForUid`; `checkPermission`, `checkSignatures`; `hasSystemFeature` | from the parsed package; features **honestly**; no other package exists | F-Droid, Firebase and share menus stop |
 | permission manager, permission checker | `checkPermission`, `checkUidPermission`, `getPermissionRequestState` | what a rule grants (`Grants`), later also the door | "granted" (T62, T25) |
 | activity manager (permissions) | `checkPermission*`, `checkUriPermission*` | the same rules; only the app's own provider's addresses | "granted" (T62) |
-| activity manager, task manager, client controller | start, finish, results, tasks, services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M1.6, M7 | most apps |
+| task manager, client controller | start, finish, results, the screen's task, caller, orientation and saved state | `screens/ScreenStack`; this app's own screens alone (M4.5 adds the outside) | nothing opens; unanswered, every screen is the root of task 0 and wants landscape |
+| app operations | `checkOperation*`, `noteOperation*`, `startOperation*`, `noteProxyOperation*`, `checkPackage` | as the permission it belongs to; those the owner of a phone switches on are off (`Grants`) | "allowed": drawing over other apps, all files |
+| activity manager | services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M7 | most apps |
 | alarm | set, cancel | M7.5 | WhatsApp stops |
 | job scheduler | `schedule`, `enqueue`, `cancel`, `getAllPendingJobs` | M7.5 | background work never runs |
 | notification | enabled: Android 17 asks the permission `POST_NOTIFICATIONS`, not this service; `enqueueNotification*`, `enqueueTextToast*`, channels | M7.4 | |

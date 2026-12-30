@@ -9,6 +9,15 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Signature, of the platform: denied, this app is not signed by the platform. -->
     <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
+    <!-- Normal, and belonging to an app operation: that one is allowed. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Those a phone's owner switches on in the settings: off. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Of the app's own. -->
     <permission android:name="org.kitedroid.hello.permission.OWN" android:protectionLevel="signature" />
     <uses-permission android:name="org.kitedroid.hello.permission.OWN" />
@@ -24,6 +33,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".SecondActivity" android:exported="false">
+            <intent-filter>
+                <action android:name="org.kitedroid.hello.SECOND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="note" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ResizingActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name=".ThroughActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <provider android:name=".NoteProvider" android:authorities="org.kitedroid.hello.notes"
             android:exported="false" />
         <service android:name=".TickService" android:exported="false" />
