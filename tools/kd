@@ -19,7 +19,7 @@ WRITABLE = ("build", "cache")
 # What `clean` removes.
 MADE = ("build", "cache", "out")
 # Commands the plan brings later, with the step that does.
-LATER = {"fetch": "M0.3", "run": "M1.2"}
+LATER = {"run": "M1.2"}
 
 
 class Problem(Exception):
@@ -43,8 +43,12 @@ class Engine:
         # Rootless Docker (and Podman behind the `docker` command): user 0 inside is the person outside.
         return ["--user", "0:0"]
 
-    def run_command(self, image: str, command: list[str], root: Path, typed: bool = False) -> list[str]:
-        line = [self.name, "run", "--rm", "--pull", "never", "--network", "none", *self.user_options()]
+    def run_command(
+        self, image: str, command: list[str], root: Path, typed: bool = False, online: bool = False
+    ) -> list[str]:
+        line = [self.name, "run", "--rm", "--pull", "never", *self.user_options()]
+        if not online:
+            line += ["--network", "none"]
         line += ["--volume", f"{root}:{INSIDE}:ro"]
         for folder in WRITABLE:
             line += ["--volume", f"{root / folder}:{INSIDE}/{folder}"]
@@ -98,13 +102,13 @@ def build_image(engine: Engine, root: Path) -> str:
     return image
 
 
-def in_container(command: list[str], root: Path = ROOT, typed: bool = False) -> int:
+def in_container(command: list[str], root: Path = ROOT, typed: bool = False, online: bool = False) -> int:
     engine = find_engine()
     image = build_image(engine, root)
     for folder in WRITABLE:
         # Made here, so that the engine does not make them as another user (T40).
         (root / folder).mkdir(exist_ok=True)
-    return subprocess.run(engine.run_command(image, command, root, typed), check=False).returncode
+    return subprocess.run(engine.run_command(image, command, root, typed, online), check=False).returncode
 
 
 def build(arguments: argparse.Namespace) -> int:
@@ -114,6 +118,12 @@ def build(arguments: argparse.Namespace) -> int:
         " && cat build/tools.txt"
     )
     return in_container(["bash", "-o", "pipefail", "-c", script])
+
+
+def fetch(arguments: argparse.Namespace) -> int:
+    # Only the download has a network; unpacking what came from outside does not.
+    code = in_container(["python3", "platform/fetch.py"], online=True)
+    return code or in_container(["python3", "platform/unpack.py"])
 
 
 def test(arguments: argparse.Namespace) -> int:
@@ -214,6 +224,7 @@ def parser() -> argparse.ArgumentParser:
     add("test", test, "run the checks").add_argument(
         "name", nargs="?", help="`lint`, or only tests whose name has this"
     )
+    add("fetch", fetch, "download the pinned parts and unpack Android")
     add("shell", shell, "open a shell in the build container")
     add("clean", clean, "remove everything that was downloaded or built").add_argument(
         "--yes", action="store_true", help="do not ask"

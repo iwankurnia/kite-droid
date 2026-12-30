@@ -74,6 +74,10 @@ of their group with the next free number, and never reuse a number.
 - **T43 Memory of one app alone looks high.** Shared parts count fully for one app. Compare *own* memory, and six apps together.
 - **T48 `docker` may be Podman.** Where the `docker` command talks to Podman's socket, it still refuses `--userns=keep-id`
   (`invalid USER mode`). `tools/kd` chooses by the command it runs, not by what is behind it: `--user 0:0` for `docker`, which without root is the person outside.
+- **T49 `platform` is also a module of Python's.** Our folder `platform/` must never get an `__init__.py`, or it hides Python's own
+  and odd things fail. Tests load its files by path.
+- **T50 `debugfs` always reports success.** `rdump` ends with 0 even when the image cannot be opened. Read its error output: without
+  root, only the lines about changing ownership are harmless.
 
 ## Changes within Android 17
 

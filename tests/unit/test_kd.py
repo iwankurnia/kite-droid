@@ -76,6 +76,10 @@ class RunCommandTest(unittest.TestCase):
         self.assertEqual(volumes, ["/r:/src:ro", "/r/build:/src/build", "/r/cache:/src/cache"])
         self.assertEqual(line[-2:], ["kite-droid-build:abc", "true"])
 
+    def test_a_network_only_when_asked_for(self):
+        line = kd.Engine("podman").run_command("image", ["true"], Path("/r"), online=True)
+        self.assertNotIn("--network", line)
+
     def test_files_belong_to_the_caller(self):
         podman = self.command("podman")
         self.assertIn("--userns=keep-id", podman)
@@ -103,11 +107,26 @@ class CommandTest(unittest.TestCase):
         return code, out.getvalue() + err.getvalue()
 
     def test_later_commands(self):
-        for words in (["fetch"], ["run", "app.apk", "--picture", "x.png"]):
-            with self.subTest(words[0]):
-                code, said = self.quiet(kd.main, words)
-                self.assertEqual(code, 2)
-                self.assertIn(f"comes with {kd.LATER[words[0]]}", said)
+        code, said = self.quiet(kd.main, ["run", "app.apk", "--picture", "x.png"])
+        self.assertEqual(code, 2)
+        self.assertIn("comes with M1.2", said)
+
+    def fetched(self, code: int) -> tuple[int, list[str]]:
+        """What `kd fetch` runs when every container ends with `code`."""
+        asked: list[str] = []
+
+        def in_container(command, online=False):
+            asked.append(f"{Path(command[-1]).name} {'online' if online else 'offline'}")
+            return code
+
+        with mock.patch.object(kd, "in_container", in_container):
+            return kd.main(["fetch"]), asked
+
+    def test_only_the_download_has_a_network(self):
+        self.assertEqual(self.fetched(0), (0, ["fetch.py online", "unpack.py offline"]))
+
+    def test_nothing_is_unpacked_after_a_failed_download(self):
+        self.assertEqual(self.fetched(1), (1, ["fetch.py online"]))
 
     def test_tag_follows_the_dockerfile(self):
         with tempfile.TemporaryDirectory() as folder:

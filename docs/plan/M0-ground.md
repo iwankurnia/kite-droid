@@ -51,7 +51,7 @@ Proof: -
 - `tools/kd test lint` passes, and fails for each rule when a bad file is added (tested in `test_lint.py`)
 
 ## M0.3 Fetching Android's parts, pinned
-Status: open
+Status: done
 Needs: M0.1
 Model: Sonnet
 Proof: scripts/fetch.sh, scripts/apex.sh, scripts/apexlist.py
@@ -60,10 +60,10 @@ Proof: scripts/fetch.sh, scripts/apex.sh, scripts/apexlist.py
 
 **Read** docs/DECISIONS.md D1; T2, T5
 
-**Files** `platform/pins.toml`, `platform/fetch.py`, `platform/unpack.py`, `tests/unit/test_fetch.py`, `tests/unit/test_unpack.py`
+**Files** `platform/pins.toml`, `platform/fetch.py`, `platform/unpack.py`, `tests/unit/test_fetch.py`, `tests/unit/test_unpack.py`, `tools/kd` (the `fetch` command)
 
 **Do**
-1. `pins.toml`: one table per part with `url`, `sha256`, `size`, `licence`, `use` (`dev` or `release`). Start with:
+1. `pins.toml`: one table per downloaded file with `url`, `file` (its name in `cache/downloads`), `sha256`, `size`, `licence`, `use` (`dev` or `release`). Start with:
    - `android-dev`: Google's build 17174557, target `aosp_cf_x86_64_only_phone-userdebug`, `use = "dev"`. Two files out of `aosp_cf_x86_64_only_phone-target_files-17174557.zip` (2.6 GB): `IMAGES/system.img` (788 MB to download, 1,195,532,288 bytes unpacked, sha256 `a38f852ed2014de49703bb58f75dc36c323434a010192089a03207e164940a67`) and `IMAGES/product.img` (233 MB, holds the web view; write down its checksum). Also `manifest_17174557.xml` and `sbom/sbom.spdx.json`
    - `android-classes`: `https://repo1.maven.org/maven2/org/robolectric/android-all/17-robolectric-16653203/android-all-17-robolectric-16653203.jar`, sha256 `60f983b8bf180fa0790596c22a130c79ecf18b6d991b719de23100d4d6ff61a1`, 231,203,411 bytes, Apache-2.0
    - `r8`: a fixed version from Google's Maven repository. Take the newest once, and write down its checksum

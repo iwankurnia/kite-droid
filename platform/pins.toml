@@ -1,0 +1,76 @@
+# Every outside part of kite-droid, pinned. A changed checksum stops `tools/kd fetch`; never change one just
+# to get past it. `sha256` and `size` are those of the file kept in cache/downloads as `file`.
+# `use`: a "dev" part is for developing only and goes into no package; a "release" part may.
+#
+# Google deletes old builds: keep a copy of the four android-dev files in your own backup. If they are gone,
+# pin the newest build of the branch aosp-android-latest-release and run all tests on it.
+
+# Google's ready-made Android 17, build 17174557 (docs/DECISIONS.md, D1).
+[android-dev.system]
+url = """\
+https://ci.android.com/builds/submitted/17174557/aosp_cf_x86_64_only_phone-userdebug/latest/view/\
+aosp_cf_x86_64_only_phone-target_files-17174557.zip"""
+via = "build-page"
+member = "IMAGES/system.img"
+file = "system.img"
+sha256 = "a38f852ed2014de49703bb58f75dc36c323434a010192089a03207e164940a67"
+size = 1_195_532_288
+licence = "Apache-2.0 and others, listed in sbom.spdx.json"
+use = "dev"
+
+# Holds the web view (step M3.7).
+[android-dev.product]
+url = """\
+https://ci.android.com/builds/submitted/17174557/aosp_cf_x86_64_only_phone-userdebug/latest/view/\
+aosp_cf_x86_64_only_phone-target_files-17174557.zip"""
+via = "build-page"
+member = "IMAGES/product.img"
+file = "product.img"
+sha256 = "d64c891dad16e556137b36b921242619ac227d52c9cc32bde9672bc2b4656cb2"
+size = 292_982_784
+licence = "Apache-2.0 and others, listed in sbom.spdx.json"
+use = "dev"
+
+# Every project's commit.
+[android-dev.manifest]
+url = """\
+https://ci.android.com/builds/submitted/17174557/aosp_cf_x86_64_only_phone-userdebug/latest/view/\
+manifest_17174557.xml"""
+via = "build-page"
+file = "manifest.xml"
+sha256 = "7517f70efaad9ec5c712d70ee8754df3496a9f46fc71843295128c8c2c310c62"
+size = 169_216
+licence = "none stated: a list of commits"
+use = "dev"
+
+# The list of the build's parts and their licences.
+[android-dev.sbom]
+url = """\
+https://ci.android.com/builds/submitted/17174557/aosp_cf_x86_64_only_phone-userdebug/latest/view/\
+sbom/sbom.spdx.json"""
+via = "build-page"
+file = "sbom.spdx.json"
+sha256 = "e8974904f47a10ba39aa86a3f0e994241fcca2b7947bb3f4e29b552537e00925"
+size = 32_845_318
+licence = "CC0-1.0"
+use = "dev"
+
+# Android's classes with the hidden ones, to compile against (step M0.4).
+[android-classes]
+url = """\
+https://repo1.maven.org/maven2/org/robolectric/android-all/17-robolectric-16653203/\
+android-all-17-robolectric-16653203.jar"""
+file = "android-classes.jar"
+sha256 = "60f983b8bf180fa0790596c22a130c79ecf18b6d991b719de23100d4d6ff61a1"
+size = 231_203_411
+licence = "Apache-2.0"
+use = "release"
+
+# D8 and R8, Android's dex compiler, 9.6.3.
+[r8]
+url = "https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar"
+file = "r8.jar"
+sha256 = "1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac"
+size = 21_410_657
+licence = "BSD-3-Clause"
+use = "release"
