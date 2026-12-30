@@ -53,7 +53,7 @@ When the proof and Android's source disagree, look at the source for the pinned 
 
 ## Commands
 
-`kd run --class CLASS` works since M1.2 and `kd run APP.apk` comes with M1.5; the others work since M0.
+`kd run --class CLASS` works since M1.2 and `kd run APP.apk` since M1.5; the others work since M0.
 
 ```bash
 tools/plan.py next            # the next open step
@@ -62,6 +62,7 @@ tools/plan.py check           # is the plan itself in order?
 tools/kd fetch                # download and check the pinned parts
 tools/kd build                # build everything in containers
 tools/kd test [NAME]          # run the checks
-tools/kd run --class CLASS    # start a class of ours inside Android (APP.apk from M1.5)
+tools/kd run APP.apk          # start an app inside Android; --until application ends after its start
+tools/kd run --class CLASS    # start a class of ours inside Android
 tools/kd clean                # remove everything that was downloaded or built
 ```

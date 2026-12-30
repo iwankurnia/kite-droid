@@ -108,7 +108,7 @@ Proof: Services.java, Answers.java
 - a handler with a wrong method name stops the start with a clear message
 
 ## M1.5 A real app starts
-Status: open
+Status: done
 Needs: M1.4
 Model: Sonnet, then review
 Proof: App.java (`main`, `run`), Packages.java
@@ -126,6 +126,9 @@ Proof: App.java (`main`, `run`), Packages.java
 3. `AppStart` in named methods, one per stage, in this order: shared settings block, `ActivityThread.systemMain()`, screen configuration, mainline modules, key store provider, features, fonts, package, bind data, `LoadedApk`, instrumentation, application, providers, `onCreate`. Each stage logs its name and time. Keep them in two halves: `prepare()` for everything that does not know which app it is, `bind(package)` for the rest. M8.3 (one shared parent) depends on that cut.
 4. `PackageHandler` answers from the parsed package. It knows the app itself and nothing else.
 5. `Features`: exactly the honest list at the end of SERVICES.md.
+6. `kd run --calls` passes `KD_CALLS=1` in, so that the unanswered calls can be seen from outside.
+
+**Found** The app, and Android's own checks, must see user number 10100 at once (T24): `checkSelfPermission` never asks anybody about number 0. So `runtime/native/binder.c` stands in for `getuid` and `geteuid` from this step on, and everything that holds code has to be read-only to the process (T61).
 
 **Watch out** T10: the order is the whole difficulty. `mSystemThread` must be false and `sMainThreadHandler` set before the application is made. Providers start **before** `onCreate`.
 

@@ -277,19 +277,10 @@ def test_hidden_handles_are_counted_in_the_running_android(checker):
 
 
 @pytest.fixture(scope="module")
-def java_tests(android_environment, tmp_path_factory) -> dict[str, str]:
-    """tests/runtime/java and the runner of tests/unit/java as dex, beside our classes."""
-    folder = tmp_path_factory.mktemp("java")
-    ours = Path(android_environment["CLASSPATH"])
-    classes = ours.parent / "classes"
-    sources = [*sorted((ROOT / "tests/runtime/java").glob("*.java")), ROOT / "tests/unit/java/Runner.java"]
-    javac(sources, folder / "classes", f"{classes}:{build.ANDROID}")
-    # As build.dex, but with `assert` left in: without the option D8 drops every one.
-    d8 = ["java", "-classpath", str(build.R8), "com.android.tools.r8.D8", "--force-enable-assertions"]
-    d8 += ["--min-api", build.MIN_API, "--lib", str(build.ANDROID), "--classpath", str(classes)]
-    d8 += ["--output", str(folder / "tests.jar")]
-    subprocess.run([*d8, *map(str, sorted((folder / "classes").rglob("*.class")))], check=True)
-    return {**android_environment, "CLASSPATH": f"{folder / 'tests.jar'}:{ours}"}
+def java_tests(java_in_android, tmp_path_factory) -> dict[str, str]:
+    """tests/runtime/java as dex, beside our classes."""
+    sources = sorted((ROOT / "tests/runtime/java").glob("*.java"))
+    return java_in_android(sources, tmp_path_factory.mktemp("java"))
 
 
 def run_java_tests(environment: dict[str, str], only: str = "") -> subprocess.CompletedProcess:

@@ -236,19 +236,22 @@ class PinsTest(ServerTest):
         self.assertEqual(
             sorted(parts),
             [
+                "aapt2",
                 "android-classes",
                 "android-dev.manifest",
                 "android-dev.product",
                 "android-dev.sbom",
                 "android-dev.system",
+                "apksig",
                 "r8",
             ],
         )
         for name, part in parts.items():
             self.assertTrue(part.licence, name)
             self.assertTrue(part.url.startswith("https://"), name)
-            # Nothing of Google's ready-made build may go into a release.
-            self.assertEqual(part.use, "dev" if name.startswith("android-dev") else "release", name)
+            # Nothing of Google's ready-made build may go into a release; nor do the tools for our test apps.
+            tool = name in ("aapt2", "apksig")
+            self.assertEqual(part.use, "dev" if tool or name.startswith("android-dev") else "release", name)
 
 
 if __name__ == "__main__":

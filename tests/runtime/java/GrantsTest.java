@@ -1,0 +1,93 @@
+package org.kitedroid.services;
+
+import android.content.Context;
+import android.content.pm.PermissionInfo;
+import java.util.Map;
+import java.util.Set;
+
+/** The rules of {@link Grants}, one by one, and Android's own list that they go by. */
+public final class GrantsTest {
+    private static final int NORMAL = PermissionInfo.PROTECTION_NORMAL;
+    private static final int DANGEROUS = PermissionInfo.PROTECTION_DANGEROUS;
+    private static final int SIGNATURE = PermissionInfo.PROTECTION_SIGNATURE;
+
+    public void testNothingThatWasNotAskedFor() {
+        Grants grants = grants(Set.of(), Map.of("own", SIGNATURE), Map.of("normal", NORMAL));
+        assert !grants.holds("normal");
+        assert !grants.holds("own");
+        assert !grants.holds("nobody.has.heard.of.this");
+        assert !grants.holds(null);
+    }
+
+    public void testNothingThatNobodyDeclares() {
+        Grants grants = grants(Set.of("nobody.has.heard.of.this"), Map.of(), Map.of());
+        assert !grants.holds("nobody.has.heard.of.this");
+    }
+
+    public void testAndroidsNormalOnesAndNoOthers() {
+        Map<String, Integer> android = Map.of(
+                "normal", NORMAL,
+                "instant", NORMAL | PermissionInfo.PROTECTION_FLAG_INSTANT,
+                "switched.on.in.settings", NORMAL | PermissionInfo.PROTECTION_FLAG_APPOP,
+                "dangerous", DANGEROUS,
+                "signature", SIGNATURE,
+                "privileged", SIGNATURE | PermissionInfo.PROTECTION_FLAG_PRIVILEGED);
+        Grants grants = grants(android.keySet(), Map.of(), android);
+        for (String held : new String[] {"normal", "instant"}) {
+            assert grants.holds(held) : held;
+        }
+        String[] not = {"switched.on.in.settings", "dangerous", "signature", "privileged"};
+        for (String refused : not) {
+            assert !grants.holds(refused) : refused;
+        }
+    }
+
+    public void testTheAppsOwnAsOnAPhone() {
+        Map<String, Integer> own = Map.of("normal", NORMAL, "signature", SIGNATURE, "dangerous", DANGEROUS);
+        Grants grants = grants(own.keySet(), own, Map.of());
+        assert grants.holds("normal");
+        assert grants.holds("signature");
+        assert !grants.holds("dangerous");
+    }
+
+    /** A package may declare any name, Android's too: that gives it nothing. */
+    public void testAnAppCannotRedeclareOneOfAndroids() {
+        String name = "android.permission.X";
+        Grants grants = grants(Set.of(name), Map.of(name, NORMAL), Map.of(name, SIGNATURE));
+        assert !grants.holds(name);
+    }
+
+    public void testWhatAnAppIsToldBeforeItAsks() {
+        Map<String, Integer> android =
+                Map.of("normal", NORMAL, "dangerous", DANGEROUS, "signature", SIGNATURE);
+        Grants grants = grants(android.keySet(), Map.of(), android);
+        state(Context.PERMISSION_REQUEST_STATE_GRANTED, grants, "normal");
+        state(Context.PERMISSION_REQUEST_STATE_REQUESTABLE, grants, "dangerous");
+        state(Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE, grants, "signature");
+        state(Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE, grants, "nobody.has.heard.of.this");
+        Grants silent = grants(Set.of(), Map.of(), android);
+        state(Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE, silent, "dangerous");
+    }
+
+    public void testAndroidsOwnListIsRead() {
+        PlatformPermissions android = new PlatformPermissions();
+        level(NORMAL, android, "android.permission.INTERNET");
+        level(DANGEROUS, android, "android.permission.CAMERA");
+        level(SIGNATURE, android, "android.permission.INSTALL_PACKAGES");
+        assert android.apply("nobody.has.heard.of.this") == null;
+    }
+
+    private static Grants grants(Set<String> asked, Map<String, Integer> own, Map<String, Integer> android) {
+        return new Grants(asked, own, android::get);
+    }
+
+    private static void state(int expected, Grants grants, String permission) {
+        int told = grants.requestState(permission);
+        assert told == expected : permission + ": " + told;
+    }
+
+    private static void level(int expected, PlatformPermissions android, String permission) {
+        Integer level = android.apply(permission);
+        assert level != null && (level & 0xf) == expected : permission + ": " + level;
+    }
+}

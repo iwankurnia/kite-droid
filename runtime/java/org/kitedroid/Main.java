@@ -1,27 +1,41 @@
 package org.kitedroid;
 
 import android.app.ActivityThread;
+import android.app.Application;
+import android.content.pm.FeatureInfo;
 import android.os.Build;
 import android.os.Looper;
 import android.os.ServiceManager;
+import android.util.ArrayMap;
 import android.util.Log;
+import java.io.File;
+import java.util.Locale;
 import org.kitedroid.services.Registry;
+import org.kitedroid.start.AppStart;
+import org.kitedroid.start.BadPackage;
+import org.kitedroid.start.Features;
+import org.kitedroid.start.StartFailed;
 
-/** The first class of ours that runs inside Android's runtime. */
+/**
+ * The first class of ours that runs inside Android's runtime.
+ *
+ * <pre>
+ * Main [--stay]                               no app: say that Android is there
+ * Main --app PACKAGE.apk [--until application]   start that app
+ * </pre>
+ */
 public final class Main {
     /** The runtime started without its boot image. */
     private static final int NO_BOOT_IMAGE = 3;
+    /** The file is not a package that can be started. */
+    private static final int BAD_PACKAGE = 4;
+    /** The app did not get through its start. */
+    private static final int START_FAILED = 5;
 
     private static final String TAG = "kite-droid";
 
     private Main() {}
 
-    /**
-     * Puts the stand-in services in place and says that Android's hidden classes are there.
-     *
-     * <p>With {@code --stay} it then waits as an app's main thread does, so that the idle process can be
-     * measured.
-     */
     public static void main(String[] args) {
         String problem = BootImage.problem(System.getProperty(BootImage.PROPERTY));
         if (problem != null) {
@@ -29,17 +43,65 @@ public final class Main {
             System.exit(NO_BOOT_IMAGE);
         }
         Log.i(TAG, "boot image in use: " + System.getProperty(BootImage.PROPERTY));
-        // Before anything of Android's asks for a service: some classes keep the first answer.
-        Registry.install();
-        System.out.println("kite-droid on Android " + Build.VERSION.RELEASE + " as " + Build.MODEL + ": "
-                + ActivityThread.class.getSimpleName() + " and " + ServiceManager.class.getSimpleName()
-                + (ActivityThread.currentActivityThread() == null ? " are there" : ", an app is bound"));
-        if (args.length > 0 && args[0].equals("--stay")) {
-            Looper.prepare();
-            Looper.loop();
+        if (args.length > 1 && args[0].equals("--app")) {
+            start(new File(args[1]), args.length > 3 && args[2].equals("--until"));
+        } else {
+            sayHello(args.length > 0 && args[0].equals("--stay"));
         }
         // Returning would not end the process: Android's binder threads wait for work for ever, and the
         // runtime waits for them.
         System.exit(0);
+    }
+
+    /**
+     * Puts the stand-in services in place and says that Android's hidden classes are there. With
+     * {@code --stay} it then waits as an app's main thread does, so that the idle process can be measured.
+     */
+    private static void sayHello(boolean stay) {
+        // Before anything of Android's asks for a service: some classes keep the first answer.
+        Registry.install(features());
+        System.out.println("kite-droid on Android " + Build.VERSION.RELEASE + " as " + Build.MODEL + ": "
+                + ActivityThread.class.getSimpleName() + " and " + ServiceManager.class.getSimpleName()
+                + (ActivityThread.currentActivityThread() == null ? " are there" : ", an app is bound"));
+        if (stay) {
+            Looper.prepare();
+            Looper.loop();
+        }
+    }
+
+    /** Starts the app and runs its main thread; with {@code untilStarted} only as long as it has work. */
+    private static void start(File apk, boolean untilStarted) {
+        long begun = System.nanoTime();
+        try {
+            Application application = AppStart.prepare(features()).bind(apk);
+            String said = "started " + application.getPackageName();
+            Log.i(TAG, said);
+            double took = (System.nanoTime() - begun) / 1e6;
+            System.out.printf(Locale.ROOT, "kite-droid: %s in %.0f ms%n", said, took);
+        } catch (BadPackage bad) {
+            give(BAD_PACKAGE, "cannot start this file: " + bad.getMessage(), bad);
+        } catch (StartFailed failed) {
+            give(START_FAILED, failed.getMessage(), failed);
+        }
+        if (untilStarted) {
+            // Once what the start left to the main thread is done.
+            Looper.myQueue().addIdleHandler(() -> {
+                System.exit(0);
+                return false;
+            });
+        }
+        Looper.loop();
+    }
+
+    /** One line that says what went wrong; where it went wrong is in the log, for who asks for it. */
+    private static void give(int status, String line, Exception error) {
+        Log.d(TAG, line, error);
+        System.err.println("kite-droid: " + line);
+        System.exit(status);
+    }
+
+    private static ArrayMap<String, FeatureInfo> features() {
+        // `tools/kd run` says so: the box has no network of its own to look at.
+        return Features.here("1".equals(System.getenv("KD_WIFI")));
     }
 }

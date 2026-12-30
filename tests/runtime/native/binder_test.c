@@ -44,6 +44,8 @@ struct __attribute__((packed)) call {
 
 static void driver(void) {
     static const char *const names[] = {"/dev/binder", "/dev/hwbinder", "/dev/vndbinder"};
+    EXPECT("the number an app is told it has", getuid(), 10100);
+    EXPECT("and the one in effect", geteuid(), 10100);
     for (int i = 0; i < 3; i++) {
         int32_t version = 0;
         EXPECT("is there", access(names[i], 4), 0);

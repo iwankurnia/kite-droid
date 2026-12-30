@@ -36,6 +36,8 @@ WRITABLE = ("build", "cache")
 OUR_CLASSES = f"{INSIDE}/build/kite-droid.jar"
 # Android's linker loads a library only from its own folders, from /data, or from memory (T57).
 OUR_LIBRARIES = "/data/kitedroid"
+# Where the one app's package is inside the container.
+APP_PACKAGE = "/data/app/base.apk"
 # pytest's exit code when it was left with no test to run.
 NO_TESTS = 5
 # What `clean` removes.
@@ -121,9 +123,14 @@ class Engine:
         prepared: Path,
         shown: tuple[str, ...] = ("",),
         name: str = "",
+        package: Path | None = None,
+        settings: tuple[str, ...] = (),
     ) -> list[str]:
         """A container that Android runs in. It sees the folders of the repository in `shown` (all of it,
-        unless told) and can change nothing but its own scratch folders."""
+        unless told) and can change nothing but its own scratch folders.
+
+        `package` is an app's file, shown at APP_PACKAGE: that one file and nothing else of its folder.
+        `settings` are further `NAME=value` for the environment."""
         line = self.sealed(name)
         # A mount needs its source to be there.
         (root / "build/native").mkdir(parents=True, exist_ok=True)
@@ -135,8 +142,11 @@ class Engine:
         line += ["--volume", f"{prepared}/linkerconfig:/linkerconfig:ro"]
         line += ["--volume", f"{prepared}/boot:/data/boot:ro"]
         line += ["--volume", f"{prepared}/properties:/dev/__properties__:ro"]
+        if package:
+            line += ["--volume", f"{package}:{APP_PACKAGE}:ro"]
         inside = Path(INSIDE) / prepared.relative_to(root)
-        for setting in (f"KD_PREPARED={inside}", f"KD_NATIVE={OUR_LIBRARIES}", f"CLASSPATH={OUR_CLASSES}"):
+        ours = (f"KD_PREPARED={inside}", f"KD_NATIVE={OUR_LIBRARIES}", f"CLASSPATH={OUR_CLASSES}")
+        for setting in (*ours, *settings):
             line += ["--env", setting]
         return [*line, "--workdir", INSIDE, image, *command]
 
@@ -358,6 +368,7 @@ def build(arguments: argparse.Namespace) -> int:
         # Which tools this build was made with.
         "{ javac --version; gcc --version | head -n 1; python3 --version; ruff --version; } > build/tools.txt"
         " && python3 runtime/java/build.py && python3 tools/api_check.py"
+        " && python3 tests/apps/build.py"
         # -B: from scratch, like the Java. Android's files are dated 1970: make cannot see that one changed.
         " && make -B --no-print-directory -C runtime/native"
     )
@@ -392,9 +403,16 @@ def test(arguments: argparse.Namespace) -> int:
     # The desktop's tests have an image of their own, and only those that ask for it get the graphics chip.
     # Without Android the tests that run inside it say in the build container why they are skipped.
     android = "android" if ANDROID_SYSTEM.is_dir() else "build"
+    # They take longest, so they have a container to themselves.
+    apps = "tests/runtime/test_app.py"
     tests = [
         Part("tests", [*pytest, "tests", "--ignore=tests/desk", "-m", "not in_android", *pick]),
-        Part("Android tests", [*pytest, "tests/runtime", "-m", "in_android", *pick], android),
+        Part(
+            "Android tests",
+            [*pytest, "tests/runtime", f"--ignore={apps}", "-m", "in_android", *pick],
+            android,
+        ),
+        Part("app tests", [*pytest, apps, *pick], android),
         Part("desktop tests", [*pytest, "tests/desk", "-m", "not needs_gpu", *pick], "desk"),
         Part(
             "graphics chip tests",
@@ -477,14 +495,33 @@ def clean(arguments: argparse.Namespace, root: Path = ROOT) -> int:
     return 0
 
 
+def has_wifi() -> bool:
+    """Whether this computer has Wi-Fi: the box has no network of its own to look at."""
+    return any(Path("/sys/class/net").glob("*/wireless"))
+
+
+def what_to_start(arguments: argparse.Namespace) -> tuple[Path | None, list[str]]:
+    """The package to show in the container, if any, and what Android is given to run."""
+    if arguments.start:
+        if arguments.package or arguments.until:
+            raise Problem("--class starts a class of ours: give it no APP.apk and no --until")
+        return None, arguments.start
+    if not arguments.package:
+        raise Problem("say what to start: APP.apk, or --class CLASS")
+    package = Path(arguments.package).resolve()
+    if not package.is_file():
+        raise Problem(f"{arguments.package} is not a file")
+    if ":" in str(package):
+        # The engine takes a colon for the end of the name.
+        raise Problem(f"{package} has a colon in its name, which the container engine cannot take: rename it")
+    until = ["--until", arguments.until] if arguments.until else []
+    return package, ["org.kitedroid.Main", "--app", APP_PACKAGE, *until]
+
+
 def run(arguments: argparse.Namespace, root: Path = ROOT) -> int:
-    """Starts a class of ours in Android's runtime; what it prints and logs comes to this screen."""
-    if not arguments.start:
-        if not arguments.package:
-            print("kd run: say what to start: --class CLASS", file=sys.stderr)
-        else:
-            print("kd run APP.apk comes with M1.5.", file=sys.stderr)
-        return 2
+    """Starts an app, or a class of ours, in Android's runtime; what it prints and logs comes to this
+    screen. Nothing the app writes is kept: its folders are scratch ones that end with the container."""
+    package, start = what_to_start(arguments)
     engine = find_engine()
     if not (root / "build/kite-droid.jar").is_file():
         raise Problem("our classes are not built: run tools/kd build")
@@ -493,7 +530,8 @@ def run(arguments: argparse.Namespace, root: Path = ROOT) -> int:
     inside = ["python3", "platform/logd.py", "--level", arguments.log, "--", "platform/start.sh"]
     name = f"{PREFIX}run-{os.getpid()}"
     shown = ("platform", "build", str(prepared.relative_to(root)))
-    line = engine.android_command(image, [*inside, *arguments.start], root, prepared, shown, name)
+    settings = (*(["KD_CALLS=1"] if arguments.calls else []), *(["KD_WIFI=1"] if has_wifi() else []))
+    line = engine.android_command(image, [*inside, *start], root, prepared, shown, name, package, settings)
     with outliving_none(engine) as running:
         client = subprocess.Popen(line, stdin=subprocess.DEVNULL, start_new_session=True)
         running.append(Running(name, client))
@@ -519,7 +557,15 @@ def parser() -> argparse.ArgumentParser:
         "--yes", action="store_true", help="do not ask"
     )
     starting = add("run", run, "start an app, or a class of ours, inside Android")
-    starting.add_argument("package", nargs="?", metavar="APP.apk", help="comes with M1.5")
+    starting.add_argument("package", nargs="?", metavar="APP.apk", help="the app to start")
+    starting.add_argument(
+        "--until", choices=["application"], help="end there: `application` is after its onCreate"
+    )
+    starting.add_argument(
+        "--calls",
+        action="store_true",
+        help="when it ends by itself, print the calls to Android's services that nothing answered",
+    )
     starting.add_argument(
         "--log", default="W", choices=list("VDIWEF"), help="the least of Android's log that is shown"
     )

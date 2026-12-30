@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bonjour</string>
+    <string name="greeting">Bonjour de la part de kite-droid</string>
+    <string name="press">Appuyez ici</string>
+    <string name="write">Écrivez ici</string>
+</resources>

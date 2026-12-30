@@ -14,6 +14,9 @@ import java.util.stream.Stream;
 /**
  * The one way to members that Android does not let other code see.
  *
+ * <p>A class that Java source cannot name ({@code ActivityThread$AppBindData}) is asked for by its name,
+ * with {@link #type}; fields, methods and constructors of it are then asked for on that handle.
+ *
  * <p>Make every handle in a {@code static final} field of the class that uses it:
  *
  * <pre>
@@ -30,6 +33,8 @@ import java.util.stream.Stream;
 public final class Hidden {
     /** How many members that do exist a message names at most. */
     private static final int SUGGESTIONS = 12;
+    /** How the message ends for a member of a class that was asked for by name and is not there. */
+    private static final String NO_CLASS = "; its class is not there";
 
     /** Every handle made so far; classes may be set up on any thread. */
     private static final List<Handle> HANDLES = new CopyOnWriteArrayList<>();
@@ -38,12 +43,37 @@ public final class Hidden {
 
     /** A field of this class or of one it extends, private too. {@code V} is what the caller holds it as. */
     public static <T, V> Field<T, V> field(Class<T> owner, String name) {
-        return new Field<>(owner, name);
+        return new Field<>(owner, owner.getName(), name);
     }
 
     /** A method of this class, of one it extends, or an interface's default; chosen by its parameters. */
     public static <T, R> Method<T, R> method(Class<T> owner, String name, Class<?>... parameters) {
-        return new Method<>(owner, name, parameters.clone());
+        return new Method<>(owner, owner.getName(), name, parameters.clone());
+    }
+
+    /** A class by the name the runtime gives it: {@code android.app.ActivityThread$AppBindData}. */
+    public static Type type(String name) {
+        return new Type(name);
+    }
+
+    /** A field of a class found by name. */
+    public static <V> Field<Object, V> field(Type owner, String name) {
+        return new Field<>(owner.typeOrNull(), owner.name, name);
+    }
+
+    /** A method of a class found by name. */
+    public static <R> Method<Object, R> method(Type owner, String name, Class<?>... parameters) {
+        return new Method<>(owner.typeOrNull(), owner.name, name, parameters.clone());
+    }
+
+    /** A constructor of this class itself, private too; chosen by its parameters. */
+    public static <T> Constructor<T> constructor(Class<T> owner, Class<?>... parameters) {
+        return new Constructor<>(owner, owner.getName(), parameters.clone());
+    }
+
+    /** A constructor of a class found by name. */
+    public static Constructor<Object> constructor(Type owner, Class<?>... parameters) {
+        return new Constructor<>(owner.typeOrNull(), owner.name, parameters.clone());
     }
 
     /** One for every handle made so far that found nothing. */
@@ -58,35 +88,97 @@ public final class Hidden {
         return HANDLES.size();
     }
 
-    /** What the handles of both kinds share: whom they asked for, and what to say if it was not there. */
+    /** What all handles share: whom they asked for, and what to say if it was not there. */
     public abstract static class Handle {
-        final Class<?> owner;
+        /** The class asked, by name: it may be the class itself that is not there. */
+        final String ownerName;
         final String name;
-        /** What exists instead, or null where the member was found. */
-        List<String> absent;
+        /** How the message for one that is not there ends: what exists instead. Null where it was found. */
+        String absent;
 
-        private Handle(Class<?> owner, String name) {
-            this.owner = Objects.requireNonNull(owner);
+        private Handle(String ownerName, String name) {
+            this.ownerName = Objects.requireNonNull(ownerName);
             this.name = Objects.requireNonNull(name);
         }
 
         /** A new one each time, so that its trace shows where the handle was used. */
         final MissingMember problem() {
-            return new MissingMember(owner, description(), absent);
+            return new MissingMember(description(), absent);
         }
 
         abstract String description();
+
+        /** "; there is: ..." or, where nothing is like it, what that says about the class. */
+        final String noted(List<String> existing) {
+            if (!existing.isEmpty()) {
+                return "; there is: " + String.join(", ", existing);
+            }
+            return "; " + ownerName.substring(ownerName.lastIndexOf('.') + 1) + " has nothing like it";
+        }
+    }
+
+    /** A class that was looked up once by its name. */
+    public static final class Type extends Handle {
+        private final Class<?> found;
+
+        private Type(String name) {
+            super(name, name);
+            found = find(name);
+            if (found == null) {
+                List<String> others = instead(name);
+                absent = others.isEmpty() ? "" : noted(others);
+            }
+            HANDLES.add(this);
+        }
+
+        /** The class; use it where Java asks for one, as a parameter's type for instance. */
+        @SuppressWarnings("unchecked")
+        public Class<Object> get() {
+            if (found == null) {
+                throw problem();
+            }
+            return (Class<Object>) found;
+        }
+
+        private Class<?> typeOrNull() {
+            return found;
+        }
+
+        @Override
+        String description() {
+            return "class " + name;
+        }
+
+        /** Not set up by this: that is left to the first use of what is in it. */
+        private static Class<?> find(String name) {
+            try {
+                return Class.forName(name, false, Hidden.class.getClassLoader());
+            } catch (ClassNotFoundException | LinkageError error) {
+                return null;
+            }
+        }
+
+        /** Where the class was nested in another: what that one holds now. */
+        private static List<String> instead(String name) {
+            int nested = name.lastIndexOf('$');
+            Class<?> outer = nested < 0 ? null : find(name.substring(0, nested));
+            if (outer == null) {
+                return List.of();
+            }
+            return first(Stream.of(outer.getDeclaredClasses()).map(Class::getName));
+        }
     }
 
     /** A field that was looked up once. */
     public static final class Field<T, V> extends Handle {
         private final java.lang.reflect.Field found;
 
-        private Field(Class<T> owner, String name) {
-            super(owner, name);
-            found = find(owner, name);
+        /** {@code owner} is null where a class asked for by name is not there. */
+        private Field(Class<?> owner, String ownerName, String name) {
+            super(ownerName, name);
+            found = owner == null ? null : find(owner, name);
             if (found == null) {
-                absent = instead(owner, name);
+                absent = owner == null ? NO_CLASS : noted(instead(owner, name));
             }
             HANDLES.add(this);
         }
@@ -119,7 +211,7 @@ public final class Hidden {
 
         @Override
         String description() {
-            return "field " + owner.getName() + "." + name;
+            return "field " + ownerName + "." + name;
         }
 
         private static java.lang.reflect.Field find(Class<?> owner, String name) {
@@ -161,12 +253,13 @@ public final class Hidden {
         private final Class<?>[] parameters;
         private final java.lang.reflect.Method found;
 
-        private Method(Class<T> owner, String name, Class<?>[] parameters) {
-            super(owner, name);
+        /** {@code owner} is null where a class asked for by name is not there. */
+        private Method(Class<?> owner, String ownerName, String name, Class<?>[] parameters) {
+            super(ownerName, name);
             this.parameters = parameters;
-            found = find(owner, name, parameters);
+            found = owner == null ? null : find(owner, name, parameters);
             if (found == null) {
-                absent = instead(owner, name, parameters);
+                absent = owner == null ? NO_CLASS : noted(instead(owner, name, parameters));
             }
             HANDLES.add(this);
         }
@@ -192,7 +285,7 @@ public final class Hidden {
 
         @Override
         String description() {
-            return "method " + owner.getName() + "." + name + list(parameters);
+            return "method " + ownerName + "." + name + list(parameters);
         }
 
         private static java.lang.reflect.Method find(Class<?> owner, String name, Class<?>[] parameters) {
@@ -234,14 +327,64 @@ public final class Hidden {
         }
     }
 
+    /** A constructor that was looked up once. */
+    public static final class Constructor<T> extends Handle {
+        private final Class<?>[] parameters;
+        private final java.lang.reflect.Constructor<?> found;
+
+        /** {@code owner} is null where a class asked for by name is not there. */
+        private Constructor(Class<?> owner, String ownerName, Class<?>[] parameters) {
+            super(ownerName, "<init>");
+            this.parameters = parameters;
+            found = owner == null ? null : find(owner, parameters);
+            if (found == null) {
+                absent = owner == null ? NO_CLASS : noted(instead(owner));
+            }
+            HANDLES.add(this);
+        }
+
+        /** Makes one. What the constructor throws comes through as it was thrown, as for a method. */
+        @SuppressWarnings("unchecked")
+        public T call(Object... arguments) {
+            if (found == null) {
+                throw problem();
+            }
+            try {
+                return (T) found.newInstance(arguments);
+            } catch (InvocationTargetException error) {
+                throw Hidden.<RuntimeException>unchanged(error.getCause());
+            } catch (IllegalAccessException | InstantiationException error) {
+                throw new IllegalStateException("cannot call " + found, error);
+            }
+        }
+
+        @Override
+        String description() {
+            return "constructor " + ownerName + Method.list(parameters);
+        }
+
+        private static java.lang.reflect.Constructor<?> find(Class<?> owner, Class<?>[] parameters) {
+            try {
+                java.lang.reflect.Constructor<?> constructor = owner.getDeclaredConstructor(parameters);
+                constructor.setAccessible(true);
+                return constructor;
+            } catch (NoSuchMethodException | LinkageError error) {
+                return null;
+            }
+        }
+
+        private static List<String> instead(Class<?> owner) {
+            return first(Stream.of(owner.getDeclaredConstructors())
+                    .map(found -> owner.getSimpleName() + Method.list(found.getParameterTypes())));
+        }
+    }
+
     /** A member asked for by name is not in the Android that is running. */
     public static final class MissingMember extends RuntimeException {
         private static final long serialVersionUID = 1;
 
-        private MissingMember(Class<?> owner, String wanted, List<String> existing) {
-            super("there is no " + wanted + (existing.isEmpty()
-                    ? "; " + owner.getSimpleName() + " has nothing like it"
-                    : "; there is: " + String.join(", ", existing)));
+        private MissingMember(String wanted, String ending) {
+            super("there is no " + wanted + ending);
         }
     }
 

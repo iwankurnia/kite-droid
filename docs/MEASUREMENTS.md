@@ -66,6 +66,43 @@ A real speaker, microphone, camera or screen; anything after signing in; battery
 
 # Measurements of kite-droid
 
+## Starting the test app (M1.5, 2026-12-31)
+
+`tests/apps/hello`, inside the container, the same laptop, huge pages off for the process. Times are the middle of 20 starts.
+
+| | |
+|---|---|
+| process start to the "started" line | 195 ms (190 to 203); 69 ms of it after `Main` began |
+| `kd run ... --until application`, from the host | 0.78 s (5 starts) |
+| own memory (private dirty), the app idle, 12 starts | 28.0 to 30.2 MB |
+| the runtime alone by turns | 16.7 to 18.7 MB (M1.4: 18.5 to 18.8) |
+| PSS, the app idle (middle) | 175 MB (alone 126) |
+| three apps at once | 232 MB PSS together (77, 77, 78) |
+| 30 s idle | 2 wake-ups, no processor time, 10 threads |
+
+| Stage | ms | |
+|---|---|---|
+| stand-in services | 3.8 | `prepare()`: the same for every app |
+| shared settings block | 0.1 | |
+| activity thread | 20.5 | |
+| screen configuration | 0.3 | |
+| mainline modules | 0.0 | |
+| key store provider | 0.1 | |
+| features | 0.0 | |
+| fonts | 25.6 | |
+| package | 6.8 | `bind()`: this app |
+| bind data | 0.3 | |
+| loaded apk | 0.0 | |
+| instrumentation | 0.0 | |
+| application | 3.5 | |
+| providers | 0.8 | |
+| onCreate | 0.9 | |
+| all stages | 62.7 | |
+
+The fonts stage costs 4.4 MB of own memory (30.0 MB with it, 25.6 without, 6 starts by turns) and 21 MB of PSS. Android does the same in an app's process that is handed no font map; a phone hands every app one shared map. For M8: build it once and share it.
+
+The `getuid` stand-in costs nothing that can be seen: the runtime alone, 25 starts by turns, 123 ms with it and 122 ms without.
+
 ## The stand-in services (M1.4, 2026-12-31)
 
 The same process with and without `Registry.install()`, by turns in one container, the same laptop. Nothing has asked for a service yet, so this is the price of the handlers alone.

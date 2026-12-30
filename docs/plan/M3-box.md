@@ -43,7 +43,7 @@ Proof: scripts/box.sh, scripts/ap.sh
 3. System calls: start from an allow list recorded by running the ten apps, plus Android's own list for apps (`bionic/libc/SECCOMP_ALLOWLIST_APP.TXT`). Refuse with `EPERM` or `ENOSYS`, as Android's callers expect; log refusals in development.
 4. `/dev`: a small private one, plus the render node. `/dev/binder` is an empty file. `/proc` is the box's own; `/sys` shows only what Mesa needs for the chip.
 5. Limits through `systemd-run --user --scope` when systemd is there (memory, processes), otherwise `prlimit`.
-6. Remove the `getuid` stand-in from M1.3, now that the number is real.
+6. Remove the `getuid` stand-in (M1.5, `runtime/native/binder.c`), now that the number is real.
 7. Ubuntu refuses user namespaces to unknown programs: ship an AppArmor profile for our own copy of the call, and let `doctor` tell when it is missing.
 
 **Watch out** Without its own network space, an app reaches abstract sockets of the desktop (X11's among them): never share it. Files from `hostlibs.py` are shown one by one, read-only.
@@ -156,7 +156,7 @@ Proof: Web.java, Answers.java (the `IWebViewUpdateService` line)
 **Files** `runtime/java/org/kitedroid/services/WebViewHandler.java`, `start/ChildProcess.java`, `host/kitedroid/children.py`, `tests/desk/test_webview.py`
 
 **Do**
-1. Name the image's own web view package as the provider, and load it.
+1. Name the image's own web view package as the provider, and load it. Claim `FEATURE_WEBVIEW` in `Features`.
 2. First with everything in one process, as the proof did.
 3. Then the drawing process separately, as Chromium wants it: a second box with even less (no network, no data folder), started by the helper at the app's request, connected by a socket that is handed over. This is the first case of an app with two processes: write `ChildProcess` so that `android:process` in M7.3 can use it.
 

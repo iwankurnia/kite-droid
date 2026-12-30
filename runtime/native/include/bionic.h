@@ -35,6 +35,8 @@ int fcntl(int fd, int command, ...);
 int close(int fd);
 int memfd_create(const char *name, unsigned flags);
 int pause(void);
+unsigned getuid(void);
+unsigned geteuid(void);
 long syscall(long number, ...);
 
 // sys/prctl.h

@@ -35,6 +35,19 @@ public final class HiddenTest {
 
     private static final class Child extends Base {}
 
+    /** Asked for by its name, as the classes that Java source cannot name are. */
+    private static final class Made {
+        private String words;
+
+        private Made(String words) {
+            this.words = words;
+        }
+
+        private String shout() {
+            return words.toUpperCase(java.util.Locale.ROOT);
+        }
+    }
+
     private interface Greets {
         default String greet() {
             return "hello";
@@ -120,6 +133,49 @@ public final class HiddenTest {
             // The very same object, not wrapped in anything.
             assert error == own : error;
         }
+    }
+
+    public void testAClassByNameAndWhatItHolds() {
+        Hidden.Type made = Hidden.type("org.kitedroid.HiddenTest$Made");
+        Hidden.Constructor<Object> make = Hidden.constructor(made, String.class);
+        Hidden.Field<Object, String> words = Hidden.field(made, "words");
+        Hidden.Method<Object, String> shout = Hidden.method(made, "shout");
+        Object one = make.call("quiet");
+        equal("quiet", words.get(one));
+        words.set(one, "louder");
+        equal("LOUDER", shout.call(one));
+        equal(made.get(), one.getClass());
+    }
+
+    public void testAConstructorOfAClassThatCanBeNamed() {
+        Hidden.Constructor<Made> make = Hidden.constructor(Made.class, String.class);
+        equal("given", Hidden.field(Made.class, "words").get(make.call("given")));
+    }
+
+    public void testAMissingConstructorsMessage() {
+        Hidden.Constructor<Made> wrong = Hidden.constructor(Made.class, int.class);
+        Hidden.MissingMember error = thrown(Hidden.MissingMember.class, () -> wrong.call(1));
+        contains(error.getMessage(), "there is no constructor org.kitedroid.HiddenTest$Made(int)");
+        contains(error.getMessage(), "there is: Made(java.lang.String)");
+    }
+
+    public void testAMissingClassAndWhatWasAskedOfIt() {
+        int before = Hidden.count();
+        Hidden.Type gone = Hidden.type("org.kitedroid.HiddenTest$Gone");
+        Hidden.Field<Object, String> field = Hidden.field(gone, "words");
+        Hidden.Method<Object, Void> method = Hidden.method(gone, "shout");
+        Hidden.Constructor<Object> constructor = Hidden.constructor(gone);
+        equal(before + 4, Hidden.count());
+
+        Hidden.MissingMember error = thrown(Hidden.MissingMember.class, gone::get);
+        contains(error.getMessage(), "there is no class org.kitedroid.HiddenTest$Gone");
+        // The other classes nested in the same one: where did it go?
+        contains(error.getMessage(), "org.kitedroid.HiddenTest$Made");
+        error = thrown(Hidden.MissingMember.class, () -> field.get(null));
+        contains(error.getMessage(), "HiddenTest$Gone.words; its class is not there");
+        thrown(Hidden.MissingMember.class, () -> method.call(null));
+        thrown(Hidden.MissingMember.class, () -> constructor.call());
+        contains(messages(Hidden.missing()), "constructor org.kitedroid.HiddenTest$Gone()");
     }
 
     public void testEveryMissingHandleIsListed() {

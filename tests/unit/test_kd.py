@@ -116,13 +116,21 @@ class CommandTest(unittest.TestCase):
             code = function(*arguments)
         return code, out.getvalue() + err.getvalue()
 
-    def test_running_a_package_comes_later(self):
-        code, said = self.quiet(kd.main, ["run", "app.apk"])
-        self.assertEqual(code, 2)
-        self.assertIn("comes with M1.5", said)
-        code, said = self.quiet(kd.main, ["run"])
-        self.assertEqual(code, 2)
-        self.assertIn("--class", said)
+    def test_run_says_what_is_wrong_with_its_words(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "a:b.apk").write_bytes(b"")
+            cases = {
+                "say what to start": [],
+                "no-such.apk is not a file": ["no-such.apk"],
+                f"{folder} is not a file": [folder],
+                "has a colon in its name": [f"{folder}/a:b.apk"],
+                "no APP.apk": ["--until", "application", "--class", "org.kitedroid.Main"],
+            }
+            for expected, words in cases.items():
+                with self.subTest(expected):
+                    code, said = self.quiet(kd.main, ["run", *words])
+                    self.assertEqual(code, 1)
+                    self.assertIn(expected, said)
 
     def fetched(self, code: int) -> tuple[int, list[str]]:
         """What `kd fetch` runs when every container ends with `code`."""
@@ -186,7 +194,7 @@ class TestCommandTest(unittest.TestCase):
     def ran(
         self,
         name: str | None,
-        codes: tuple[int, ...] = (0, 0, 0, 0, 0, 0),
+        codes: tuple[int, ...] = (0,) * 7,
         chip: bool = True,
         fetched: bool = True,
     ):
@@ -225,6 +233,7 @@ class TestCommandTest(unittest.TestCase):
                 ("build", False),
                 ("build", False),
                 ("android", False),
+                ("android", False),
                 ("desk", False),
                 ("desk", True),
                 ("build", False),
@@ -232,10 +241,14 @@ class TestCommandTest(unittest.TestCase):
         )
         self.assertEqual(asked[0][2], "python3 tools/lint.py")
         self.assertTrue(asked[1][2].endswith("tests --ignore=tests/desk -m not in_android"), asked[1][2])
-        self.assertTrue(asked[2][2].endswith("tests/runtime -m in_android"), asked[2][2])
-        self.assertTrue(asked[3][2].endswith("tests/desk -m not needs_gpu"), asked[3][2])
-        self.assertTrue(asked[4][2].endswith("tests/desk -m needs_gpu"), asked[4][2])
-        self.assertEqual(asked[5][2], "python3 tools/java_test.py")
+        # The app tests, apart from the other tests inside Android, and between the two all of them.
+        apps = "tests/runtime/test_app.py"
+        self.assertTrue(asked[2][2].endswith(f"tests/runtime --ignore={apps} -m in_android"), asked[2][2])
+        self.assertTrue(asked[3][2].endswith(apps), asked[3][2])
+        self.assertTrue((ROOT / apps).is_file())
+        self.assertTrue(asked[4][2].endswith("tests/desk -m not needs_gpu"), asked[4][2])
+        self.assertTrue(asked[5][2].endswith("tests/desk -m needs_gpu"), asked[5][2])
+        self.assertEqual(asked[6][2], "python3 tools/java_test.py")
 
     def test_without_android_its_tests_run_where_they_can_say_why_not(self):
         self.assertEqual(self.ran(None, fetched=False)[1][2][0], "build")
@@ -244,20 +257,20 @@ class TestCommandTest(unittest.TestCase):
         self.assertFalse(any(gpu for _, gpu, _ in self.ran(None, chip=False)[1]))
 
     def test_a_failure_is_kept(self):
-        for failing in range(6):
-            codes = tuple(failing + 1 if part == failing else 0 for part in range(6))
+        for failing in range(7):
+            codes = tuple(failing + 1 if part == failing else 0 for part in range(7))
             with self.subTest(codes=codes):
                 self.assertEqual(self.ran(None, codes)[0], failing + 1)
 
     def test_a_name_picks_tests_wherever_they_are(self):
-        code, asked = self.ran("plan", (0, 5, 5, 5, 5))
-        self.assertEqual((code, len(asked)), (0, 5))
-        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:4]))
-        self.assertEqual(asked[4][2], "python3 tools/java_test.py plan")
-        self.assertEqual(self.ran("desk", (5, 5, 1, 0, 5))[0], 1)
+        code, asked = self.ran("plan", (0, 5, 5, 5, 5, 5))
+        self.assertEqual((code, len(asked)), (0, 6))
+        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:5]))
+        self.assertEqual(asked[5][2], "python3 tools/java_test.py plan")
+        self.assertEqual(self.ran("desk", (5, 5, 5, 1, 0, 5))[0], 1)
 
     def test_a_name_that_picks_nothing_is_not_a_pass(self):
-        self.assertEqual(self.ran("no_such_test", (5, 5, 5, 5, 5))[0], 5)
+        self.assertEqual(self.ran("no_such_test", (5,) * 6)[0], 5)
 
 
 class AndroidContainerTest(unittest.TestCase):
@@ -319,7 +332,7 @@ class AndroidContainerTest(unittest.TestCase):
         self.assertEqual(writable, [f"{self.root}/cache/prepared:/src/cache/prepared"])
         self.assertEqual(self.values(line, "--cap-drop"), ["ALL"])
 
-    def run_kd(self, *words: str) -> list[str]:
+    def run_kd(self, *words: str, wifi: bool = False) -> list[str]:
         """What `kd run` would start, with the engine and what it needs stood in for."""
         started: list[list[str]] = []
 
@@ -339,6 +352,7 @@ class AndroidContainerTest(unittest.TestCase):
             mock.patch.object(kd, "prepared_folder", lambda engine, root: self.prepared),
             mock.patch.object(kd, "build_image", lambda engine, root, kind: "image"),
             mock.patch.object(kd.subprocess, "Popen", Client),
+            mock.patch.object(kd, "has_wifi", lambda: wifi),
         ):
             self.assertEqual(kd.run(arguments, self.root), 7)
         return started[0]
@@ -349,6 +363,36 @@ class AndroidContainerTest(unittest.TestCase):
         self.assertEqual(line[line.index("--level") + 1], "I")
         shown = [v.split(":")[1] for v in self.values(line, "--volume") if "/src" in v]
         self.assertEqual(shown, ["/src/platform", "/src/build", "/src/cache/prepared/abc"])
+
+    def test_the_container_sees_that_one_file_of_the_apps_folder(self):
+        folder = self.root / "downloads"
+        folder.mkdir()
+        (folder / "hello.apk").write_bytes(b"")
+        (folder / "private.txt").write_bytes(b"")
+        line = self.run_kd(str(folder / "hello.apk"), "--until", "application")
+        volumes = self.values(line, "--volume")
+        self.assertEqual(
+            [volume for volume in volumes if str(folder) in volume],
+            [f"{folder / 'hello.apk'}:/data/app/base.apk:ro"],
+        )
+        words = ["org.kitedroid.Main", "--app", "/data/app/base.apk", "--until", "application"]
+        self.assertEqual(line[-5:], words)
+        self.assertTrue(all(volume.endswith(":ro") for volume in volumes), volumes)
+
+    def test_a_link_is_followed_before_the_engine_is_asked(self):
+        (self.root / "real.apk").write_bytes(b"")
+        (self.root / "link.apk").symlink_to("real.apk")
+        volumes = self.values(self.run_kd(str(self.root / "link.apk")), "--volume")
+        self.assertIn(f"{self.root.resolve() / 'real.apk'}:/data/app/base.apk:ro", volumes)
+
+    def test_unanswered_calls_and_wifi_are_told_on_request_only(self):
+        start = ("--class", "org.kitedroid.Main")
+        quiet = self.values(self.run_kd(*start), "--env")
+        self.assertNotIn("KD_CALLS=1", quiet)
+        self.assertNotIn("KD_WIFI=1", quiet)
+        told = self.values(self.run_kd("--calls", *start, wifi=True), "--env")
+        self.assertIn("KD_CALLS=1", told)
+        self.assertIn("KD_WIFI=1", told)
 
     def test_run_needs_the_classes(self):
         (self.root / "build/kite-droid.jar").unlink()

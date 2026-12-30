@@ -34,6 +34,11 @@ of their group with the next free number, and never reuse a number.
 - **T59 A keyboard's layout cannot be loaded from its file.** `KeyCharacterMap.load(name, text)` does not load the text: it lays it over the virtual keyboard's map, which it asks the input service for, so inside that service it calls
   itself until the stack is gone. Make an empty full map from a parcel and lay Android's `Virtual.kcm` over it (`nativeObtainMapWithOverlay`); the text must say `type OVERLAY`.
 - **T13 "Close this and those below".** `finishAffinity` may close only the screens that exist when it is called. The proof first also closed a screen opened a moment later, and WhatsApp's welcome page vanished.
+- **T61 An app's number brings the app's rules.** Once `getuid` says 10100, ART refuses to load code from a file the process may write to: `Attempt to load writable dex file`, and the runtime does not even start when the file is our own jar.
+  Our jar and the app's package must be read-only to the process: a read-only mount, or mode 0444 with no capability.
+- **T62 "No answer" means "granted".** A call that returns a number gets 0 from an empty stand-in, and 0 is `PERMISSION_GRANTED`, `SIGNATURE_MATCH` and the request state "granted". Every service that decides what is allowed needs a handler:
+  permission manager, permission checker, package manager, and the activity service's `checkPermission*` and `checkUriPermission*`.
+- **T63 `Map.copyOf` fails on Android's `ArrayMap`** with `UnsupportedOperationException`: its set of entries cannot be turned into an array. Use `new HashMap<>(map)`.
 
 ## Windows and graphics
 

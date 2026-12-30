@@ -3,7 +3,7 @@
 The rule: a method without a handler returns an empty value (null, 0, false, an empty list) and is counted. That is right for most of Android's thousands of methods. The ones
 below are not fine with an empty value. The proof's versions are in `Answers.java` and `Manager.java`.
 
-When an app misbehaves, look at the list of unanswered calls first (`KD_CALLS=1` in the runtime's environment prints it when the process ends; `tools/kd run --calls` is still to be written), then at Android's source for what the caller does with the empty value.
+When an app misbehaves, look at the list of unanswered calls first (`tools/kd run --calls` prints it when the app ends by itself, for example with `--until application`; inside the container it is `KD_CALLS=1`), then at Android's source for what the caller does with the empty value.
 
 A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Registry.install`, with methods named as the interface's. The start stops at a method that fits none. These are for Java: native code asks the binder stand-in, which knows no service.
 
@@ -17,8 +17,9 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | user | `isUserUnlocked`, `isUserRunning` and the like | true | Telegram waits for the phone to be unlocked |
 | storage | `getVolumeList` | one mounted volume, `/data/media/0` | null crash in pickers and players |
 | clipboard | get, set, clear, has | M4.6 | |
-| package manager | the app's own package, activities, services, providers, receivers from its manifest; `queryIntent*`; `getInstallSourceInfo`; `getPackagesForUid`; `hasSystemFeature` | from the parsed package; features **honestly** | F-Droid, Firebase and share menus stop |
-| permission manager | `checkPermission`, `getPermissionRequestState` | granted or not, from the door | T25 |
+| package manager | the app's own package, activities, services, providers, receivers from its manifest; `queryIntent*` (M1.6); `getInstallSourceInfo`; `getPackagesForUid`; `checkPermission`, `checkSignatures`; `hasSystemFeature` | from the parsed package; features **honestly**; no other package exists | F-Droid, Firebase and share menus stop |
+| permission manager, permission checker | `checkPermission`, `checkUidPermission`, `getPermissionRequestState` | what a rule grants (`Grants`), later also the door | "granted" (T62, T25) |
+| activity manager (permissions) | `checkPermission*`, `checkUriPermission*` | the same rules; only the app's own provider's addresses | "granted" (T62) |
 | activity manager, task manager, client controller | start, finish, results, tasks, services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M1.6, M7 | most apps |
 | alarm | set, cancel | M7.5 | WhatsApp stops |
 | job scheduler | `schedule`, `enqueue`, `cancel`, `getAllPendingJobs` | M7.5 | background work never runs |
@@ -36,3 +37,5 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 
 Only what is true on this computer: touch screen (if there is one, but many apps refuse to start without `android.hardware.touchscreen.multitouch` or `faketouch`; claim `faketouch` always), both screen orientations, Wi-Fi or Ethernet, normal memory,
 web view, camera and microphone if the door offers them. Never telephony, NFC, fingerprint, Play services or a hardware key store.
+
+`start/Features.java` is this list. Web view is claimed from M3.7 on, when web pages work; camera and microphone when there is a door.

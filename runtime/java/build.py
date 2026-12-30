@@ -50,6 +50,13 @@ def dex(classes: Path, out: Path) -> None:
     files = sorted(str(path) for path in classes.rglob("*.class"))
     d8 = ("java", "-classpath", str(R8), "com.android.tools.r8.D8")
     run(*d8, "--min-api", MIN_API, "--lib", str(ANDROID), "--output", str(out), *files)
+    seal(out)
+
+
+def seal(jar: Path) -> None:
+    """Android loads no class from a file the process may write to (T61). A box shows our jar read-only
+    anyway; the tests build it in a folder they can write in."""
+    jar.chmod(0o444)
 
 
 def build(into: Path) -> Path:

@@ -38,6 +38,7 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.kitedroid.start.Features;
 
 /**
  * The stand-in services inside Android, asked as an app asks: by their managers. Run by {@code kd test}
@@ -53,7 +54,7 @@ public final class ServicesTest {
     private static synchronized Context context() {
         if (context == null) {
             Looper.prepareMainLooper();
-            registry = Registry.install();
+            registry = Registry.install(Features.here(false));
             // What starting an app will set up (T12); the window session is not handed out without it.
             ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create());
             context = ActivityThread.systemMain().getSystemContext();

@@ -11,8 +11,9 @@
 // It keeps no state. The "driver" is a sealed, empty memfd, and is known again by its seals: a number that
 // was closed and given to another file is never mistaken for it, and a forked process needs no care.
 //
-// getuid stays the kernel's answer. Android expects an app to be user 10000 or above; that is for the box to
-// give (step M3.2). Only if it cannot, getuid and geteuid belong here.
+// getuid and geteuid say 10100, the first number Android gives an app. The process itself stays the
+// container's user, 0, to which Android's own code grants every permission without asking anybody (T24). The
+// box gives the number for real (step M3.2), and these two go then.
 #include <stdarg.h>
 #include <stdint.h>
 
@@ -71,6 +72,18 @@ static int open_any(int folder, const char *path, int flags, unsigned mode) {
         }                                                                      \
         mode_;                                                                 \
     })
+
+// Who the app is told it is: see the top of this file. libbinder takes the number of a caller in its own
+// process from here too, so that Java and native code agree.
+enum { APP_UID = 10100 };
+
+KD_EXPORT unsigned getuid(void) {
+    return APP_UID;
+}
+
+KD_EXPORT unsigned geteuid(void) {
+    return APP_UID;
+}
 
 KD_EXPORT int open(const char *path, int flags, ...) {
     return open_any(AT_FDCWD, path, flags, MODE_AFTER(flags));

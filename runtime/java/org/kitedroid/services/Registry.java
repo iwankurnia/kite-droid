@@ -1,5 +1,6 @@
 package org.kitedroid.services;
 
+import android.content.pm.FeatureInfo;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.IInterface;
@@ -39,9 +40,16 @@ public final class Registry {
     /** The stand-ins for interfaces that calls return: one of each is enough. */
     private final Map<Class<?>, IInterface> returned = new ConcurrentHashMap<>();
     final CallLog calls = new CallLog();
+    /** What the stand-ins know of the app. */
+    private final AppHolder app;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
+        this(new AppHolder(), list);
+    }
+
+    private Registry(AppHolder app, List<Handler> list) {
+        this.app = app;
         List<Handler> all = new ArrayList<>(list);
         all.add(new Manager());
         for (Handler handler : all) {
@@ -55,10 +63,16 @@ public final class Registry {
     /**
      * From now on every service that Android's Java code asks for is a stand-in of ours. Call it before
      * anything asks: some classes of Android keep the first answer. With {@code KD_CALLS=1} set, the
-     * unanswered calls are printed when the process ends by itself.
+     * unanswered calls are printed when the process ends by itself. No app is known to them yet: see
+     * {@link #installed}.
      */
-    public static Registry install() {
-        Registry registry = install(List.of(
+    public static Registry install(Map<String, FeatureInfo> features) {
+        AppHolder app = new AppHolder();
+        Registry registry = install(app, List.of(
+                new PackageHandler(app, features),
+                new PermissionHandler(app),
+                new PermissionCheckerHandler(app),
+                new ActivityHandler(app),
                 new DisplayHandler(),
                 new InputHandler(),
                 new LocaleHandler(LocaleList.getDefault()),
@@ -74,9 +88,18 @@ public final class Registry {
     }
 
     static Registry install(List<Handler> handlers) {
-        Registry registry = new Registry(handlers);
+        return install(new AppHolder(), handlers);
+    }
+
+    private static Registry install(AppHolder app, List<Handler> handlers) {
+        Registry registry = new Registry(app, handlers);
         MANAGER.set(null, (IServiceManager) registry.standInFor(IServiceManager.class, new Binder()));
         return registry;
+    }
+
+    /** From now on the package and permission services know this app: the only one there is. */
+    public void installed(InstalledApp held) {
+        app.hold(held);
     }
 
     /** The stand-in for an interface that is not asked for by a service's name. */
