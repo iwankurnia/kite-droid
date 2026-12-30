@@ -1,5 +1,5 @@
 // Loads a library with Android's dlopen and prints what its kd_hello says: load LIBRARY
-#include "bionic.h"
+#include "native/program.h"
 
 static int run(int argc, char **argv, char **environment) {
     (void)environment;
@@ -18,17 +18,3 @@ static int run(int argc, char **argv, char **environment) {
     printf("%zu %s\n", length, greeting);
     return 0;
 }
-
-// No C runtime is linked, so the program's first instructions are our own. It has nothing to run before or
-// after main, so the lists stay empty.
-void start(void *raw_args);
-void start(void *raw_args) {
-    static const structors_array_t none;
-    __libc_init(raw_args, NULL, run, &none);
-}
-
-__asm__(".globl _start\n"
-        "_start:\n"
-        "    mov %rsp, %rdi\n"
-        "    and $-16, %rsp\n"
-        "    call start\n");

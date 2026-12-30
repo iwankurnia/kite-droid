@@ -14,15 +14,51 @@ void *memcpy(void *to, const void *from, size_t count);
 void *memmove(void *to, const void *from, size_t count);
 void *memset(void *at, int value, size_t count);
 size_t strlen(const char *text);
+int strcmp(const char *one, const char *other);
+
+// errno.h, with the kernel's numbers (asm-generic/errno-base.h)
+int *__errno(void);
+#define errno (*__errno())
+enum { ENOENT = 2, EINVAL = 22, ENOTTY = 25 };
+
+// fcntl.h, unistd.h and sys/mman.h
+#define AT_FDCWD (-100)
+int open(const char *path, int flags, ...);
+int open64(const char *path, int flags, ...);
+int openat(int folder, const char *path, int flags, ...);
+int openat64(int folder, const char *path, int flags, ...);
+int __open_2(const char *path, int flags);
+int __openat_2(int folder, const char *path, int flags);
+int access(const char *path, int wanted);
+int faccessat(int folder, const char *path, int wanted, int flags);
+int fcntl(int fd, int command, ...);
+int close(int fd);
+int memfd_create(const char *name, unsigned flags);
+int pause(void);
+long syscall(long number, ...);
+
+// sys/ioctl.h. The number is an int in Bionic, not a long.
+int ioctl(int fd, int request, ...);
 
 // stdio.h
 int printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+int fflush(void *stream);  // NULL is every stream
 
 // dlfcn.h, with the values of the 64-bit libraries. These are in libdl.so.
 #define RTLD_NOW 2
 void *dlopen(const char *file, int mode);
 void *dlsym(void *library, const char *name);
 char *dlerror(void);
+
+// pthread.h and time.h, for the test programs. A pthread_t is a long.
+int pthread_create(long *thread, const void *attributes, void *(*start)(void *), void *argument);
+struct timespec {
+    long tv_sec;
+    long tv_nsec;
+};
+enum { CLOCK_MONOTONIC = 1 };
+int clock_gettime(int clock, struct timespec *now);
+int nanosleep(const struct timespec *wanted, struct timespec *left);
 
 // What a program's first instructions call (libc/bionic/libc_init_common.h): sets the library up, calls main
 // and leaves with what it returns. raw_args is the stack as the kernel left it. The counts are read only in

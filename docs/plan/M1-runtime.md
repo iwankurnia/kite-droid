@@ -27,8 +27,8 @@ Proof: App.java (`get`, `put`, `call`)
 **Done when** `tools/kd test java` passes for: private field in a superclass, static method, missing member's message, original exception.
 
 ## M1.2 The runtime starts
-Status: open
-Needs: M0.4, M0.5
+Status: doing
+Needs: M0.4, M0.5, M1.3
 Model: Sonnet, then review
 Proof: scripts/props.py, scripts/bcp.py, scripts/bootimg.sh, scripts/logd.py, scripts/ap.sh, scripts/box.sh, scripts/setup.sh
 
@@ -36,7 +36,7 @@ Proof: scripts/props.py, scripts/bcp.py, scripts/bootimg.sh, scripts/logd.py, sc
 
 **Read** T1 to T9
 
-**Files** `platform/props.py`, `platform/bootclasspath.py`, `platform/prepare.py`, `platform/logd.py`, `platform/start.sh`, `tests/unit/test_props.py`, `tests/runtime/test_start.py`
+**Files** `platform/props.py`, `platform/props.toml`, `platform/bootclasspath.py`, `platform/prepare.py`, `platform/logd.py`, `platform/start.sh`, `runtime/java/org/kitedroid/BootImage.java`, `tools/kd` (`run`), `tests/unit/test_props.py`, `test_bootclasspath.py`, `test_logd.py`, `test_prepare.py`, `tests/unit/java/BootImageTest.java`, `tests/runtime/test_start.py`
 
 **Do**
 1. `props.py`: from `build.prop` files plus `platform/props.toml` (ours) to one property file. Port the layout from the proof with names for every offset. The product is "kite-droid", its fingerprint starts with `kite-droid/`: honest, never a phone's.
@@ -48,14 +48,16 @@ Proof: scripts/props.py, scripts/bcp.py, scripts/bootimg.sh, scripts/logd.py, sc
 
 **Watch out** Always read the log listener's output when a start fails; the process itself says nothing. An unknown option to `dex2oat64` makes it end in 0.2 s without an image. Check in the log that the boot image is used, or everything still works, only slower and heavier.
 
+**Needs the binder stand-in** `app_process64` opens the binder driver before our `Main` runs and ends the process if it cannot (`ProcessState.cpp`), so M1.3 comes first: `start.sh` loads `libkd_binder.so` with `LD_PRELOAD`.
+
 **Done when**
-- `tests/runtime/test_start.py`: the line appears; `ro.product.model` reads as set; no "boot image" warning in the log
-- `tools/measure.py` on the idle process: PSS under 45 MB (proof: 33)
+- `tests/runtime/test_start.py`: the line appears; `ro.product.model` reads as set; no "boot image" warning in the log; a missing or wrong boot image is noticed
+- `tools/measure.py` on the idle process, alone: own memory (private dirty) under 25 MB. Report PSS and private clean too, and the sum of the PSS of three idle processes run at once. The limit was "PSS under 45 MB (proof: 33)" until 2026-12-30: the proof's 33 MB was `dalvikvm64`, and under `app_process64` most of a lone process's PSS is clean file pages, which Linux can drop and which processes share. Own memory is what each app costs for good. Lowering it is M8
 - `ApiCheck` reports no missing member
 
 ## M1.3 The binder stand-in
-Status: open
-Needs: M1.2
+Status: done
+Needs: M0.5
 Model: Opus
 Proof: binder_shim.c
 
@@ -63,11 +65,11 @@ Proof: binder_shim.c
 
 **Read** T7, T8, T23; Android's `frameworks/native/libs/binder/IPCThreadState.cpp` and `ProcessState.cpp`
 
-**Files** `runtime/native/binder.c`, `runtime/native/binder_protocol.h`, `tests/runtime/native/binder_test.c`, `tests/runtime/test_binder.py`
+**Files** `runtime/native/binder.c`, `runtime/native/binder_protocol.h`, `tests/runtime/native/binder_test.c`, `tests/runtime/native/program.h`, `tests/runtime/test_binder.py`
 
 **Do**
 1. Named constants and structs for the protocol, sizes checked with `_Static_assert`.
-2. Intercept `open`, `__open_2`, `openat` and `ioctl` for the three binder devices; pass everything else through unchanged, **including the return convention** (`-1` and `errno`), which the proof ignored.
+2. Intercept `open`, `openat`, their `_2` and `64` names, `access`, `faccessat` and `ioctl` for the three binder devices; pass everything else through unchanged, **including the return convention** (`-1` and `errno`), which the proof ignored.
 3. Answer version, ordinary calls ("dead"), one-way calls ("sent"), and the service list ("there, but empty"). A thread waiting for work sleeps without using the processor.
 4. `getuid`, `geteuid`: 10100 only if M3 cannot give the process that number for real; leave a comment pointing to M3.2.
 5. Read the command buffer with bounds checks.
@@ -77,7 +79,7 @@ Proof: binder_shim.c
 **Done when**
 - the test program asks for a missing service and gets an answer in under 5 ms
 - `open` of a missing normal file still gives -1 and `ENOENT`
-- `strace -c` on an idle process shows no repeated calls
+- an idle process with waiting threads has no wake-ups and uses no processor time (`tools/measure.py`; it sees what `strace -c` was to show, and needs no other tool)
 
 ## M1.4 Stand-in services
 Status: open
@@ -115,9 +117,10 @@ Proof: App.java (`main`, `run`), Packages.java
 
 **Read** T10 to T13; Android's `ActivityThread.handleBindApplication` and `LoadedApk`
 
-**Files** `runtime/java/org/kitedroid/Main.java`, `start/AppStart.java`, `start/PackageReader.java`, `start/Features.java`, `services/PackageHandler.java`, `services/PermissionHandler.java`, `tests/apps/hello/` (a tiny app of our own, built by `kd build`), `tests/runtime/test_app.py`
+**Files** `runtime/java/org/kitedroid/Main.java`, `Hidden.java`, `start/AppStart.java`, `start/PackageReader.java`, `start/Features.java`, `services/PackageHandler.java`, `services/PermissionHandler.java`, `tests/apps/hello/` (a tiny app of our own, built by `kd build`), `tests/runtime/test_app.py`
 
 **Do**
+0. `Hidden` gets two more kinds of handle, because the start needs classes that Java source cannot name (`ActivityThread$AppBindData`, `$ActivityClientRecord`) and their constructors: a class by name, and a constructor by parameter types. Both register, fail at first use and are listed by `ApiCheck`, as fields and methods are; a field or method of a class found by name can be used on its objects without a cast at each use. Tests in `HiddenTest`.
 1. Build a test app: an activity with a text, a button, a text field; an `Application` class; a content provider; a service; a receiver; a string in two languages. Sign it with a test key made at build time.
 2. `PackageReader`: `getPackageArchiveInfo` with all flags, then fill in `ApplicationInfo`: source folder, library folder, `dataDir`, uid 10100, `primaryCpuAbi`, process name.
 3. `AppStart` in named methods, one per stage, in this order: shared settings block, `ActivityThread.systemMain()`, screen configuration, mainline modules, key store provider, features, fonts, package, bind data, `LoadedApk`, instrumentation, application, providers, `onCreate`. Each stage logs its name and time. Keep them in two halves: `prepare()` for everything that does not know which app it is, `bind(package)` for the rest. M8.3 (one shared parent) depends on that cut.

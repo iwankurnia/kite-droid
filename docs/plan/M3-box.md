@@ -35,6 +35,8 @@ Proof: scripts/box.sh, scripts/ap.sh
 
 **Files** `host/kitedroid/box.py`, `seccomp.py`, `packaging/apparmor/kite-droid`, `docs/security.md`, `tests/unit/test_box.py`, `tests/runtime/test_box_escape.py`
 
+**Found in M1.2** Bionic takes the property file only if, as seen inside, it belongs to user and group 0 and nobody else may write it (`prop_area.cpp`, `map_fd_ro`). Without it Android has no settings at all. The containers of M1 therefore run as user 0 inside, which is the person outside. With 10100 inside, the file must still appear as owned by 0: with rootless namespaces a file of the person's shows the number the person is mapped to, so settle this before building the box (map a second number, or check what `bwrap` can show), and test it.
+
 **Do**
 1. `docs/security.md` first: what is protected from whom, what is not (a fault in the kernel or in the graphics driver), and why each part is there.
 2. `box.py` builds the command line as a list from a small description, with a test that compares it with the expected one. User and group number 10100 inside. New spaces for users, processes, IPC, names and network. No capabilities, `--die-with-parent`, `--new-session`, `--as-pid-1` weighed against a small first process that collects ended children.

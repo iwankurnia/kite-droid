@@ -16,7 +16,9 @@ of their group with the next free number, and never reuse a number.
   boot image covers it only up to `core-icu4j.jar`. The helper program Android has for this crashes outside Android; read the lists directly.
 - **T6 Logging.** Without somebody listening on `/dev/socket/logdw`, every message is lost, crash reasons included. Listen from the very first run. Write on a second thread, or bursts are dropped.
 - **T7 Native calls to missing services.** Native code looks for services through the binder driver and waits five seconds each time. The stand-in driver answers "there is a service list, but it is empty" at once. For sound,
-  the property `audio.service.client_wait_ms=1` ends another wait of five seconds.
+  the property `audio.service.client_wait_ms=1` ends another wait of five seconds. Two more
+  waits have no end: before it opens `/dev/binder`, Android asks with `access` whether it is there, and tries again every second if
+  not; and before that it waits for the setting `servicemanager.ready`.
 - **T8 Shared memory.** Android falls back to an old shared-memory driver. The property `sys.use_memfd=true` switches it to normal Linux memory files.
 - **T9 Prepared app code.** Run `dex2oat64 --compiler-filter=verify` once when an app is installed (1 to 4 seconds). WhatsApp's own memory went from 168 to 58 MB with it.
 

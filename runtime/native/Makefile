@@ -21,15 +21,19 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Iinclude \
 LDFLAGS := -nostdlib -Wl,--hash-style=both,-z,max-page-size=16384,-z,defs
 
 .PHONY: all
-all: $(BUILD)/libkd_hello.so
+all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so
 
-$(BUILD)/libkd_hello.so: hello.c include/bionic.h Makefile
+$(BUILD)/libkd_binder.so: binder_protocol.h
+
+$(BUILD)/libkd_%.so: %.c include/bionic.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(LIBC) -o $@
 
-# A program for the checks, not part of a build: Android's linker starts it directly (linker64 PROGRAM).
+# Programs for the checks, not part of a build: Android's linker starts them directly (linker64 PROGRAM).
 # -rpath-link: where ld finds what Bionic's libraries themselves need.
-$(BUILD)/test/load: $(REPO)/tests/runtime/load.c include/bionic.h Makefile
+vpath %.c $(REPO)/tests/runtime $(REPO)/tests/runtime/native
+$(BUILD)/test/binder_test: binder_protocol.h
+$(BUILD)/test/%: %.c include/bionic.h $(REPO)/tests/runtime/native/program.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -pie -Wl,--dynamic-linker=/system/bin/linker64 \
-		-Wl,-rpath-link,$(BIONIC):$(ANDROID)/system/lib64 $< $(LIBC) $(BIONIC)/libdl.so -o $@
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID)/system/lib64 -I. $< $(LIBC) $(BIONIC)/libdl.so -o $@
