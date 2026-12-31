@@ -1,0 +1,158 @@
+// The windows Android draws into. Each is a real Surface with Android's own queue of buffers behind it, so
+// all that an app or the framework can do with a Surface works as on a phone: EGL, lockCanvas, a native
+// lock, a codec. On a phone SurfaceFlinger is at the other end of the queue; here it is the receiver that
+// kd_window_open is given. libmediandk's AImageReader makes both ends without a service.
+//
+// Three buffers: one is drawn into, one is on its way, one is shown. Android's queue lets the drawing thread
+// wait when all are in use.
+#include "graphics.h"
+
+enum { SHOWN_AT_MOST = 2, FORMAT_RGBA_8888 = 1 };
+
+struct image_listener {
+    void *receiver;
+    void (*available)(void *receiver, void *reader);
+};
+
+// Written once, under the lock, by whoever opens the first window.
+static struct {
+    pthread_mutex_t lock;
+    int state;  // 0: not tried, 1: ready, -1: missing
+    int (*new_reader)(int width, int height, int format, uint64_t usage, int most, void **reader);
+    void (*delete_reader)(void *reader);
+    int (*set_listener)(void *reader, struct image_listener *listener);
+    int (*get_window)(void *reader, struct window **window);
+    int (*set_size)(void *reader, int width, int height);
+    int (*acquire)(void *reader, void **image, int *fence);
+    void (*give_back)(void *image, int fence);
+    int (*get_buffer)(const void *image, void **hardware_buffer);
+    const struct native_handle *(*get_handle)(const void *hardware_buffer);
+} media;
+
+struct kd_window {
+    void *reader;
+    struct window *native;
+    kd_show *show;
+    void *receiver;
+    pthread_mutex_t lock;  // guards the pictures
+    struct kd_picture pictures[SHOWN_AT_MOST];
+};
+
+static int find_functions(void) {
+    static const struct {
+        const char *library, *name;
+        void *into;
+    } wanted[] = {
+        {"libmediandk.so", "AImageReader_newWithUsage", &media.new_reader},
+        {"libmediandk.so", "AImageReader_delete", &media.delete_reader},
+        {"libmediandk.so", "AImageReader_setImageListener", &media.set_listener},
+        {"libmediandk.so", "AImageReader_getWindow", &media.get_window},
+        {"libmediandk.so", "AImageReader_setDefaultBufferSize", &media.set_size},
+        {"libmediandk.so", "AImageReader_acquireNextImageAsync", &media.acquire},
+        {"libmediandk.so", "AImage_deleteAsync", &media.give_back},
+        {"libmediandk.so", "AImage_getHardwareBuffer", &media.get_buffer},
+        {"libnativewindow.so", "AHardwareBuffer_getNativeHandle", &media.get_handle},
+    };
+    for (size_t i = 0; i < sizeof wanted / sizeof *wanted; i++) {
+        void *library = dlopen(wanted[i].library, RTLD_NOW);
+        void *function = library ? dlsym(library, wanted[i].name) : NULL;
+        if (function == NULL) {
+            kd_warn("no windows: %s", dlerror());
+            return 0;
+        }
+        memcpy(wanted[i].into, &function, sizeof function);
+    }
+    return 1;
+}
+
+static int ready(void) {
+    pthread_mutex_lock(&media.lock);
+    if (media.state == 0) media.state = find_functions() ? 1 : -1;
+    int state = media.state;
+    pthread_mutex_unlock(&media.lock);
+    return state > 0;
+}
+
+// Takes the next picture out of the queue. NULL if there is none, or if the receiver has not given back
+// enough: kd_picture_release looks again.
+static struct kd_picture *next_picture(struct kd_window *window) {
+    struct kd_picture *picture = NULL;
+    pthread_mutex_lock(&window->lock);
+    for (int i = 0; i < SHOWN_AT_MOST && picture == NULL; i++)
+        if (window->pictures[i].image == NULL) picture = &window->pictures[i];
+    if (picture != NULL) {
+        void *image = NULL;
+        int fence = -1;
+        if (media.acquire(window->reader, &image, &fence) != 0 || image == NULL) {
+            picture = NULL;
+        } else {
+            void *hardware = NULL;
+            media.get_buffer(image, &hardware);
+            *picture = (struct kd_picture){kd_buffer_of(hardware ? media.get_handle(hardware) : NULL), fence,
+                                           image, window};
+        }
+    }
+    pthread_mutex_unlock(&window->lock);
+    return picture;
+}
+
+static void show_what_is_there(void *receiver, void *reader) {
+    (void)reader;
+    struct kd_window *window = receiver;
+    struct kd_picture *picture;
+    while ((picture = next_picture(window)) != NULL) {
+        if (picture->buffer != NULL) {
+            window->show(window->receiver, picture);
+        } else {
+            kd_warn("a picture in a buffer that is not ours was left out");
+            kd_picture_release(picture, picture->fence);
+        }
+    }
+}
+
+KD_EXPORT struct kd_window *kd_window_open(int width, int height, kd_show *show, void *receiver) {
+    struct kd_window *window = ready() ? calloc(1, sizeof *window) : NULL;
+    if (window == NULL) return NULL;
+    window->show = show;
+    window->receiver = receiver;
+    // Usage 0: whoever draws says what the buffer is for. A canvas then gets plain memory, which is fast for
+    // the processor, and the driver gets the chip's (buffers.c).
+    if (media.new_reader(width > 0 ? width : 1, height > 0 ? height : 1, FORMAT_RGBA_8888, 0, SHOWN_AT_MOST,
+                         &window->reader) != 0) {
+        kd_warn("no window of %d x %d", width, height);
+        free(window);
+        return NULL;
+    }
+    struct image_listener listener = {window, show_what_is_there};
+    media.get_window(window->reader, &window->native);
+    // An image reader's queue throws pictures away when they come faster than they are taken, unless the one
+    // who draws has a limit for waiting. Ours is ten years: a window that nobody shows needs no pictures.
+    window->native->perform(window->native, WINDOW_SET_DEQUEUE_TIMEOUT, 315360000000000000L);
+    media.set_listener(window->reader, &listener);
+    return window;
+}
+
+KD_EXPORT struct window *kd_window_native(struct kd_window *window) {
+    return window->native;
+}
+
+KD_EXPORT void kd_window_resize(struct kd_window *window, int width, int height) {
+    if (width > 0 && height > 0) media.set_size(window->reader, width, height);
+}
+
+KD_EXPORT void kd_picture_release(struct kd_picture *picture, int fence) {
+    struct kd_window *window = picture->window;
+    pthread_mutex_lock(&window->lock);
+    void *image = picture->image;
+    picture->image = NULL;
+    pthread_mutex_unlock(&window->lock);
+    media.give_back(image, fence);
+    // One may have been waiting for this.
+    show_what_is_there(window, window->reader);
+}
+
+KD_EXPORT void kd_window_close(struct kd_window *window) {
+    // Waits for the thread that shows, and frees whoever waits for a buffer.
+    media.delete_reader(window->reader);
+    free(window);
+}

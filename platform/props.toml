@@ -38,3 +38,7 @@ name = "kite-droid"
 "debug.hwui.renderer" = "skiagl"
 "debug.hwui.use_hint_manager" = "false"
 "ro.hwui.use_vulkan" = "false"
+# The driver for OpenGL ES is ours: libGLES_kitedroid.so. The second line makes libEGL ask libapexsupport for
+# it, which is how it comes from our folder (runtime/native/egl_driver.c, at the end).
+"ro.hardware.egl" = "kitedroid"
+"ro.egl.apex" = "kitedroid"

@@ -196,6 +196,15 @@ def desktop_files(root: Path = ROOT) -> dict[str, Path]:
     return {place: file for place, file in found.files.items() if ":" not in str(file)} | {"kd_host": program}
 
 
+def drawing(root: Path, chip: bool = True) -> dict:
+    """What an app's container needs to draw with this computer's graphics chip, for android_command. Nothing
+    where there is no chip or its libraries are missing: Android then draws on the processor."""
+    if not chip or not os.access(RENDER_NODE, os.R_OK | os.W_OK):
+        return {}
+    files = desktop_files(root)
+    return {"desktop": files, "gpu": True} if files else {}
+
+
 def android_folders(root: Path) -> list[str]:
     android = root / "cache/android"
     return ["--volume", f"{android}/system:/system:ro", "--volume", f"{android}/apex:/apex:ro"]
@@ -748,7 +757,16 @@ def run(arguments: argparse.Namespace, root: Path = ROOT) -> int:
             written = Path(scratch) / "picture.png"
             written.touch()
         line = engine.android_command(
-            image, [*inside, *start], root, prepared, shown, name, package, settings, written
+            image,
+            [*inside, *start],
+            root,
+            prepared,
+            shown,
+            name,
+            package,
+            settings,
+            written,
+            **drawing(root, not arguments.no_chip),
         )
         with outliving_none(engine) as running:
             client = subprocess.Popen(line, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -788,6 +806,9 @@ def parser() -> argparse.ArgumentParser:
         "--picture",
         metavar="OUT.png",
         help="draw what the first screen looks like into this file, a second after it is resumed, and end",
+    )
+    starting.add_argument(
+        "--no-chip", action="store_true", help="draw on the processor, as on a computer without a graphics chip"
     )
     starting.add_argument(
         "--calls",

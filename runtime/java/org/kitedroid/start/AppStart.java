@@ -38,6 +38,7 @@ import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
+import org.kitedroid.window.Layers;
 import org.kitedroid.window.AppConfiguration;
 
 /**
@@ -127,10 +128,9 @@ public final class AppStart {
         stages.run("shared settings block",
                 () -> ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create()));
         stages.run("compatibility rules", Changes::read);
-        // With no graphics chip to draw on yet (M2), Android's render thread would look for a display
-        // server that is not there.
-        ThreadedRenderer.sRendererEnabled = false;
-        // And the first window would warm up the phone's buffer allocator, which aborts without one (T22).
+        // Without a graphics chip Android draws on the processor, and has no use for its render thread.
+        ThreadedRenderer.sRendererEnabled = stages.get("graphics", Layers::install);
+        // The first window would warm up the phone's buffer allocator, which aborts without one (T22).
         ALLOCATOR_WARMED.set(null, true);
         ActivityThread thread = stages.get("activity thread", ActivityThread::systemMain);
         // Looked at whenever a screen has been resumed and the main thread is idle.

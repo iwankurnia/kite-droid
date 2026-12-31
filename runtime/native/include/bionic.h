@@ -15,6 +15,8 @@ void *memmove(void *to, const void *from, size_t count);
 void *memset(void *at, int value, size_t count);
 size_t strlen(const char *text);
 int strcmp(const char *one, const char *other);
+int memcmp(const void *one, const void *other, size_t size);
+int strncmp(const char *one, const char *other, size_t count);
 char *strstr(const char *text, const char *part);
 
 // errno.h, with the kernel's numbers (asm-generic/errno-base.h)
@@ -35,6 +37,10 @@ int faccessat(int folder, const char *path, int wanted, int flags);
 int fcntl(int fd, int command, ...);
 int close(int fd);
 int memfd_create(const char *name, unsigned flags);
+int ftruncate(int fd, long size);
+int dup(int fd);
+int usleep(unsigned microseconds);
+_Noreturn void _exit(int status);
 int pause(void);
 unsigned getuid(void);
 unsigned geteuid(void);
@@ -54,12 +60,18 @@ int fflush(void *stream);  // NULL is every stream
 
 // dlfcn.h, with the values of the 64-bit libraries. These are in libdl.so.
 #define RTLD_NOW 2
+#define RTLD_DEFAULT ((void *)0)
+#define RTLD_NEXT ((void *)-1L)
 void *dlopen(const char *file, int mode);
 void *dlsym(void *library, const char *name);
 char *dlerror(void);
 
 // stdlib.h
 _Noreturn void abort(void);
+int atoi(const char *text);
+void *calloc(size_t count, size_t size);
+void free(void *at);
+char *getenv(const char *name);
 long strtol(const char *text, char **end, int base);
 
 // sys/auxv.h, with the kernel's numbers (linux/auxvec.h)
@@ -67,7 +79,21 @@ unsigned long getauxval(unsigned long kind);
 
 // sys/mman.h. MAP_FAILED is (void *)-1.
 void *mmap(void *at, size_t size, int protection, int flags, int fd, long offset);
+int munmap(void *at, size_t size);
 int mprotect(void *at, size_t size, int protection);
+
+// poll.h
+struct pollfd {
+    int fd;
+    short events;
+    short revents;
+};
+int poll(struct pollfd *files, unsigned count, int milliseconds);
+
+// android/log.h, in liblog.so. The numbers are those of Log.WARN and Log.ERROR.
+enum { LOG_WARN = 5, LOG_ERROR = 6 };
+int __android_log_print(int priority, const char *tag, const char *format, ...)
+    __attribute__((format(printf, 3, 4)));
 
 // pthread.h. A lock is 40 bytes and starts as zeros.
 typedef struct {
