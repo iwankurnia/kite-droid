@@ -3,7 +3,7 @@
 Real apps in real windows, drawn by the graphics chip, with mouse, touch and keyboard.
 
 ## M2.1 Experiment: a graphics buffer in a GTK 4 window
-Status: open
+Status: done
 Needs: M0.6
 Model: Opus
 Proof: -
@@ -83,7 +83,7 @@ Proof: gl_driver.c, gl_stub.c, gralloc.h, Gl.java (`layers`, `blank`)
 
 **Goal** Android's own renderer draws every window with the desktop's Mesa into buffers that can be handed on.
 
-**Read** T14, T17 to T22; Android's EGL loader (`frameworks/native/opengl/libs/EGL/Loader.cpp`)
+**Read** T14, T17 to T22, T79, T80; Android's EGL loader (`frameworks/native/opengl/libs/EGL/Loader.cpp`)
 
 **Files** `runtime/native/egl_driver.c`, `egl_config.c`, `native_window.c`, `buffers.c`, `runtime/java/org/kitedroid/window/Layers.java`, `tests/runtime/native/egl_test.c`, `tests/runtime/test_egl.py`
 
@@ -111,7 +111,7 @@ Proof: scripts/windows.py, scripts/board.py
 
 **Goal** One helper shows a normal window per app, and speaks the protocol's window part.
 
-**Read** docs/PROTOCOL.md "Lines" and "Windows"
+**Read** docs/PROTOCOL.md "Lines" and "Windows"; T76 to T80
 
 **Files** `host/kitedroid/daemon.py`, `connection.py`, `messages.py`, `window.py`, `layers.py`, `keys.py`, `tests/unit/test_messages.py`, `tests/unit/test_connection.py`, `tests/desk/test_window.py` with a made-up app written in Python
 

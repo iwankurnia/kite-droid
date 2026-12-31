@@ -71,6 +71,13 @@ of their group with the next free number, and never reuse a number.
 - **T22 Warm-ups and hints.** Turn off what looks for phone hardware: `debug.hwui.use_hint_manager=false`, `ro.hwui.use_vulkan=false`, and make `HardwareRenderer.preInitBufferAllocator` do nothing.
 - **T23 The glibc side.** It needs `glibc.pthread.rseq=0`, because the kernel allows one such registration per thread and Bionic has it. Start it with all signals blocked. Every C library keeps its own thread data: never call a glibc function
   on an Android thread without the bridge, nor the other way round. `errno` does not cross.
+- **T76 GTK's buffer callback from Python** (`Gdk.DmabufTextureBuilder.build(callback, data)`). The data is a bare pointer, not a Python object: with `None` or `0` GTK refuses to build and only logs it. Pass `1`, and keep what you need in the callback itself.
+  Set the layout with `set_modifier()`: as a property, PyGObject calls most values out of range. Python's `socket.recv_fds` ignores its flags, so make the socket itself non-blocking.
+- **T77 A picture under a title bar is blurred at 125 and 150 %.** GTK places widgets on its own units: a bar of 47 ends at 58.75 pixels. `Gtk.Picture` then mixes neighbouring pixels. Move the picture to the next whole pixel (upwards; downwards the bar covers half a row),
+  and give the app that size.
+- **T78 A new window's scale and size are wrong at first.** At 125 % GTK says 2.0 until the desktop has answered, and the desktop may move and resize the window after that. Follow the changes; make no buffers from the first answer.
+- **T79 Without a chip, only BGRA is cheap.** GTK's Cairo renderer takes `B8G8R8A8_PREMULTIPLIED` as it is (29 % of a core at 1080p60); Android's own RGBA costs 192 %, and even `B8G8R8X8` 215 %. For graphics buffers it needs 263 % and still loses pictures: use plain memory there.
+- **T80 Shared memory can be shortened by the app**, and the helper that maps it then dies of `SIGBUS`. Take only a memfd with `F_SEAL_SHRINK`, and check its size against rows times stride.
 
 ## Permissions and safety
 

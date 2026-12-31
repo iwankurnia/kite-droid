@@ -187,3 +187,34 @@ Where the 105 MB of clean file pages are (what Linux can drop, and processes sha
 
 Reading ahead: 134 `madvise(WILLNEED)` calls, about 16 MB, all on the boot image's `.oat` files. That fills the page cache, not the process's tables, so it is no direct part of the figures above. No
 `MAP_POPULATE`. The linker's own calls could not be seen this way, and `-Xnorelocate` was not varied (without it, 14 MB more: T4). Reducing any of this is M8: more jars in the boot image would spare the check.
+
+# Pictures of another process in a GTK 4 window (M2.1)
+
+31 December 2026, the same laptop (Intel Tiger Lake), on the hidden desktop at 1920 x 1080, full screen: GTK 4.18.6, sway 1.10, Mesa 25.0.7. A C program draws a simple moving pattern into three buffers 60 times a second; a Python GTK 4
+program shows them. Three measurements of 5 s each: middle value (lowest to highest). Processor and chip are in percent of one core and of the chip's time. The chip changes its speed, so its percentages say little.
+
+| Way | Pictures a second | Window: processor | Window: own memory | Producer: processor | Never shown |
+|---|---|---|---|---|---|
+| Wayland, `Gtk.Picture` | 60.1 | 4.8 (4.6 to 5.8), other runs 5.8 and 6.2 | 73 MB | 1.2 | 0 of 907 |
+| Wayland, on whole pixels (T77) | 60.0 | 6.4 (6.4 to 6.4) | 75 MB | 1.4 | 0 of 904 |
+| Wayland, `Gtk.GraphicsOffload` | 60.1 | 4.0 (3.8 to 4.2), chip 0 | 51 MB | 1.2 | 0 of 905 |
+| Wayland, whole pixels and offload | 60.0 | 4.2 (4.0 to 4.4), chip 0 | 52 MB | 1.2 | 0 of 904 |
+| Wayland, GTK's Vulkan renderer | 60.0 | 6.0 (5.8 to 6.6) | 59 MB | 1.4 | 0 of 904 |
+| Wayland, buffers without tiles (linear) | 59.9 | 5.4 (5.2 to 5.8) | 73 MB | 1.2 | 0 of 903, two gaps over 25 ms |
+| X11 (Xwayland) | 60.0 | 6.2 (6.2 to 6.6) | 73 MB | 1.2 | 0 |
+| X11, Vulkan renderer | 60.0 | 7.6 (7.4 to 7.8) | 57 MB | 1.4 | 0 |
+| graphics buffers, Cairo renderer | **50.2** (47.0 to 50.7) | **263** (259 to 263) | 76 MB | 1.0 | 30, and 145 not drawn: no buffer free |
+| **plain memory**, chip in the window, Wayland | 60.1 | 17.6 (16.2 to 18.0) | 83 MB | 36.6, painting | 0 of 904 |
+| plain memory, chip in the window, X11 | 59.9 | 16.0 (15.8 to 16.0) | 82 MB | 32.6, painting | 0 |
+| **plain memory, no chip**, BGRA | 60.0 | 29.0 (27.8 to 30.0) | 145 MB | 28.8, painting | 0 of 903 |
+| plain memory, no chip, RGBA | 60.0 | 192 (191 to 200) | 147 MB | 19.2, painting | 0 of 903 |
+| plain memory, no chip, OpenGL in software | 59.9 | 328 (207 to 353) | 216 MB | 29.2, painting | 0 of 902 |
+| a picture that does not change | - | 0 | 74 MB | 0 | |
+
+- **From sent to painted by GTK:** about 1 ms on Wayland, 9 to 10 ms on X11, 3 ms from plain memory, 5 ms without a chip (middle values).
+- **sway** took 1.2 to 1.4 % with GTK's own drawing and 2.4 to 2.6 % with offload. In most runs its chip time was 0, because a lone full-screen window goes to this unreal screen without being drawn again; a real desktop with several windows draws.
+- **Memory held steady** over 15 s (900 pictures) in every way but one: `B8G8R8X8` without a chip fell while it ran, most likely because the laptop was short of memory.
+- **Pixel for pixel** at 100, 125 and 150 %, row by row against the buffer: every row equal without a title bar, in all renderers. With one, `Gtk.Picture` has 8 of 1,021 rows right at 125 % and 4 of about 1,010 at 150 %; the picture on whole pixels has all of them.
+  An X11 window on a scaled Wayland desktop is enlarged by the desktop: no row is right, and GTK cannot help it.
+- **Offload** happened where the picture lies on whole GTK units (also at 125 %), and not under the title bar at 125 %; GTK then draws the picture itself, without a word.
+- **Torn pictures:** none in 40 looks for each of seven ways (Vulkan, linear and X11 included), with pictures sent while the chip still had some 6 ms of drawing to do. A fault made on purpose was found in 40 of 40, and in 36 of 40 in a second run.
