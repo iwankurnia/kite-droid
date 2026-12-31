@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("gi", reason="the desktop is in its own container: tools/kd test")
 
 from desk import RENDER_NODE, Desk, in_container, wait_for
+from person import Person
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "host"), str(ROOT / "tools")]
@@ -150,6 +151,38 @@ def desk():
 @pytest.fixture
 def home(tmp_path, desk) -> Home:
     return Home(tmp_path, desk)
+
+
+def pastas() -> list[int]:
+    """The running `pasta` processes, those that have ended and wait to be collected not counted."""
+    found = []
+    for name in os.listdir("/proc"):
+        try:
+            said = Path("/proc", name, "stat").read_text()
+        except OSError:
+            continue
+        program, after = said.partition("(")[2].rsplit(")", 1)
+        if program.startswith("pasta") and after.split()[0] != "Z":
+            found.append(int(name))
+    return found
+
+
+@pytest.mark.parametrize(
+    "setting, networked", [((), True), (("--app", APP), False), ((), False)], ids=["on", "app", "all"]
+)
+def test_a_network_is_made_only_for_who_may_have_one(home, desk, request, setting, networked):
+    home.install(HELLO)
+    if not networked:
+        words = ["kite-droid", "settings", "network", "off", *setting]
+        subprocess.run(words, env=desk.programs.environment, check=True, capture_output=True)
+    home.start_helper()
+    home.open_entry(APP)
+    wait_for(lambda: box_processes(desk, APP), "the app")
+    Person(desk).find_text("Hello from kite-droid", START)
+    assert len(pastas()) == (1 if networked else 0)
+    words = ["kite-droid", "stop", "--now", APP]
+    subprocess.run(words, env=desk.programs.environment, check=True, capture_output=True)
+    wait_for(lambda: not pastas(), "pasta to go")
 
 
 def test_an_entry_starts_its_app_once_and_the_helper_ends_after_it(home, desk):

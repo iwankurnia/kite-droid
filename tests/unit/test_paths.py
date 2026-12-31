@@ -55,14 +55,17 @@ def test_names_that_are_no_app_id(name):
         paths.find(HOME).app(name)
 
 
+DEFAULTS = {name: setting.default for name, setting in settings.KNOWN.items()}
+
+
 def test_settings(tmp_path):
     file = tmp_path / "new" / "settings.json"
-    assert settings.load(file) == {"chip": True}
+    assert settings.load(file) == DEFAULTS
     assert settings.change(file, "chip", "Off") is False
-    assert settings.load(file) == {"chip": False}
+    assert settings.load(file) == {**DEFAULTS, "chip": False}
     # What a newer version wrote is kept, and a value of the wrong kind is passed over.
     file.write_text(json.dumps({"chip": "no", "later": 3}))
-    assert settings.load(file) == {"chip": True}
+    assert settings.load(file) == DEFAULTS
     settings.change(file, "chip", "on")
     assert json.loads(file.read_text()) == {"chip": True, "later": 3}
     for name, word in (("colour", "on"), ("chip", "maybe")):
@@ -78,7 +81,7 @@ def test_command(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert cli.main(["settings", "chip", "off"]) == 0
     assert cli.main(["--json", "settings"]) == 0
-    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"settings": {"chip": False}}
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"settings": {**DEFAULTS, "chip": False}}
     # `--json` after the command too, and a fault is answered the same way.
     assert cli.main(["logs", "x", "--json"]) == 1
     assert "not installed" in json.loads(capsys.readouterr().out)["error"]

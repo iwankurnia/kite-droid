@@ -141,7 +141,9 @@ class Engine:
         some of it. The process in the container stays without rights: what is uncovered is what every
         program of the person's sees."""
         # The small disk is for seeing that installing into a full one changes nothing.
-        return ["--security-opt", "unmask=ALL", "--tmpfs", "/tiny:size=12m,mode=1777"]
+        # The tunnel's device is what `pasta` gives a box its network with.
+        line = ["--device", "/dev/net/tun"]
+        return [*line, "--security-opt", "unmask=ALL", "--tmpfs", "/tiny:size=12m,mode=1777"]
 
     def prepare_command(self, image: str, root: Path) -> list[str]:
         """For platform/prepare.py: it sees the repository, and may write cache/prepared alone."""
@@ -623,7 +625,8 @@ def test(arguments: argparse.Namespace) -> int:
     apps = "tests/runtime/test_app.py"
     escapes = "tests/runtime/test_box_escape.py"
     installs = "tests/runtime/test_inspect.py"
-    others = ["tests/runtime", f"--ignore={apps}", f"--ignore={escapes}", f"--ignore={installs}"]
+    network = "tests/runtime/test_network.py"
+    others = ["tests/runtime", *(f"--ignore={alone}" for alone in (apps, escapes, installs, network))]
     tests = [
         Part(
             "tests",
@@ -644,12 +647,13 @@ def test(arguments: argparse.Namespace) -> int:
             minutes=1.6,
         ),
         Part("app tests", [*pytest, apps, *pick], android, minutes=2),
-        # It installs apps into boxes; a container of its own, as it takes a while.
+        # It installs apps into boxes, and gives boxes a network; a container of its own, as it takes a
+        # while. Not one for each: a container more at the same time slows the tests that watch the clock.
         Part(
-            "installing",
-            [*pytest, installs, *pick],
+            "installing and network",
+            [*pytest, installs, network, *pick],
             "box" if ANDROID_SYSTEM.is_dir() else "build",
-            minutes=2.2,
+            minutes=4,
         ),
         # The chip is there to see that the box shows no more of it than it should.
         Part(

@@ -48,6 +48,7 @@ public final class Registry {
     private final AppHolder app;
     /** Null where only some handlers were asked for, as tests do. */
     private WindowSession windows;
+    private ConnectivityHandler connectivity;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -76,7 +77,9 @@ public final class Registry {
         AppHolder app = new AppHolder();
         WindowSession windows = new WindowSession(app::screens);
         AtomicReference<Registry> made = new AtomicReference<>();
+        ConnectivityHandler connectivity = new ConnectivityHandler(System.getenv("KD_NETWORK"));
         Registry registry = install(app, List.of(
+                connectivity,
                 new PackageHandler(app, features),
                 new PermissionHandler(app),
                 new PermissionCheckerHandler(app),
@@ -95,12 +98,18 @@ public final class Registry {
                 new WindowHandler(windows),
                 new InputMethodHandler(windows)));
         registry.windows = windows;
+        registry.connectivity = connectivity;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
             Runtime.getRuntime().addShutdownHook(new Thread(print));
         }
         return registry;
+    }
+
+    /** The connection's side; null where only some handlers were asked for. */
+    public ConnectivityHandler connectivity() {
+        return connectivity;
     }
 
     /** The window service's side; null where only some handlers were asked for. */

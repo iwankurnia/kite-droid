@@ -48,6 +48,7 @@ Desktop to app:
 | `compose` | `text`, `cursor` | unfinished text |
 | `key` | `down`, `code`, `meta`, `repeat` | keys that are not text, in Android's codes |
 | `back` | | the back button or gesture |
+| `network` | `connected`, `validated`, `metered`, `vpn`, `wifi` | how the connection is now; only to an app with a network, which has the same at its start in `KD_NETWORK` |
 | `ping` | `n` | answer with `pong` once the main thread is through the input before; sent after input only |
 | `close` | | the window is closed: pause and stop every screen; the box ends two seconds later |
 

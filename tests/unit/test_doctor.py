@@ -32,6 +32,7 @@ def test_a_computer_with_everything():
         ({"fsgsbase": False}, "FSGSBASE", "limited", "not offered"),
         ({"bwrap": False}, "bubblewrap", "missing", "not found"),
         ({"pasta": False}, "pasta", "limited", "not found"),
+        ({"nftables": False}, "nftables", "limited", "not found"),
         ({"render_nodes": (), "render_nodes_usable": ()}, "Graphics chip", "limited", "no render node"),
         ({"render_nodes_usable": ()}, "Graphics chip", "limited", "no permission"),
         ({"library_problem": "This system has no glibc"}, "Mesa", "limited", "no glibc"),
@@ -76,4 +77,4 @@ def test_how_the_command_ends(monkeypatch, capsys):
     for changes, code in (({}, 0), ({"pasta": False}, 0), ({"bwrap": False}, 1)):
         monkeypatch.setattr(doctor, "gather", lambda c=changes: dataclasses.replace(doctor.Facts(), **c))
         assert cli.main(["doctor", "--json"]) == code
-        assert len(json.loads(capsys.readouterr().out)["checks"]) == 10
+        assert len(json.loads(capsys.readouterr().out)["checks"]) == 11

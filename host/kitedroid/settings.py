@@ -14,7 +14,13 @@ class Setting:
     means: str
 
 
-KNOWN = {"chip": Setting(True, "draw with the graphics chip")}
+KNOWN = {
+    "chip": Setting(True, "draw with the graphics chip"),
+    "network": Setting(True, "give apps that ask for it a connection to the network"),
+    "certificates": Setting(False, "apps also trust the certificate authorities added on this computer"),
+}
+# What can be set for one app too, in the app's own folder.
+FOR_AN_APP = ("network",)
 WORDS = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}
 
 

@@ -140,6 +140,16 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - Code prepared for other Android parts is made again by `run`, before the helper is asked, so that start's window comes late.
 - Not seen: a real desktop's menu, systemd's own socket, an activation token raising a window (the test desktop does not show it), the drawing path outside a container.
 
+## Network (M3.6)
+
+- An app with `INTERNET` gets a `wlan0` by `pasta` (`network.py`), with rules of `nftables` that close the computer's own addresses; [security.md](security.md) "The network" says what stays open. Every failure to read the addresses or set the rules takes the network away. `box.py` does it all before the gate opens; `box_inside.py` sets the rules.
+- Names: Android asks `/dev/socket/dnsproxyd`; `names.py` answers with Gio's resolver, bounded. State: `connectivity.py` (netlink events, NetworkManager, systemd-networkd) to `services/ConnectivityHandler`. **Never validated without NetworkManager or networkd saying so.**
+- Settings: `network` (also `--app ID`), `certificates` (off).
+- **New needs:** `passt` and `nftables` (packaging, M10), `/dev/net/tun`. `doctor` checks both programs.
+- **Cost:** starting the box takes about 33 ms more with a network (23 to 55 ms in the test container, without ART's own start), and `pasta` holds about 16 MB for each app (PSS).
+- **A timing test under load:** `test_an_app_that_never_stops_talking_leaves_time_to_draw` got 45 and 49 redraws (it wants more than 50) in two full runs while the network tests had a part of their own, a container more at the same time. They now share the "installing" part, and it passes. Alone it passed 15 of 15.
+- **Not seen:** a real desktop, its NetworkManager or networkd, its resolver, a real internet connection, a VPN, a computer without IPv6, `pasta` under Ubuntu's or Debian's AppArmor profile. **Organic Maps' download and map view (M2.7) were left to the reviewer.**
+
 ## Stopping, crashes and logs (M3.5)
 
 - **Closing:** the window goes at once, the app gets `close` (its screens pause and stop, `window/Life`), and the box is killed two seconds later. It does not end by itself before that. `stop ID` answers when nothing is left, `--now` skips the wait; a `run` while an app is closing starts it anew afterwards.

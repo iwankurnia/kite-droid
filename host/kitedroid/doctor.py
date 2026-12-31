@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import box, hostlibs
+from . import box, hostlibs, network
 
 KERNEL_NEEDED = (5, 9)
 GTK_NEEDED = (4, 14)
@@ -82,6 +82,7 @@ class Facts:
     fsgsbase: bool = True
     bwrap: bool = True
     pasta: bool = True
+    nftables: bool = True
     # Why no user namespace could be made, or nothing.
     namespaces_refused: str = ""
     apparmor_restricts: bool = False
@@ -191,7 +192,8 @@ def gather(environment: Mapping[str, str] = os.environ) -> Facts:
         machine=platform.machine(),
         fsgsbase=_fsgsbase(),
         bwrap=bwrap is not None,
-        pasta=shutil.which("pasta") is not None,
+        pasta=network.tool("pasta") is not None,
+        nftables=network.has_rules(),
         namespaces_refused=_namespaces_refused(bwrap),
         apparmor_restricts=_number("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == 1,
         own_bwrap=own,
@@ -371,6 +373,19 @@ def _pipewire(facts: Facts) -> Check:
     return Check("PipeWire", "limited", found, "It carries sound and camera.", todo, "Apps run, silent.")
 
 
+def _nftables(facts: Facts) -> Check:
+    if facts.nftables:
+        return Check("nftables", "ok", "there")
+    return Check(
+        "nftables",
+        "limited",
+        "not found",
+        "It keeps a sealed app's network away from this computer.",
+        "Install the package `nftables`.",
+        "Apps run without network.",
+    )
+
+
 def _pasta(facts: Facts) -> Check:
     if facts.pasta:
         return Check("pasta", "ok", "there")
@@ -385,7 +400,19 @@ def _pasta(facts: Facts) -> Check:
 
 
 def judge(facts: Facts) -> list[Check]:
-    checks = (_kernel, _fsgs, _namespaces, _bwrap, _render_node, _mesa, _gtk, _portals, _pipewire, _pasta)
+    checks = (
+        _kernel,
+        _fsgs,
+        _namespaces,
+        _bwrap,
+        _render_node,
+        _mesa,
+        _gtk,
+        _portals,
+        _pipewire,
+        _pasta,
+        _nftables,
+    )
     return [check(facts) for check in checks]
 
 

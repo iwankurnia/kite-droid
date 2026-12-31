@@ -121,7 +121,7 @@ Proof: scripts/logd.py, scripts/ap.sh
 **Done when** the test app's four buttons (Java error, native crash, endless loop, `System.exit`) each give the right window, and `ps` shows no leftover afterwards.
 
 ## M3.6 Network
-Status: open
+Status: done
 Needs: M3.2
 Model: Sonnet, then review
 Proof: Net.java, scripts/dns.py

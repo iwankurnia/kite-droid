@@ -45,13 +45,13 @@ import org.kitedroid.start.Features;
  * through org.kitedroid.Runner; one process for all of it, so no test may count on being first.
  */
 public final class ServicesTest {
-    private static Registry registry;
+    static Registry registry;
     private static Context context;
 
     /** The stand-ins, then Android's own context for the system, whose managers go through them. */
     // prepareMainLooper is deprecated, and ActivityThread wants a main looper to be there.
     @SuppressWarnings("deprecation")
-    private static synchronized Context context() {
+    static synchronized Context context() {
         if (context == null) {
             Looper.prepareMainLooper();
             registry = Registry.install(Features.here(false));

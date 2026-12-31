@@ -144,6 +144,7 @@ public final class Main {
         Link link = Link.to(socket, () -> System.exit(0));
         Presenter.join(link, start.windows(), start.screens());
         Life.join(link, start.screens());
+        link.on("network", start.connectivity().changed);
         InputEvents.join(link, start.windows());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))

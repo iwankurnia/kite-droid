@@ -44,6 +44,7 @@ def parser() -> Parser:
     command = add("settings", "show or change settings")
     command.add_argument("name", nargs="?", help="the setting to change")
     command.add_argument("value", nargs="?", help="on or off")
+    command.add_argument("--app", metavar="ID", help="for this app alone")
     return top
 
 
@@ -56,13 +57,22 @@ def run_doctor(as_json: bool) -> int:
     return 1 if any(check.state == "missing" for check in checks) else 0
 
 
-def run_settings(name: str | None, value: str | None, as_json: bool) -> int:
-    file = paths.find().settings
+def run_settings(name: str | None, value: str | None, app: str | None, as_json: bool) -> int:
+    where = paths.find()
+    file = where.settings
+    if app is not None:
+        library = Library(where.apps)
+        library.info(check_app_id(app))
+        file = library.folder(app) / "settings.json"
+        if name is not None and name not in settings.FOR_AN_APP:
+            raise Problem(f"Only {', '.join(settings.FOR_AN_APP)} can be set for one app.")
     if name is not None:
         if value is None:
             raise Problem(f"Say what {name} shall be: `kite-droid settings {name} on` or `off`.")
         settings.change(file, name, value)
     values = settings.load(file)
+    if app is not None:
+        values = {key: values[key] for key in settings.FOR_AN_APP}
     if as_json:
         print(json.dumps({"settings": values}))
     else:
@@ -202,7 +212,7 @@ def main(words: list[str]) -> int:
         if arguments.command == "doctor":
             return run_doctor(as_json)
         if arguments.command == "settings":
-            return run_settings(arguments.name, arguments.value, as_json)
+            return run_settings(arguments.name, arguments.value, arguments.app, as_json)
         if arguments.command == "install":
             return run_install(arguments.file, arguments.yes, as_json)
         if arguments.command == "list":

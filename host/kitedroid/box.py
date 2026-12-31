@@ -4,6 +4,7 @@ docs/security.md says what each part is for. `arguments` turns a description int
 touches nothing; `start` runs it.
 """
 
+import fcntl
 import os
 import platform
 import re
@@ -17,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import seccomp
+from . import box_inside, certificates, network, seccomp
 from .paths import Problem, check_app_id
 
 # Android gives its first app this number, and number 0 may do everything (T24).
@@ -31,6 +32,8 @@ LIBRARIES = "/data/kitedroid"
 JAR = "/kite/kite-droid.jar"
 LINK = "/kite/desktop"
 BOOT = "/data/boot"
+# Where Android's C library asks for names (names.py).
+NAMES = "dnsproxyd"
 # Loaded before Android's own; platform/start.sh says what each is for, and has the same list.
 PRELOADED = ("crash", "binder", "memory", "window", "sensors", "bridge", "graphics")
 ENVIRONMENT = {
@@ -127,6 +130,10 @@ class Box:
     # Only for our own tools, never for an app: a folder that may be written, at OUTPUT.
     output: Path | None = None
     limits: Limits = Limits()
+    # Whether the box gets a connection; without, it has only its own `lo`.
+    network: bool = False
+    # A folder of certificate authorities to be shown in place of Android's (certificates.py).
+    certificates: Path | None = None
     settings: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -218,6 +225,10 @@ def arguments(
         (box.jar, JAR),
     ):
         words += ["--ro-bind", str(source), place]
+    if box.certificates:
+        for part, place in certificates.PLACES.items():
+            if (getattr(box, part) / place).is_dir():
+                words += ["--ro-bind", str(box.certificates), f"/{part}/{place}"]
     if box.link:
         words += ["--ro-bind", str(box.link), LINK]
     for place, file in box.desktop.items():
@@ -280,17 +291,39 @@ def _in_memory(name: str, content: bytes) -> int:
 
 @dataclass
 class Running:
-    """A started box. `log` receives Android's log messages, one in each datagram."""
+    """A started box. `log` receives Android's log messages, one in each datagram. With a network, `names`
+    takes the app's questions for names, `pasta` carries its connections
+    and `first` is a process of the box."""
 
     process: subprocess.Popen
     log: socket.socket
     folder: tempfile.TemporaryDirectory
+    first: int = 0
+    names: socket.socket | None = None
+    pasta: network.Pasta | None = None
+
+    def restrict(self, rules: str) -> None:
+        """Sets the network's rules anew. Where that fails, the network goes: better none than an open one."""
+        words = [sys.executable, "-I", "-S", str(INSIDE), "--rules", str(self.first)]
+        try:
+            subprocess.run(words, check=True, input=rules.encode(), capture_output=True, timeout=5, env={})
+        except (OSError, subprocess.SubprocessError):
+            self.cut()
+
+    def cut(self) -> None:
+        """Takes the network away; the app goes on without."""
+        if self.pasta:
+            self.pasta.close()
 
     def close(self) -> None:
         """Ends the box if it still runs. Safe to call twice."""
         if self.process.poll() is None:
             self.process.kill()
         self.process.wait()
+        if self.pasta:
+            self.pasta.close()
+        if self.names:
+            self.names.close()
         self.log.close()
         self.folder.cleanup()
 
@@ -333,7 +366,7 @@ def start(
     told, tell = os.pipe()
     ours, theirs = socket.socketpair()
     given = [gate, tell, _in_memory("calls", seccomp.compiled())]
-    process = helper = None
+    process = helper = names = pasta = None
     try:
         words = arguments(
             box,
@@ -347,7 +380,13 @@ def start(
         given.append(_in_memory("arguments", b"".join(f"{word}\0".encode() for word in change(words))))
         # Not `-m`: this small program starts in half the time without the rest of ours.
         inside = [sys.executable, "-I", "-S", str(INSIDE), f"{folder.name}/logdw", str(theirs.fileno())]
-        helper = subprocess.Popen([*inside, *limits], stdin=told, pass_fds=[theirs.fileno()], env={})
+        rules = [network.current_rules()] if box.network else []
+        helper = subprocess.Popen([*inside, *limits, *rules], stdin=told, pass_fds=[theirs.fileno()], env={})
+        if box.network:
+            # Before the app is there to ask.
+            names = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            names.bind(f"{folder.name}/{NAMES}")
+            names.listen(16)
         theirs.close()
         process = subprocess.Popen(
             [*program, "--info-fd", str(tell), "--args", str(given[3]), "--", *command],
@@ -358,14 +397,21 @@ def start(
         )
         while given:
             os.close(given.pop())
-        listening = _receive(ours)
+        listening, first = _receive(ours)
         helper.wait()
+        if box.network:
+            # The gate is still shut: the network is there before the app is, or the app is not.
+            pasta = _connect(first, Path(folder.name), streams)
     except BaseException:
         # Before the gate opens, or the box would go on without its limits.
         for one in (process, helper):
             if one:
                 one.kill()
                 one.wait()
+        if pasta:
+            pasta.close()
+        if names:
+            names.close()
         folder.cleanup()
         raise
     finally:
@@ -373,10 +419,24 @@ def start(
             os.close(fd)
         ours.close()
         theirs.close()
-    return Running(process, listening, folder)
+    return Running(process, listening, folder, first, names, pasta)
 
 
-def _receive(ours: socket.socket) -> socket.socket:
+def _connect(first: int, folder: Path, streams: Mapping) -> network.Pasta:
+    space = os.open(f"/proc/{first}/ns/net", os.O_RDONLY)
+    try:
+        owner = fcntl.ioctl(space, box_inside.OWNER_OF_SPACE)
+        try:
+            return network.start(
+                first, owner, folder, stdout=subprocess.DEVNULL, stderr=streams.get("stderr")
+            )
+        finally:
+            os.close(owner)
+    finally:
+        os.close(space)
+
+
+def _receive(ours: socket.socket) -> tuple[socket.socket, int]:
     ours.settimeout(READY_SECONDS)
     try:
         said, fds, _, _ = socket.recv_fds(ours, 1000, 1)
@@ -385,4 +445,4 @@ def _receive(ours: socket.socket) -> socket.socket:
     if not fds:
         why = said.decode(errors="replace") or "its helper ended"
         raise Problem(f"The app's box could not be made: {why}. `kite-droid doctor` looks for the reason.")
-    return socket.socket(fileno=fds[0])
+    return socket.socket(fileno=fds[0]), int(said.split()[1])

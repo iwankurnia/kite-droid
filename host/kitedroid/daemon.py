@@ -18,6 +18,7 @@ import json
 import locale
 import os
 import secrets
+import shutil
 import signal
 import socket
 import struct
@@ -35,7 +36,21 @@ gi.require_version("GdkWayland", "4.0")
 gi.require_version("Graphene", "1.0")
 from gi.repository import GLib, Gtk
 
-from . import box, client, hostlibs, icons, life, logs, messages, paths
+from . import (
+    box,
+    certificates,
+    client,
+    connectivity,
+    hostlibs,
+    icons,
+    life,
+    logs,
+    messages,
+    names,
+    network,
+    paths,
+    settings,
+)
 from .connection import READ_LAST, Connection
 from .library import Library, package_files
 from .messages import BadMessage, Hello, Message, Pong, Present, UnknownRequest
@@ -57,6 +72,7 @@ LOG_SECONDS = 5
 TAIL = 16 * 1024
 # What the person does that the app has to come to. Not a pointer that only moves.
 TOUCHES = frozenset((0, 1, 5, 6))
+INTERNET = "android.permission.INTERNET"
 RENDER_NODE = Path("/dev/dri/renderD128")
 
 
@@ -188,6 +204,11 @@ class Installed(App):
         self.helper, self.app = helper, app
         self.running: box.Running | None = None
         self.log: logs.Log | None = None
+        self.names: names.Server | None = None
+        self.networked = False
+        # The folder of certificate authorities made for this start, and what the app was last told.
+        self.authorities: Path | None = None
+        self.told: dict = {}
         self.held = -1
         self.pidfd = -1
         self.read = -1
@@ -230,6 +251,9 @@ class Installed(App):
                 self.held = library.hold(app)
                 self.log = logs.Log(helper.logs, app)
                 self._note("started")
+                # By what was checked when it was installed, never by what the running app says.
+                asked = INTERNET in info.get("permissions", ())
+                self.networked = asked and helper.allows_network(app)
                 self._start(version)
             except BaseException:
                 self.end()
@@ -238,6 +262,13 @@ class Installed(App):
 
     def _start(self, version: Path) -> None:
         parts = self.helper.parts
+        more = {}
+        if self.networked:
+            self.told = self.helper.connection_state()
+            more["network"] = True
+            more["settings"] = {"KD_NETWORK": json.dumps(self.told)}
+            self.authorities = self.helper.authorities()
+            more["certificates"] = self.authorities
         description = box.Box(
             self.app,
             system=parts.system,
@@ -249,6 +280,7 @@ class Installed(App):
             data=self.helper.library.folder(self.app) / "data",
             link=Path(self.path),
             **self.helper.drawing,
+            **more,
         )
         command = [*box.RUNTIME, "org.kitedroid.Main", "--app", description.package_folder]
         self.read, write = os.pipe()
@@ -266,6 +298,8 @@ class Installed(App):
         finally:
             if write >= 0:
                 os.close(write)
+        if self.running.names:
+            self.names = names.Server(self.running.names)
         self._watch(self.read, self._printed)
         self.running.log.setblocking(False)
         self._watch(self.running.log.fileno(), self._logged)
@@ -350,6 +384,8 @@ class Installed(App):
         self.window.uncover()
         self.helper.library.started(self.app, self.version)
         self._answer({"ok": True})
+        if self.networked:
+            self.connection_changed(self.helper.connection_state())
 
     def _slow(self) -> bool:
         del self.timers["start"]
@@ -381,6 +417,12 @@ class Installed(App):
             self.answering.quiet()
         elif kind in ("key", "text", "back", "scroll") or (kind == "touch" and message["action"] in TOUCHES):
             self.answering.input()
+
+    def connection_changed(self, state: dict) -> None:
+        """Tells the app how the network is, where that is new to it."""
+        if self.networked and self.welcomed and self.connection and state != self.told:
+            self.told = state
+            self.connection.send({"ev": "network", **state})
 
     def _ping(self, number: int) -> None:
         super()._send({"ev": "ping", "n": number})
@@ -516,6 +558,9 @@ class Installed(App):
                 GLib.source_remove(watch)
         self.watches.clear()
         self.answering.quiet()
+        if self.names:
+            self.names.close()
+            self.names = None
         self._stop_listening()
         if self.connection:
             connection, self.connection = self.connection, None
@@ -541,6 +586,9 @@ class Installed(App):
         if self.held >= 0:
             os.close(self.held)
             self.held = -1
+        if self.authorities:
+            shutil.rmtree(self.authorities, ignore_errors=True)
+            self.authorities = None
 
     def end(self) -> None:
         """Ends the app, whatever state it is in, and takes its windows away."""
@@ -581,9 +629,14 @@ class Helper:
         change: Callable,
         drawing: dict,
         log_folder: Path,
+        settings_file: Path,
     ) -> None:
         self.folder, self.library, self.parts, self.loop = folder, library, parts, loop
         self.change, self.drawing, self.logs = change, drawing, log_folder
+        # Made for the first app with a network.
+        self.settings_file = settings_file
+        self.monitor: connectivity.Monitor | None = None
+        self.rules = ""
         self.theme = Theme()
         self.apps: dict[str, Installed] = {}
         self.idle = 0
@@ -598,6 +651,47 @@ class Helper:
             self.idle = 0
         elif not self.apps and not self.idle:
             self.idle = GLib.timeout_add_seconds(IDLE_SECONDS, lambda: self.loop.quit() or False)
+
+    def allows_network(self, app: str) -> bool:
+        """Has the person left it on, for all apps and for this one, and can a network be made at all?"""
+        files = (self.settings_file, self.library.folder(app) / "settings.json")
+        if not all(settings.load(file)["network"] for file in files):
+            return False
+        if not network.available():
+            print("kite-droidd: no network for apps: pasta or nftables is missing", file=sys.stderr)
+            return False
+        return True
+
+    def connection_state(self) -> dict:
+        if not self.monitor:
+            self.monitor = connectivity.Monitor(self._network_changed)
+            self.rules = network.current_rules()
+        return self.monitor.state().as_dict()
+
+    def _network_changed(self) -> None:
+        running = [app for app in self.apps.values() if app.networked and app.running]
+        try:
+            rules, state = network.current_rules(), self.monitor.state().as_dict()
+        except OSError as error:
+            print(f"kite-droidd: apps lose their network: {error}", file=sys.stderr, flush=True)
+            for app in running:
+                app.running.cut()
+            return
+        if rules != self.rules:
+            # An address of the computer's has come or gone: no app may reach the new one.
+            self.rules = rules
+            for app in running:
+                app.running.restrict(rules)
+        for app in running:
+            app.connection_changed(state)
+
+    def authorities(self) -> Path | None:
+        """The certificate authorities for one app, where the person wants the computer's own trusted too."""
+        if not settings.load(self.settings_file)["certificates"]:
+            return None
+        parent = self.folder / "certificates"
+        parent.mkdir(exist_ok=True, mode=0o700)
+        return certificates.merged(self.parts.apex, parent / secrets.token_hex(8))
 
     def forget(self, app: Installed) -> None:
         if self.apps.get(app.app) is app:
@@ -659,6 +753,8 @@ class Helper:
     def end(self) -> None:
         for app in list(self.apps.values()):
             app.end()
+        if self.monitor:
+            self.monitor.close()
 
 
 class Request:
@@ -740,7 +836,8 @@ def serve(change: Callable = lambda words: words, parts: Parts | None = None) ->
     loop = GLib.MainLoop()
     parts = parts or Parts.find(where.android)
     library = Library(where.apps)
-    helper = Helper(folder, library, parts, listening, loop, change, _drawing(parts), where.logs)
+    drawing = _drawing(parts)
+    helper = Helper(folder, library, parts, listening, loop, change, drawing, where.logs, where.settings)
     for number in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda: loop.quit() or False)
     print(client.READY, flush=True)

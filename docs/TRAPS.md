@@ -172,3 +172,6 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T47 Ask Android why it does not draw.** `ViewRootImpl` keeps the reason in `mLastPerformTraversalsSkipDrawReason` and `mLastPerformDrawSkippedReason`.
 - **T111 GTK takes a low descriptor at import.** Its connection to the desktop is made when `Gtk` is imported, and may get number 3: put a socket there (systemd's way) before that, or the window system's link is overwritten.
 - **T112 The tests' reader of text finds nothing in bars across the screen.** A column of full-width buttons reads as nothing, or in part, light or dark. Make a test app's buttons as wide as their words.
+- **T113 A program started from within a box's user space has lost the rights there.** Entering the space gives all of them, `exec` takes them away, as the number inside is not 0: nftables' `nft` then says "Operation not permitted". Use the library (`libnftables`) in the process that entered.
+- **T114 What is sent to many comes back.** An app's UDP to `224.0.0.x`, sent on by `pasta`, reaches the computer's own listeners (mDNS among them). Closing the computer's addresses is not enough.
+- **T115 `pasta` needs `/dev/net/tun`** and, as user 0 in our containers, `--runas 0:0`. Its `--help` ends in the middle in Debian 13's build: read the manual.

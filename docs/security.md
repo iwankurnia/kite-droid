@@ -14,6 +14,7 @@ in its own process, so everything loaded there (our Java, our native code, the d
 | The person's files, passwords, windows, clipboard, sound, camera | not in the box; only what the desktop's side hands over, after its own checks |
 | Other apps and their data | each app has a box; only its own folder is in it |
 | The desktop's programs and services | no display, session bus or PipeWire socket, no abstract socket, no process number |
+| The computer's own network services | no address of the computer's is reachable from an app (below) |
 | The computer's settings, devices and other users | no capability, no root, no device but the graphics chip's render node |
 | The rest of the computer from a greedy app | limits on memory and processes |
 
@@ -47,7 +48,7 @@ Android work. It protects nothing: the app can undo it. That includes the `fstat
 | Own user space, number 10100 | Android lets user 0 do everything (T24). Only that one number exists inside, and it is the person outside, with no more rights than the person |
 | Own names (mounts) | The home folder, other apps' folders and `/run` with the sockets are not there |
 | Own processes | No other program can be seen, signalled or traced. When the box's first process ends, the kernel ends all others |
-| Own network | Abstract sockets, X11's among them, belong to the network space and need no file: sharing it would open the display. Until M3.6 there is only the box's own `lo` |
+| Own network | Abstract sockets, X11's among them, belong to the network space and need no file: sharing it would open the display. A box has its own `lo`, and with a network one more interface, served by `pasta` (below) |
 | Own IPC, host name and control groups | Shared memory of other programs, and the computer's name, are not there |
 | No capabilities, `no_new_privs` | No program in the box can gain rights, not even a set-user-ID one |
 | No further user space (`--disable-userns`, and the filter) | A new user space brings all capabilities *inside it*, and with them the parts of the kernel where most holes of the last years were |
@@ -101,6 +102,49 @@ used for longer may meet others: add a call here only with its app and its reaso
 
 To see what is refused while an app runs, there is a development mode that lists refused calls with their number of times:
 `tools/boxed.py --refused FILE`. It uses `strace`, so it is slow, and only for our own containers.
+
+## The network
+
+An app gets one only if its checked manifest asks for `INTERNET`, the person has left `network` on (for all apps and
+for this one), and both `pasta` and `nftables` are there. Otherwise no `pasta` is started and the box has only its own
+`lo`. The network and its rules are made while the box waits at its gate, before the app's first instruction; if that
+fails, the app is not started. `tests/runtime/test_network.py` tries each way below against real listeners, on a
+computer of its own inside the test's container.
+
+`pasta` makes the app's connections from the computer, as a program of the person's. It runs outside the box, with no
+environment and no forwarded port in either direction (`-t -u -T -U none`), with no address standing for the computer
+(`--map-host-loopback none --map-guest-addr none --no-map-gw`), and the kernel ends it when the helper dies. The app
+has no right in its own network space, so it cannot change or read the rules there.
+
+| Way to the computer itself | Closed by |
+|---|---|
+| `127.0.0.1`, `::1`, `0.0.0.0`, `::`, `::ffff:127.0.0.1` | they are the box's own; sent out by `wlan0` instead: rules in the box |
+| The gateway's address, forwarded ports | `pasta`'s options above |
+| Each address of each of its interfaces (home, bridges, VPN), also written as IPv6 | rules in the box |
+| Link-local addresses (TCP, UDP, ping), also those a rented machine asks for its secrets | rules in the box |
+| Multicast and broadcast, which come back to the computer's own listeners | rules in the box |
+
+The rules are set anew when the computer's addresses change. Where that fails, the app's network is taken away.
+
+**What an app with a network can reach, and is not closed:**
+
+- **Everything else the computer can reach:** the router and its settings page, printers, storage and other devices at
+  home, hosts behind a VPN, and containers or virtual machines on the computer's bridges (only the computer's own
+  addresses are closed, not theirs).
+- **The computer by its public address,** where a router forwards a port back to it, and anything a firewall rule of
+  the computer's sends from a foreign address to a service of its own.
+- **A new address of the computer's for a moment:** about 0.3 s pass before the rules know it.
+- **Names in the computer's hosts file with a dot,** and names that the person's resolver knows at home
+  (`nas.home.arpa`). Single words, `.local`, `_gateway` and its like, and the computer's own name are not answered, and
+  no answer holds a loopback, link-local or own address.
+- **What goes out** comes from the computer's address, and name questions go to the person's resolver.
+
+**What the app sees of the network:** an interface `wlan0` with made-up addresses and a made-up router, never the
+computer's; whether there is a connection, whether it is metered, Wi-Fi or a VPN. Finding devices by multicast (mDNS,
+SSDP, casting) does not work.
+
+**Certificates.** With `certificates` on (off by default), an app also trusts the authorities that the computer's owner
+added. Who holds the key of such an authority can then read the app's traffic.
 
 ## Ubuntu and AppArmor
 

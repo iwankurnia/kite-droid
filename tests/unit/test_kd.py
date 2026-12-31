@@ -279,12 +279,13 @@ class TestCommandTest(unittest.TestCase):
         apps = "tests/runtime/test_app.py"
         escapes = "tests/runtime/test_box_escape.py"
         installs = "tests/runtime/test_inspect.py"
-        ignores = f"--ignore={apps} --ignore={escapes} --ignore={installs}"
+        network = "tests/runtime/test_network.py"
+        ignores = f"--ignore={apps} --ignore={escapes} --ignore={installs} --ignore={network}"
         inside = f"tests/runtime {ignores} -m in_android and"
         self.assertTrue(asked[2][2].endswith(f"{inside} not needs_gpu"), asked[2][2])
         self.assertTrue(asked[3][2].endswith(f"{inside} needs_gpu"), asked[3][2])
         self.assertTrue(asked[4][2].endswith(apps), asked[4][2])
-        self.assertTrue(asked[5][2].endswith(installs), asked[5][2])
+        self.assertTrue(asked[5][2].endswith(f"{installs} {network}"), asked[5][2])
         self.assertTrue(asked[6][2].endswith(escapes), asked[6][2])
         self.assertTrue((ROOT / apps).is_file() and (ROOT / escapes).is_file())
         windows = "tests/desk/test_app_window.py"

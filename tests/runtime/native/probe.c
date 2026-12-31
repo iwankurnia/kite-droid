@@ -7,6 +7,10 @@
 //
 //     probe low NUMBER     a call without arguments through the 32-bit way into the kernel
 //     probe fork           how many processes can be had
+//
+// and for tests/runtime/test_network.py:
+//
+//     probe fetch NAME PORT [4|6]    for each address of the name, what a connection to it gave
 
 #include "program.h"
 
@@ -66,11 +70,58 @@ static int forks(void) {
     return had;
 }
 
+// netdb.h, as Android's C library has it.
+struct addrinfo {
+    int flags, family, socktype, protocol;
+    unsigned length;
+    char *canonical;
+    void *address;
+    struct addrinfo *next;
+};
+
+int getaddrinfo(const char *name, const char *service, const struct addrinfo *hints, struct addrinfo **found);
+int socket(int family, int type, int protocol);
+int connect(int fd, const void *address, unsigned length);
+int setsockopt(int fd, int level, int name, const void *value, unsigned length);
+const char *inet_ntop(int family, const void *address, char *into, unsigned length);
+
+static void fetch(const char *name, const char *port, int family) {
+    struct addrinfo hints = {0}, *found = NULL;
+    hints.family = family;
+    hints.socktype = 1;
+    int failed = getaddrinfo(name, port, &hints, &found);
+    if (failed) {
+        printf("unknown %d\n", failed);
+        return;
+    }
+    for (struct addrinfo *one = found; one; one = one->next) {
+        char text[64] = {0}, got[32] = {0};
+        const unsigned char *address = one->address;
+        inet_ntop(one->family, address + (one->family == 2 ? 4 : 8), text, sizeof text);
+        int fd = socket(one->family, 1, 0);
+        // SOL_SOCKET, SO_SNDTIMEO: nothing here may hang.
+        long limit[2] = {5, 0};
+        setsockopt(fd, 1, 21, limit, sizeof limit);
+        setsockopt(fd, 1, 20, limit, sizeof limit);
+        if (connect(fd, one->address, one->length))
+            printf("%s no %d\n", text, errno);
+        else if (read(fd, got, sizeof got - 1) > 0)
+            printf("%s got %s\n", text, got);
+        else
+            printf("%s silent\n", text);
+        close(fd);
+    }
+}
+
 static int run(int argc, char **argv, char **environment) {
     (void)environment;
     if (argc < 2)
         return 2;
     const char *what = argv[1];
+    if (what[0] == 'f' && what[1] == 'e' && argc > 3) {
+        fetch(argv[2], argv[3], argc > 4 ? (argv[4][0] == '4' ? 2 : 10) : 0);
+        return 0;
+    }
     if (what[0] == 'c')
         calls(argc - 2, argv + 2);
     else if (what[0] == 'l' && argc > 2)

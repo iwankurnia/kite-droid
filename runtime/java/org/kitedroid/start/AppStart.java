@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.TimeZone;
 import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
+import org.kitedroid.services.ConnectivityHandler;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
 import org.kitedroid.window.FrameClock;
@@ -161,6 +162,10 @@ public final class AppStart {
 
     /** The activities of the app, from the moment it is bound. */
     /** The window service's side of the process. */
+    public ConnectivityHandler connectivity() {
+        return registry.connectivity();
+    }
+
     public WindowSession windows() {
         return registry.windows();
     }
