@@ -5,7 +5,7 @@ FROM docker.io/library/debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774
 RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
         openjdk-21-jdk-headless gcc libc6-dev make pkg-config python3 python3-gi python3-pytest \
-        shellcheck erofs-utils e2fsprogs unzip aapt binutils ca-certificates >/dev/null \
+        bubblewrap strace shellcheck erofs-utils e2fsprogs unzip aapt binutils ca-certificates >/dev/null \
     && rm -rf /var/lib/apt/lists/* \
     && wheel=ruff-0.17.8-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl \
     && pypi=https://files.pythonhosted.org/packages \

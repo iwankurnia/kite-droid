@@ -4,5 +4,6 @@ RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
         sway grim wtype wlr-randr xwayland dbus pipewire wireplumber xdg-desktop-portal \
         xdg-desktop-portal-gtk xdg-desktop-portal-wlr gir1.2-gtk-4.0 python3-gi tesseract-ocr \
-        tesseract-ocr-eng fonts-dejavu-core python3-pytest libgl1-mesa-dri libegl-mesa0 >/dev/null \
+        tesseract-ocr-eng fonts-dejavu-core python3-pytest libgl1-mesa-dri libegl-mesa0 \
+        bubblewrap >/dev/null \
     && rm -rf /var/lib/apt/lists/*

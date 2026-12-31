@@ -61,7 +61,9 @@ def test_what_is_taken_away_is_said(changes, name, state, words):
     ("changes", "words"),
     [
         ({"namespaces_switched_off": True}, "max_user_namespaces"),
-        ({"apparmor_restricts": True}, "AppArmor"),
+        ({"apparmor_restricts": True}, "package for Ubuntu"),
+        ({"apparmor_restricts": True, "own_bwrap": True}, "/etc/apparmor.d/kite-droid"),
+        ({"apparmor_restricts": True, "own_bwrap": True, "own_profile": True}, "apparmor_parser -r"),
         ({}, "container"),
     ],
 )

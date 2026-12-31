@@ -61,14 +61,13 @@ def at_least(level: str, wanted: str) -> bool:
 class Listener:
     """Receives at `path` and hands every entry to `write`, from its own two threads."""
 
-    def __init__(self, write: Callable[[Entry], None], path: Path = SOCKET) -> None:
+    def __init__(
+        self, write: Callable[[Entry], None], path: Path = SOCKET, ready: socket.socket | None = None
+    ) -> None:
+        """`ready` is a socket that somebody else has bound, such as a box's."""
         self.write = write
-        self.path = path
-        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER)
-        path.unlink(missing_ok=True)
-        self.socket.bind(str(path))
-        path.chmod(0o666)
+        self.path = None if ready else path
+        self.socket = ready or self.bind(path)
         self.socket.setblocking(False)
         # Written to when it is time to stop: the receiver then takes what is there and ends.
         self.stop_reading, self.stop_writing = os.pipe()
@@ -78,6 +77,15 @@ class Listener:
         ]
         for thread in self.threads:
             thread.start()
+
+    @staticmethod
+    def bind(path: Path) -> socket.socket:
+        bound = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        bound.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER)
+        path.unlink(missing_ok=True)
+        bound.bind(str(path))
+        path.chmod(0o666)
+        return bound
 
     def drain(self) -> None:
         with contextlib.suppress(BlockingIOError):
@@ -107,7 +115,8 @@ class Listener:
         self.socket.close()
         os.close(self.stop_reading)
         os.close(self.stop_writing)
-        self.path.unlink(missing_ok=True)
+        if self.path:
+            self.path.unlink(missing_ok=True)
 
 
 def run(command: list[str], write: Callable[[Entry], None], path: Path = SOCKET) -> int:

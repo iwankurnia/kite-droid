@@ -124,10 +124,19 @@ class Engine:
         line += ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
         # T6: without a network of the desktop's, only 10 log messages may wait, and liblog drops the next.
         line += ["--sysctl", "net.unix.max_dgram_qlen=512"]
-        # User 0 inside, which without root is the person outside: bionic takes the property file only from
-        # user 0.
+        # User 0 inside, which without root is the person outside. What Android runs in it takes an app's
+        # number, 10100, in a user space of its own, and the kernel lets user 0 be mapped into another only
+        # by who holds this one capability. It is about marking files in this container, nothing else.
+        line += ["--cap-add", "SETFCAP"]
         line += ["--user", "0:0", "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1"]
         return [*line, "--name", name] if name else line
+
+    def boxes(self) -> list[str]:
+        """What an app's own box needs to be made inside a container. The kernel lets a new space for
+        processes have its `/proc` only where nothing of the present one is covered up, and an engine covers
+        some of it. The process in the container stays without rights: what is uncovered is what every
+        program of the person's sees."""
+        return ["--security-opt", "unmask=ALL"]
 
     def prepare_command(self, image: str, root: Path) -> list[str]:
         """For platform/prepare.py: it sees the repository, and may write cache/prepared alone."""
@@ -153,15 +162,19 @@ class Engine:
         picture: Path | None = None,
         desktop: dict[str, Path] | None = None,
         gpu: bool = False,
+        boxes: bool = False,
     ) -> list[str]:
         """A container that Android runs in. It sees the folders of the repository in `shown` (all of it,
         unless told) and can change nothing but its own scratch folders.
 
         `package` is an app's file, shown at APP_PACKAGE: that one file and nothing else of its folder.
         `picture` is a file that may be written, at APP_PICTURE: that one file again.
+        `boxes` lets apps' own boxes be made in it.
         `settings` are further `NAME=value` for the environment.
         `desktop` are files or folders of the desktop's, by their place under DESKTOP_LIBRARIES."""
         line = self.sealed(name)
+        if boxes:
+            line += self.boxes()
         if gpu:
             line += self.chip()
         # A mount needs its source to be there.
@@ -256,6 +269,10 @@ def build_image(engine: Engine, root: Path, kind: str) -> str:
     return image
 
 
+# Sealed containers with Android in them: the image each is of, and whether apps' own boxes are made in it.
+WITH_ANDROID = {"android": ("build", False), "box": ("build", True), "desk-android": ("desk", True)}
+
+
 def command_line(
     engine: Engine,
     command: list[str],
@@ -268,19 +285,18 @@ def command_line(
 ) -> list[str]:
     """What starts that container, its image and the writable folders made ready.
 
-    `kind` is one of DOCKERFILES, or `android`: the build image with Android in it, sealed.
+    `kind` is one of DOCKERFILES or of WITH_ANDROID.
     """
-    # "desk-android" is no image of its own, but the desktop's with Android in it.
-    image = build_image(engine, root, {"android": "build", "desk-android": "desk"}.get(kind, kind))
+    of, boxes = WITH_ANDROID.get(kind, (kind, False))
+    image = build_image(engine, root, of)
     for folder in WRITABLE:
         # Made here, so that the engine does not make them as another user (T40).
         (root / folder).mkdir(exist_ok=True)
-    if kind == "desk-android":
+    if kind in WITH_ANDROID:
         prepared, desktop = prepared_folder(engine, root), desktop_files(root)
-        return engine.android_command(image, command, root, prepared, name=name, desktop=desktop, gpu=gpu)
-    if kind == "android":
-        prepared, desktop = prepared_folder(engine, root), desktop_files(root)
-        return engine.android_command(image, command, root, prepared, name=name, desktop=desktop, gpu=gpu)
+        return engine.android_command(
+            image, command, root, prepared, name=name, desktop=desktop, gpu=gpu, boxes=boxes
+        )
     return engine.run_command(image, command, root, typed, online, gpu, name)
 
 
@@ -468,16 +484,17 @@ def fetched_apps(root: Path = ROOT) -> list[tuple[dict, Path]]:
 
 
 def draw_app(engine: Engine, running: list[Running], image: str, run_id: str, apk: Path, into: Path) -> dict:
-    """One app draws its first screen, as `kd run APP.apk --picture` has it: a container of its own, with no
-    network, no capability and that one file, read-only. What it said is kept beside the picture. A run whose
-    name ends in PROCESSOR gets no graphics chip."""
+    """One app draws its first screen in its own box, as on a desktop, and that in a container of its own,
+    with no network, no capability and that one file, read-only. What it said is kept beside the picture. A
+    run whose name ends in PROCESSOR gets no graphics chip."""
     prepared = prepared_folder(engine, ROOT)
     written = into / f"{run_id}.partial"
     written.touch()
     name = f"{PREFIX}app-{os.getpid()}-{run_id}"
-    inside = ["python3", "platform/logd.py", "--level", "W", "--", "platform/start.sh"]
-    start = ["org.kitedroid.Main", "--app", APP_PACKAGE, "--picture", APP_PICTURE]
-    shown = ("platform", "build", str(prepared.relative_to(ROOT)))
+    inside = ["python3", "tools/boxed.py", "--set", "KD_CALLS=1"]
+    inside += ["--package", APP_PACKAGE, "--picture", APP_PICTURE, run_id.removesuffix(PROCESSOR)]
+    start = ["org.kitedroid.Main", "--app", "@app", "--picture", "@picture"]
+    shown = ("platform", "host", "tools", "build", str(prepared.relative_to(ROOT)))
     line = engine.android_command(
         image,
         [*inside, *start],
@@ -486,8 +503,8 @@ def draw_app(engine: Engine, running: list[Running], image: str, run_id: str, ap
         shown,
         name,
         apk,
-        ("KD_CALLS=1",),
-        written,
+        picture=written,
+        boxes=True,
         **drawing(ROOT, not run_id.endswith(PROCESSOR)),
     )
     began = time.monotonic()
@@ -580,6 +597,8 @@ def test(arguments: argparse.Namespace) -> int:
         return try_distros()
     # They take longest, so they have a container to themselves.
     apps = "tests/runtime/test_app.py"
+    escapes = "tests/runtime/test_box_escape.py"
+    others = ["tests/runtime", f"--ignore={apps}", f"--ignore={escapes}"]
     tests = [
         Part(
             "tests",
@@ -587,16 +606,23 @@ def test(arguments: argparse.Namespace) -> int:
         ),
         Part(
             "Android tests",
-            [*pytest, "tests/runtime", f"--ignore={apps}", "-m", "in_android and not needs_gpu", *pick],
+            [*pytest, *others, "-m", "in_android and not needs_gpu", *pick],
             android,
         ),
         Part(
             "graphics chip tests in Android",
-            [*pytest, "tests/runtime", f"--ignore={apps}", "-m", "in_android and needs_gpu", *pick],
+            [*pytest, *others, "-m", "in_android and needs_gpu", *pick],
             android,
             RENDER_NODE.exists(),
         ),
         Part("app tests", [*pytest, apps, *pick], android),
+        # The chip is there to see that the box shows no more of it than it should.
+        Part(
+            "ways out of the box",
+            [*pytest, escapes, *pick],
+            "box" if ANDROID_SYSTEM.is_dir() else "build",
+            RENDER_NODE.exists(),
+        ),
         Part(
             "apps in windows",
             [*pytest, *IN_WINDOWS, "-s", *pick],

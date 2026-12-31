@@ -24,9 +24,8 @@ import java.util.stream.Stream;
  */
 public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> filters, Grants grants) {
     /**
-     * The first number Android gives an app. It is only what the app is told, here and by {@code getuid}
-     * (runtime/native/binder.c): the process stays the container's user, 0, until M3.2 makes a box in which
-     * it really runs as this one (T24).
+     * The first number Android gives an app. The box runs it as this one (host/kitedroid/box.py), because
+     * Android lets number 0 do everything (T24).
      */
     public static final int UID = 10100;
 

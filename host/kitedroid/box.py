@@ -1,0 +1,382 @@
+"""The box that an app runs in: `bubblewrap` with nothing in it but what is listed here.
+
+docs/security.md says what each part is for. `arguments` turns a description into bubblewrap's words and
+touches nothing; `start` runs it.
+"""
+
+import os
+import platform
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import seccomp
+from .paths import Problem, check_app_id
+
+# Android gives its first app this number, and number 0 may do everything (T24).
+NUMBER = 10100
+# Our own copy, which Ubuntu's AppArmor profile is for (packaging/apparmor/kite-droid).
+OWN_BWRAP = Path("/usr/lib/kite-droid/bwrap")
+INSIDE = Path(__file__).with_name("box_inside.py")
+
+# Under /data: Android's linker refuses a library elsewhere (T57).
+LIBRARIES = "/data/kitedroid"
+JAR = "/kite/kite-droid.jar"
+LINK = "/kite/desktop"
+BOOT = "/data/boot"
+# Loaded before Android's own; platform/start.sh says what each is for, and has the same list.
+PRELOADED = ("binder", "memory", "window", "sensors", "bridge", "graphics")
+ENVIRONMENT = {
+    "ANDROID_ROOT": "/system",
+    "ANDROID_DATA": "/data",
+    "ANDROID_ART_ROOT": "/apex/com.android.art",
+    "ANDROID_I18N_ROOT": "/apex/com.android.i18n",
+    "ANDROID_TZDATA_ROOT": "/apex/com.android.tzdata",
+}
+# As in platform/start.sh, which says why.
+RUNTIME = (
+    "/system/bin/app_process64",
+    "-Xgc:CC",
+    f"-Ximage:{BOOT}/boot.art",
+    "-Xnorelocate",
+    f"-Dkitedroid.boot.image={BOOT}/boot.art",
+    "/system/bin",
+)
+
+# The app's own folder has these in it; the app sees them, and never the folder they lie in, so it cannot
+# replace one by a link. `lib` goes when packages are installed before they start (M3.3).
+DATA = {"user": "/data/user/0", "user_de": "/data/user_de/0", "lib": "/data/app-lib"}
+
+DEVICES = ("null", "zero", "random", "urandom")
+# What is in the box's memory and not on a disk may take this much.
+SCRATCH_BYTES = 64 * 1024 * 1024
+# Bionic counts the processors here; without these files it says one.
+PROCESSORS = ("online", "possible", "present")
+# By these Mesa knows the chip. Not the folder: the monitors' serial numbers are in there too.
+CHIP_FILES = ("vendor", "device", "subsystem_vendor", "subsystem_device", "revision", "class", "uevent")
+# Files and folders of /proc that tell of the computer and not of the box. Android refuses most of them to
+# apps too.
+HIDDEN_PROC = (
+    "cmdline", "config.gz", "consoles", "devices", "diskstats", "interrupts", "iomem", "ioports", "kallsyms",
+    "kcore", "key-users", "keys", "kmsg", "locks", "modules", "mtrr", "partitions", "sched_debug", "slabinfo",
+    "softirqs", "swaps", "sysrq-trigger", "timer_list", "vmallocinfo", "zoneinfo",
+)  # fmt: skip
+HIDDEN_PROC_FOLDERS = ("acpi", "asound", "bus", "driver", "dynamic_debug", "irq", "scsi", "sysvipc", "tty")
+
+READY_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class Limits:
+    """For all of the box together with systemd, for each process without it."""
+
+    memory: int = 2 * 1024**3
+    # Threads count as processes.
+    processes: int = 1000
+
+
+@dataclass(frozen=True)
+class Chip:
+    """The graphics chip's render node, and what the kernel says of it."""
+
+    node: Path
+    number: str
+    # The kind of its bus, and where the few files of CHIP_FILES lie.
+    bus: str
+    files: Mapping[str, Path]
+
+    @classmethod
+    def find(cls, node: Path) -> "Chip":
+        about = os.stat(node)
+        if not stat.S_ISCHR(about.st_mode):
+            raise Problem(f"{node} is not a device. Look with `kite-droid doctor`.")
+        number = f"{os.major(about.st_rdev)}:{os.minor(about.st_rdev)}"
+        device = Path("/sys/dev/char", number, "device")
+        files = {name: device / name for name in CHIP_FILES if (device / name).is_file()}
+        return cls(node, number, os.path.basename(os.path.realpath(device / "subsystem")), files)
+
+
+@dataclass(frozen=True)
+class Box:
+    app: str
+    # Folders with Android's parts, and the one that platform/prepare.py made.
+    system: Path
+    apex: Path
+    prepared: Path
+    # Our classes and libraries for Android's side.
+    jar: Path
+    libraries: Path
+    # The package: names under /data/app/<app>, and their files or folders.
+    package: Mapping[str, Path]
+    # The app's folder, with the subfolders of DATA.
+    data: Path
+    # The desktop's libraries: names under /host, and their files (hostlibs.py).
+    desktop: Mapping[str, Path] = field(default_factory=dict)
+    # The app's own socket of the desktop's side.
+    link: Path | None = None
+    chip: Chip | None = None
+    limits: Limits = Limits()
+    settings: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        check_app_id(self.app)
+
+    @property
+    def package_folder(self) -> str:
+        return f"/data/app/{self.app}"
+
+
+def class_paths(prepared: Path) -> dict[str, str]:
+    """BOOTCLASSPATH and DEX2OATBOOTCLASSPATH, as prepare.py wrote them."""
+    lines = (prepared / "environment").read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def environment(box: Box, paths: Mapping[str, str]) -> dict[str, str]:
+    """All of it: nothing of the desktop's own environment goes in."""
+    given = {**ENVIRONMENT, **paths, "CLASSPATH": JAR, "KD_NATIVE": LIBRARIES}
+    given["LD_PRELOAD"] = ":".join(f"{LIBRARIES}/libkd_{name}.so" for name in PRELOADED)
+    if box.link:
+        given["KD_SOCKET"] = LINK
+    return {**given, **box.settings}
+
+
+def _sys(chip: Chip | None) -> list[str]:
+    words = []
+    for name in PROCESSORS:
+        words += ["--ro-bind", f"/sys/devices/system/cpu/{name}", f"/sys/devices/system/cpu/{name}"]
+    if chip:
+        device = f"/sys/dev/char/{chip.number}/device"
+        for name, file in chip.files.items():
+            words += ["--ro-bind", str(file), f"{device}/{name}"]
+        # Only the link's last word is read. The empty folder is how libdrm finds the node's name.
+        words += ["--symlink", f"/sys/bus/{chip.bus}", f"{device}/subsystem"]
+        words += ["--dir", f"{device}/drm/{chip.node.name}"]
+    return words
+
+
+def _dev(box: Box, sockets: Path) -> list[str]:
+    words = ["--size", "65536", "--perms", "0755", "--tmpfs", "/dev"]
+    for name in DEVICES:
+        words += ["--dev-bind", f"/dev/{name}", f"/dev/{name}"]
+    if box.chip:
+        words += ["--dev-bind", str(box.chip.node), f"/dev/dri/{box.chip.node.name}"]
+    words += ["--ro-bind", str(box.prepared / "properties"), "/dev/__properties__"]
+    words += ["--ro-bind", str(sockets), "/dev/socket"]
+    return words
+
+
+def _data(box: Box) -> list[str]:
+    words = ["--size", str(SCRATCH_BYTES), "--perms", "0755", "--tmpfs", "/data"]
+    # Where the runtime keeps what it compiles; without it every start warns.
+    words += ["--dir", "/data/dalvik-cache/x86_64"]
+    words += ["--ro-bind", str(box.prepared / "boot"), BOOT]
+    words += ["--ro-bind", str(box.libraries), LIBRARIES]
+    for name, file in box.package.items():
+        words += ["--ro-bind", str(file), f"{box.package_folder}/{name}"]
+    for name, place in DATA.items():
+        words += ["--bind", str(box.data / name), f"{place}/{box.app}"]
+    return words
+
+
+def arguments(
+    box: Box,
+    paths: Mapping[str, str],
+    sockets: Path,
+    gate: int,
+    calls: int,
+    hidden: Sequence[str] = (),
+    hidden_folders: Sequence[str] = (),
+) -> list[str]:
+    """What bubblewrap is told. `sockets` is a folder made for this box, for the sockets that Android looks
+    for in /dev/socket. `calls` is a descriptor with the filter for system calls.
+
+    `gate` is one end of a pipe: bubblewrap copies what comes out of it, which is nothing, into /dev/binder,
+    and so waits there until the pipe is closed. The sockets are made in the meantime, and the limits set."""
+    words = ["--unshare-user", "--disable-userns", "--uid", str(NUMBER), "--gid", str(NUMBER)]
+    words += ["--unshare-pid", "--unshare-ipc", "--unshare-net", "--unshare-cgroup-try"]
+    words += ["--unshare-uts", "--hostname", "localhost"]
+    words += ["--cap-drop", "ALL", "--new-session", "--die-with-parent"]
+    words += ["--seccomp", str(calls)]
+    for source, place in (
+        (box.system, "/system"),
+        (box.apex, "/apex"),
+        (box.prepared / "linkerconfig", "/linkerconfig"),
+        (box.jar, JAR),
+    ):
+        words += ["--ro-bind", str(source), place]
+    if box.link:
+        words += ["--ro-bind", str(box.link), LINK]
+    for place, file in box.desktop.items():
+        words += ["--ro-bind", str(file), f"/host/{place}"]
+    words += _dev(box, sockets)
+    words += _data(box)
+    words += _sys(box.chip)
+    words += ["--proc", "/proc"]
+    for name in hidden:
+        # A device where devices do not count: it is there, and does not open.
+        words += ["--ro-bind", "/dev/null", f"/proc/{name}"]
+    for name in hidden_folders:
+        words += ["--tmpfs", f"/proc/{name}", "--remount-ro", f"/proc/{name}"]
+    # Late, so that what has to be waited for is made while bubblewrap does the rest.
+    words += ["--perms", "0444", "--file", str(gate), "/dev/binder"]
+    words += ["--remount-ro", "/dev", "--remount-ro", "/"]
+    words += ["--clearenv"]
+    for name, value in environment(box, paths).items():
+        words += ["--setenv", name, value]
+    return [*words, "--chdir", "/"]
+
+
+def bubblewrap() -> str:
+    if OWN_BWRAP.is_file():
+        return str(OWN_BWRAP)
+    if found := shutil.which("bwrap"):
+        return found
+    raise Problem("bubblewrap is missing, and no app runs without its box. Install the package `bubblewrap`.")
+
+
+def has_systemd(environment: Mapping[str, str] = os.environ) -> bool:
+    """Is there a systemd of the person's that can make a scope?"""
+    runtime = environment.get("XDG_RUNTIME_DIR", "")
+    return bool(runtime and shutil.which("systemd-run") and Path(runtime, "systemd/private").is_socket())
+
+
+def scope(app: str, limits: Limits) -> list[str]:
+    """The words before bubblewrap's that put it, and all it starts, under one limit. systemd-run becomes
+    the program it starts, and `env -i` takes away what only systemd-run needed."""
+    words = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--description=kite-droid: {app}"]
+    words += [f"--property=MemoryMax={limits.memory}", f"--property=TasksMax={limits.processes}"]
+    # Counted apart from memory: without it a greedy app fills the computer's swap instead.
+    words += [f"--property=MemorySwapMax={limits.memory // 2}"]
+    return [*words, "--", "env", "-i"]
+
+
+def _kernel_limits(limits: Limits) -> list[str]:
+    release = re.match(r"(\d+)\.(\d+)", platform.release())
+    # Before 5.14 all of the person's processes were counted together, and the box could not start.
+    counted = release and (int(release[1]), int(release[2])) >= (5, 14)
+    return [str(limits.memory), str(limits.processes if counted else 0)]
+
+
+def _in_memory(name: str, content: bytes) -> int:
+    fd = os.memfd_create(name)
+    os.write(fd, content)
+    os.lseek(fd, 0, os.SEEK_SET)
+    return fd
+
+
+@dataclass
+class Running:
+    """A started box. `log` receives Android's log messages, one in each datagram."""
+
+    process: subprocess.Popen
+    log: socket.socket
+    folder: tempfile.TemporaryDirectory
+
+    def close(self) -> None:
+        """Ends the box if it still runs. Safe to call twice."""
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+        self.log.close()
+        self.folder.cleanup()
+
+
+def make_data(folder: Path) -> None:
+    # Closed to the computer's other users. The app can open the folders below to everybody and put a
+    # set-user-ID program there, but not this one, which it never sees.
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o700)
+    for name in DATA:
+        Path(folder, name).mkdir(parents=True, exist_ok=True, mode=0o700)
+
+
+def start(
+    box: Box,
+    command: Sequence[str],
+    sockets: Path | None = None,
+    prefix: Sequence[str] = (),
+    change=lambda words: words,
+    **streams,
+) -> Running:
+    """Starts a command in the box, usually RUNTIME and a class with its arguments.
+
+    Call it from a thread that lives as long as the box: `--die-with-parent` goes by the thread. `sockets` is
+    the folder for the log's socket while the box runs. `prefix` goes before bubblewrap's own words. `change`
+    is for the tests that take a protection away. `streams` are `stdout` and `stderr`: a pipe or a file,
+    never a terminal."""
+    make_data(box.data)
+    program = [*prefix, bubblewrap()]
+    limits = ["0", "0"]
+    outside: dict[str, str] = {}
+    if not has_systemd():
+        limits = _kernel_limits(box.limits)
+    else:
+        program = [*scope(box.app, box.limits), *program]
+        wanted = ("PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+        outside = {name: os.environ[name] for name in wanted if name in os.environ}
+    folder = tempfile.TemporaryDirectory(prefix="box-", dir=sockets)
+    gate, gate_end = os.pipe()
+    told, tell = os.pipe()
+    ours, theirs = socket.socketpair()
+    given = [gate, tell, _in_memory("calls", seccomp.compiled())]
+    process = helper = None
+    try:
+        words = arguments(
+            box,
+            class_paths(box.prepared),
+            Path(folder.name),
+            gate,
+            given[2],
+            [name for name in HIDDEN_PROC if Path("/proc", name).is_file()],
+            [name for name in HIDDEN_PROC_FOLDERS if Path("/proc", name).is_dir()],
+        )
+        given.append(_in_memory("arguments", b"".join(f"{word}\0".encode() for word in change(words))))
+        # Not `-m`: this small program starts in half the time without the rest of ours.
+        inside = [sys.executable, "-I", "-S", str(INSIDE), f"{folder.name}/logdw", str(theirs.fileno())]
+        helper = subprocess.Popen([*inside, *limits], stdin=told, pass_fds=[theirs.fileno()], env={})
+        theirs.close()
+        process = subprocess.Popen(
+            [*program, "--info-fd", str(tell), "--args", str(given[3]), "--", *command],
+            stdin=subprocess.DEVNULL,
+            env=outside,
+            pass_fds=given,
+            **streams,
+        )
+        while given:
+            os.close(given.pop())
+        listening = _receive(ours)
+        helper.wait()
+    except BaseException:
+        # Before the gate opens, or the box would go on without its limits.
+        for one in (process, helper):
+            if one:
+                one.kill()
+                one.wait()
+        folder.cleanup()
+        raise
+    finally:
+        for fd in (*given, told, gate_end):
+            os.close(fd)
+        ours.close()
+        theirs.close()
+    return Running(process, listening, folder)
+
+
+def _receive(ours: socket.socket) -> socket.socket:
+    ours.settimeout(READY_SECONDS)
+    try:
+        said, fds, _, _ = socket.recv_fds(ours, 1000, 1)
+    except TimeoutError:
+        said, fds = b"it was not ready in time", []
+    if not fds:
+        why = said.decode(errors="replace") or "its helper ended"
+        raise Problem(f"The app's box could not be made: {why}. `kite-droid doctor` looks for the reason.")
+    return socket.socket(fileno=fds[0])

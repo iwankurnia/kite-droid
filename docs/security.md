@@ -1,0 +1,110 @@
+# What the box protects, and what it does not
+
+Every app runs in a box of its own: `bubblewrap`, without root (`host/kitedroid/box.py`). This page says who is
+protected from whom, what is not covered, and why each part is there. `tests/runtime/test_box_escape.py` tries each
+way out from inside, and shows that it opens when its protection is taken away (HANDOFF names the few without that).
+
+## Who is protected from whom
+
+An app is not trusted, and neither is a package. We assume the worst: the app runs machine code of its own choosing
+in its own process, so everything loaded there (our Java, our native code, the desktop's Mesa) is under its control.
+
+| Protected | From the app |
+|---|---|
+| The person's files, passwords, windows, clipboard, sound, camera | not in the box; only what the desktop's side hands over, after its own checks |
+| Other apps and their data | each app has a box; only its own folder is in it |
+| The desktop's programs and services | no display, session bus or PipeWire socket, no abstract socket, no process number |
+| The computer's settings, devices and other users | no capability, no root, no device but the graphics chip's render node |
+| The rest of the computer from a greedy app | limits on memory and processes |
+
+**The checks are outside.** What we changed inside the app's process (`runtime/native`, the services in Java) makes
+Android work. It protects nothing: the app can undo it. That includes the `fstat` that vouches for the settings file
+(T56).
+
+## What is not covered
+
+- **A fault in the kernel.** All boxes share the computer's kernel. The call filter makes the part of it that an app
+  reaches smaller; it does not make it free of faults. Neither does it look at what a permitted call is given, but for the few rules below.
+- **A fault in the graphics driver.** The app talks to the chip's kernel driver directly, through the render node, as
+  every desktop program does. It is the largest thing in the box that can be attacked. An app without the chip
+  (setting `chip`) does not have the node.
+- **A fault in the desktop's side,** which reads what the app sends (`docs/PROTOCOL.md`).
+- **What the computer looks like.** The app can tell the processor, the chip, the kernel's version, how long it has
+  been running and how busy it is. We do not hide that it is not a phone (D12).
+- **Names of folders.** The kernel lists in `/proc/self/mountinfo` where on the disk each part of the box lies. So an
+  app can read the path of its own data folder, and with it the name of the person's home folder. The kernel has no
+  way to leave that out, and nothing can be opened with it.
+- **What an app does with what it was given:** once a file, the camera or the network is handed over, it may send
+  it anywhere.
+- **Using up the disk.** An app's data folder has no limit of its own.
+- **Apps against each other through the chip or the processor** (timing).
+
+## The parts, and why
+
+| Part | Why |
+|---|---|
+| Nothing is there unless listed | The box starts empty. A path that somebody forgot is missing, not open |
+| Own user space, number 10100 | Android lets user 0 do everything (T24). Only that one number exists inside, and it is the person outside, with no more rights than the person |
+| Own names (mounts) | The home folder, other apps' folders and `/run` with the sockets are not there |
+| Own processes | No other program can be seen, signalled or traced. When the box's first process ends, the kernel ends all others |
+| Own network | Abstract sockets, X11's among them, belong to the network space and need no file: sharing it would open the display. Until M3.6 there is only the box's own `lo` |
+| Own IPC, host name and control groups | Shared memory of other programs, and the computer's name, are not there |
+| No capabilities, `no_new_privs` | No program in the box can gain rights, not even a set-user-ID one |
+| No further user space (`--disable-userns`, and the filter) | A new user space brings all capabilities *inside it*, and with them the parts of the kernel where most holes of the last years were |
+| Read-only everywhere but the app's own folder | The app cannot change Android, our code, or its own package. ART refuses code that its process may write (T61) |
+| Only subfolders of the app's folder are shown writable | It cannot put a link in place of the folder that the next box is made from |
+| `/dev` with four devices and the render node | No terminal, no input device, no disk, no camera. `/dev/binder` is an empty file: the real one is never there |
+| `/proc` of its own | Files that tell of the computer and not of the box (`HIDDEN_PROC` in `box.py`) cannot be opened |
+| `/sys` file by file | Mesa finds the chip by a few small files. The whole folder also has the monitors' serial numbers |
+| Clean environment, given to `bwrap` too | The box's first process is `bwrap`, and the app can read its environment and its command line. So it gets an empty environment and its arguments through a pipe-like file, not on the command line |
+| No descriptor but 0, 1 and 2 | An open file or socket works whatever the box forbids. Input is `/dev/null`; output is a pipe or file of the starter's, never a terminal |
+| `--new-session` | Typing into the terminal that started it (`TIOCSTI`) |
+| `--die-with-parent` | No box outlives the program that looks after it |
+| `bwrap` stays the box's first process | It collects ended children and does no more than that. As first process the app itself would get no default signals: `abort()` would not end it. So no `--as-pid-1`, and no program of our own |
+| Limits | A systemd scope of the person's: memory, swap and processes of the whole box. Without systemd, limits of the kernel for each process. For memory that is a guard against accidents only: it counts each process alone, and the kernel does not count memory that is laid over a reserved place, which Android's own allocator does |
+
+The box has two sockets. `/kite/desktop` leads to the desktop's side, which takes one connection there and then
+closes the door. `/dev/socket/logdw` takes log messages. It is made for this box by a short helper of ours
+(`box_inside.py`) before the app runs, within the box's own network space, because the number of messages that may
+wait is set there (T6).
+
+## System calls
+
+The filter (`host/kitedroid/seccomp.py`) is a list of what is allowed. A call that is on no list does not exist
+(`ENOSYS`), so libraries fall back to an older one. A call that we know and refuse says `EPERM`. Android itself ends
+the process in both cases; we are milder, because the desktop's own libraries run in there as well.
+
+**Allowed** are the calls that Android allows its apps (`SYSCALLS.TXT` and the allow lists of its C library, for this
+version) without those below, and the older spellings of the same calls that glibc uses (`mkdir` beside `mkdirat`).
+
+**Refused though Android allows them,** because nothing here needs them: `ptrace`, `bpf`, `perf_event_open`,
+`userfaultfd`, `pidfd_getfd`, `setns`, `unshare`, `pivot_root`, `quotactl`, `modify_ldt`, `capset`, `setresuid`,
+`setresgid`. An app's own crash reporter that uses `ptrace` finds nothing out; ours must not need it either (M3.5).
+
+**Looked at more closely**
+
+| Call | Rule |
+|---|---|
+| `clone` | without any flag for a new space. `clone3` does not exist: a filter cannot read its flags, and both C libraries then use `clone` |
+| `socket` | Unix, IPv4, IPv6, and netlink for routes. Not Bluetooth, `vsock` (which leads out of a virtual machine) or the kernel's rarer kinds |
+| `ioctl` | not the three that type into, or change, a terminal |
+| `personality` | asking for it, and the ordinary one |
+
+**The other ways into the kernel are closed.** x86-64 has two more tables of calls: the 32-bit one (`int 0x80`) and x32
+(numbers from 2³⁰). A filter that looks only at the number would let a refused call through there. Ours looks at the table
+first, and in both of them no call exists.
+
+**Allowed because one app needed it: nothing.** With the ten real apps and Organic Maps, each up to its first screen
+(2027-01-01), three calls were refused, and all of them by design: `userfaultfd` (ART asks once whether it is there), `clone3` (glibc,
+once), and `kcmp`, by which Mesa asks whether two open files are the same; it then takes them for different. An app that is
+used for longer may meet others: add a call here only with its app and its reason.
+
+To see what is refused while an app runs, there is a development mode that lists refused calls with their number of times:
+`tools/boxed.py --refused FILE`. It uses `strace`, so it is slow, and only for our own containers.
+
+## Ubuntu and AppArmor
+
+Ubuntu lets only programs with an AppArmor profile make user spaces. Our package brings its own copy of `bwrap` at
+`/usr/lib/kite-droid/bwrap` with the profile `packaging/apparmor/kite-droid`, and leaves the system's `bwrap` as it is. `kite-droid doctor` says when the
+profile is missing. The profile gives that one program the right that every program has on Debian, Fedora and Arch, and with it
+anybody who can start it.

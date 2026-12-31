@@ -43,8 +43,6 @@ int dup(int fd);
 int usleep(unsigned microseconds);
 _Noreturn void _exit(int status);
 int pause(void);
-unsigned getuid(void);
-unsigned geteuid(void);
 long syscall(long number, ...);
 
 // sys/prctl.h

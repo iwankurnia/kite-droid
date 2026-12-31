@@ -2,7 +2,7 @@
 
 **Read this first. Keep it short: replace the state below, add one entry to the log.**
 
-## State (2026-12-31)
+## State (2027-01-01)
 
 - The proof is finished; its source is in `proof/`. The Android files, apps and containers it used were deleted. `proof/README.md` says how to rebuild it.
 - The design and the plan are written. **The runtime starts** (M1.2, M1.3): `tools/kd build`, then `tools/kd run --class org.kitedroid.Main`; `platform/` makes what Android needs beside its files, once, into `cache/prepared/`. `tools/kd` (M0.1) builds and tests in a container, and checks style and our own rules (M0.2). `tools/kd fetch` gets the pinned parts and unpacks Android into `cache/android/` (M0.3). `tools/kd build` compiles our Java into `build/kite-droid.jar` and lists what it needs from Android in `build/api.txt` (M0.4). It also compiles C on both sides (M0.5): `build/native/` against Bionic, `build/bridge/` in a second image with Debian 12's glibc 2.36, which `tools/glibc_check.py` then holds it to. `tests/desk/` has the hidden test desktop (M0.6): a headless sway in its own image, with someone who looks, reads, presses and types. **M0 is complete.** M1.5: **an app starts** up to `Application.onCreate`: `tools/kd run build/tests/hello.apk --until application`; `start/AppStart` does it in two halves, `prepare()` (knows no app) and `bind(apk)`. M1.1: `Hidden` is the one way to private members. M1.4: every system service exists for Java (`services/`): a handler answers what docs/SERVICES.md says must be answered, for display, input, locale, users, storage, thermal and autofill; the rest is empty and counted. M1.6: **screens** open, close, answer and are made anew as on Android, within the app: `kd run APP.apk` now opens the app's first screen and ends when the last one closes (`--until screen` ends once it is resumed). `screens/LaunchRules` decides (plain Java), `screens/ScreenStack` drives the life cycle with Android's own `ClientTransaction`s. M1.7: **an app draws its first screen.** `kd run APP.apk --picture out.png`. The window is Android's real `ViewRootImpl` with a stand-in window session (`services/WindowHandler`); there is no surface (`runtime/native/window.c`), so `window/PictureWindow` draws the views into a bitmap. `start/Changes` sets compatibility changes by the app's target version. A permission request is answered at once, what is held granted and the rest refused (`ScreenStack.answerPermissions`); there are no sensors (`runtime/native/sensors.c`).
@@ -13,7 +13,7 @@
 - Java tests that need Android are `tests/runtime/java/*Test.java`, each in the package of what it tests; `tests/runtime/app/AppTest.java` checks what Android tells a bound app (`test_app.py`). The fixture `java_in_android` compiles such tests.
 - Our test apps are `tests/apps/*/`, built by `tests/apps/build.py` into `build/tests/`, signed with a key that is thrown away. **Nothing an app writes is kept**: its folders are scratch ones inside the container (M3).
 - **D8 accepts the classes jar as `--lib`**, without a warning; `javac --release 17` takes it on the class path.
-- `tools/kd test` runs its nine parts at the same time (three inside Android, as `kd run` is: sealed, no network, no capability) and prints each whole, in a fixed order; the real apps, if downloaded, draw their pictures before that. `tools/kd test java` runs the Java tests alone.
+- `tools/kd test` runs its eleven parts at the same time (four inside Android, as `kd run` is: sealed, no network, no capability) and prints each whole, in a fixed order; the real apps, if downloaded, draw their pictures before that. `tools/kd test java` runs the Java tests alone.
 - In `cache/downloads/`: `system.img`, `product.img` (not unpacked yet; M3.7), `manifest.xml`, `sbom.spdx.json`, `android-classes.jar`, `r8.jar`, `aapt2.jar`, `apksig.jar`.
 - **`tools/kd clean` deletes the downloads too** (1.7 GB). Google deletes old builds, so a checked copy of the first four files is in the owner's home folder, in `kite-droid-backup/android-17174557/`. Put them back into `cache/downloads/` and `tools/kd fetch` accepts them. The copy is on the same disk: it does not protect against a disk failure. Do not change or delete it.
 - A test that needs Android's files is marked `needs_android`, one that needs the graphics chip `needs_gpu` (`tests/conftest.py`). `ruff`'s rules are the pinned version's own defaults.
@@ -118,11 +118,23 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **Seen on the owner's laptop:** GTK 4 is there, its Python typelib (`gir1.2-gtk-4.0`) is not, so `doctor` says MISSING and the desktop helper cannot open windows outside the containers
 - **Not tried:** a real Ubuntu with AppArmor's limit, a real desktop without portals or PipeWire, rootless Docker
 
+## The box (M3.2)
+
+- [security.md](security.md) says what it protects and what not. `box.py` builds bubblewrap's words from a `Box` and starts it; `box_inside.py` is the short helper that sets the limits and makes the log's socket within the box's own network; `seccomp.py` is the filter for system calls.
+- **An app really is 10100 now**, in `kd run` too (`start.sh` takes the number itself). The settings file still has to look like user 0's: `binder.c` answers `fstat` for that one file (T56). `getuid`'s stand-in is gone.
+- `tools/boxed.py ID CLASS ...` runs a class in the real box inside `kd`'s containers; `--refused FILE` lists the system calls that were refused. The real apps, their windows and the ways out of the box (`tests/runtime/test_box_escape.py`) go through it. `kd run APP.apk` still uses `start.sh`, without the box: it does not know the app's id beforehand.
+- **`kd`'s containers changed:** those with Android have the capability `SETFCAP` (to map 10100), those where boxes are made also `unmask=ALL` (to give a box its own `/proc`). Podman's words; real Docker would want `systempaths=unconfined`.
+- **Start time:** 46 ms more than without the box; the limit is 50 ([MEASUREMENTS.md](MEASUREMENTS.md)).
+- **A box failed to start once**, in the first full run and not explained: in `test_no_other_process_is_seen_or_reached`, in the case *without* a process space of its own, bubblewrap ended before the box was ready. What bubblewrap said was not kept then; the tests print it now. It did not come back in some 1,450 starts under load, 640 of them of the real box. If it does, read that output first
+- **For M3.3:** a package is shown as `Box.package`, names under `/data/app/<id>`; drop `lib` from `box.DATA` once libraries are unpacked at the install. **For M3.4:** call `box.start` from a thread that lives as long as the app, hand `Running.log` to `logd.Listener`, and give `stdout` a pipe or file. **For M3.6:** the box has only `lo`; the filter allows IPv4, IPv6 and netlink for routes.
+- **Tried by hand on the laptop, outside a container** (2027-01-01, a shell in the box, no window): the systemd scope holds the box to its memory, swap and processes, a box over its memory is ended and gone in 0.05 s, and the host name is `localhost`. No test covers it: engines have no systemd and refuse the name
+- **Not tried, because it means something only outside a container:** Ubuntu with its AppArmor limit (the profile's syntax was checked with Ubuntu 24.04's own parser), a graphics chip other than Intel's
+
 ## Next
 
-- Run `tools/plan.py next`. **M3.2 (the box) is Opus's**
-- **What runs today:** `platform/start.sh` starts Android in the test container, `python3 -m kitedroid.daemon --app SOCKET ID TITLE` is the desktop's side, and `KD_SOCKET` joins them (`tests/desk/test_app_window.py` `open_app`). `kite-droid run` has to do both, sealed off
-- **For M3.2:** see the notes above on `getuid`, the log socket (T6) and compressed native libraries. **For M3.3:** unpack those libraries, then look at Organic Maps' map view, which keeps M2.7 "doing"
+- Run `tools/plan.py next`
+- **What runs today:** `platform/start.sh` starts Android in the test container, `python3 -m kitedroid.daemon --app SOCKET ID TITLE` is the desktop's side, and `tools/boxed.py` starts an app in its box beside it (`tests/desk/test_app_window.py` `open_app`). `kite-droid run` has to do both, sealed off
+- **For M3.3:** unpack those libraries, then look at Organic Maps' map view, which keeps M2.7 "doing"
 - **M8 (memory) is skipped for now**, on the owner's word; **M9 follows M7**
 
 ## Waiting for the owner
@@ -143,8 +155,7 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **Services, receivers and pending intents** are not there: with the last screen the app ends, whatever else it wanted to do (M7). K-9 Mail's first launch waits for one
 - **One wake-up every 30 s while a screen is open**, from a thread of Android's tracing (`TracingMuxer`) that looks for a tracing service there is none of; most likely started by ProtoLog
 - **Compressed native libraries are not unpacked** (Organic Maps stops there; M3), and `uses-library` is not filled in (`sharedLibraryFiles`)
-- **Under `kd run` some twenty error lines `Found user/group name ... in '/etc/passwd'`** appear since the number is 10100: Bionic reads the container's file. The box (M3.2) has none
-- **The `getuid` stand-in in `binder.c` came with M1.5**, though M1.3 left it to M3.2: without it the app is user 0 and holds every permission (T24)
+- **Under `kd run` some twenty error lines `Found user/group name ... in '/etc/passwd'`** appear: Bionic reads the container's file. The box has none
 - **`api.txt` holds what our code calls, not what it overrides or has to implement.** Handlers are checked against the running interfaces at every start (M1.4). Other overrides (`Binder.queryLocalInterface`) and callbacks are not
 - **Every read of a setting logs an error** (`Failed to find provider info for settings`): the activity service gives no provider yet (M7; M1.6 did not include it). Opening a screen reads some twenty. Android answers with the default
 - **An unanswered `float` is 0**, as the step says; the proof answered 1. If animations stand still once there are windows (M2), look at the window service's scales
@@ -152,10 +163,9 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **The bridge was tried with Intel's chip and without one.** NVIDIA's EGL opens more libraries by name than its files say they need, and `hostlibs.py` does not list those. Lists of drivers that name an absolute path (NixOS) are found, but the path does not exist in the box
 - **Only the tests in `tests/desk/` and `tests/runtime/` get the graphics chip**, for those marked `needs_gpu`
 - **On the hidden desktop the document portal does not work** (no FUSE in the container), and screen sharing was not tried, with or without the chip
-- **`tools/kd test` takes 70 to 80 s** with the ten apps downloaded (`kd test apps` alone 18 s, three apps at a time). Without them that part says it is skipped, and why. A look at the desktop's screen costs about 0.8 s: 0.2 s to see that it is still, 0.5 s to read it
+- **`tools/kd test` takes three and a half minutes** (2027-01-01; it was 70 to 80 s when this was first written, and nobody looked why it grew) with the ten apps downloaded (`kd test apps` alone 18 s, three apps at a time). Without them that part says it is skipped, and why. A look at the desktop's screen costs about 0.8 s: 0.2 s to see that it is still, 0.5 s to read it
 - **Images take about twice their size** under rootless Podman, which keeps a copy with other owners for `--userns=keep-id`
 - `.github/workflows/check.yml` has never run: it assumes the hosted Ubuntu 24.04 runner has a Podman that works without root
-- the proof ran in a rootless Docker container; `bubblewrap` was never tried (M3.2)
 - **M2.1 saw one Intel chip only.** AMD and NVIDIA were not there to try. NVIDIA's own driver may not wait by itself for a picture that is still being drawn: a fence has to come with it (M2.4), and GTK 4.18's builder has no place for one
 - **M2.1 ran on an unreal screen** of about 62 Hz: no real monitor, no several windows on top of each other, no resizing, no window moving between screens. On X11 GTK gives no presentation times, so there "shown" means painted. A server of X11 alone (Xorg) was not tried, only Xwayland
 - compiling against Android 17's real classes was never tried; the proof used an old set and home-made stubs. The jar was looked into: it holds the hidden classes the proof used (M0.4)
@@ -191,3 +201,4 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** M2.7: `InnerSurfaces.java`, `Layers`, `native_window.c`, `crop` in the protocol, buffers given back by the desktop alone; T99 to T103. The full run found the last of them, in M2.4's driver: an old picture that came back in a `TextureView` after a change of size. Shattered Pixel Dungeon pinned as the eleventh app.
 - **2026-12-31** M2.8: `TextInput.java`, `Pointer.java`, `InputMethodHandler`, `entry.py`, `theme.py`, `test_text.py`; title, cursor, field and `background` messages with their checks; hover; the slower clock for a long-hidden app. An unfinished composed letter stayed beside the finished one (`´é`): GTK empties the composing before it commits, so an empty one now removes it.
 - **2026-12-31** M3.1: `host/kite-droid`, `cli.py`, `paths.py`, `settings.py`, `doctor.py`, `doctor_check.py`. A portal without a desktop backend offers none of the interfaces we use, so `doctor` tells "no service" from "offers none".
+- **2027-01-01** M3.2: the box. 37 checks from inside. Each way out was also tried with its protection taken away, and then worked; only the lists of devices and `/sys` files, the empty network and the user, process, network and mount spaces' numbers were compared without that. Eleven real apps start in it; nothing had to be allowed for one app alone. The start grew by 46 ms, about a third of it from showing 88 files of the desktop's libraries one by one. Text recognition now gets one thread in tests (`tests/conftest.py`): its own threads had made a desktop test run out of time twice.

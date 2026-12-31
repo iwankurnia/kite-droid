@@ -21,6 +21,7 @@ from person import Person
 
 ROOT = Path(__file__).resolve().parents[2]
 HELLO = ROOT / "build/tests/hello.apk"
+HELLO_ID = "org.kitedroid.hello"
 # Longer than the ten seconds of a desktop's own program: a whole Android app starts.
 START = 40
 # A notice the app opens over its first screen and only its button closes, which covers the words.
@@ -37,20 +38,20 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def open_app(desk: Desk, apk: Path, title: str) -> int:
-    """Starts the helper and the app, and gives the app's process number."""
+def open_app(desk: Desk, app: str, apk: Path, title: str) -> int:
+    """Starts the helper and the app in its box, and gives the process number of the box's starter."""
     link = desk.folder / "app.sock"
     helper = ["env", f"PYTHONPATH={ROOT / 'host'}", "python3", "-m", "kitedroid.daemon"]
     desk.start([*helper, "--app", str(link), "org.kitedroid.App", title], name="helper")
     wait_for(link.exists, "the helper's socket")
-    return start_app(desk, apk, link)
+    return start_app(desk, app, apk, link)
 
 
-def start_app(desk: Desk, apk: Path, link: Path) -> int:
+def start_app(desk: Desk, app: str, apk: Path, link: Path) -> int:
     given = [f"{name}={os.environ[name]}" for name in ("KD_PREPARED", "KD_NATIVE", "CLASSPATH")]
-    start = ["platform/start.sh", "org.kitedroid.Main", "--app", str(apk)]
+    start = ["python3", "tools/boxed.py", "--level", "I", "--package", str(apk), "--link", str(link), app]
     desk.start(
-        ["env", *given, f"KD_SOCKET={link}", "python3", "platform/logd.py", "--level", "I", "--", *start],
+        ["env", *given, *start, "org.kitedroid.Main", "--app", "@app"],
         name="app",
         cwd=ROOT,
     )
@@ -112,7 +113,7 @@ def said(desk: Desk, text: str) -> None:
 
 def test_the_test_app_is_used_in_a_window(desk):
     you = Person(desk)
-    pid = open_app(desk, HELLO, "Hello")
+    pid = open_app(desk, HELLO_ID, HELLO, "Hello")
     wait_for_words(desk, ["Hello from kite-droid"])
 
     # Nothing is done: nothing runs. The first seconds belong to the start.
@@ -158,7 +159,7 @@ def numbers(desk: Desk, word: str) -> list[int]:
 
 def test_a_hidden_window_stops_drawing_and_goes_on_running(desk):
     you = Person(desk)
-    open_app(desk, HELLO, "Hello")
+    open_app(desk, HELLO_ID, HELLO, "Hello")
     you.press(*shows(you, "Start counting"))
     wait_for(lambda: len(numbers(desk, "drew")) > 5, "the count to be drawn")
 
@@ -219,7 +220,7 @@ class MadeUpDesktop:
 
 def test_two_fingers_pinch(desk):
     other = MadeUpDesktop(desk.folder / "app.sock")
-    start_app(desk, HELLO, desk.folder / "app.sock")
+    start_app(desk, HELLO_ID, HELLO, desk.folder / "app.sock")
     other.accept()
     hello = other.hear()
     other.send(id=hello["id"], ok=True, version=1, features=[], density=160, size=[360, 640])
@@ -275,7 +276,7 @@ def test_a_real_app_opens_a_window_with_its_words(phone_desk, app):
         pytest.skip("not fetched: tests/apps/fetch.py")
     if app.get("fails"):
         pytest.xfail(app["fails"])
-    open_app(desk, apk, app["name"])
+    open_app(desk, app["id"], apk, app["name"])
     if app["id"] in NOTICES:
         notice, button = NOTICES[app["id"]]
         wait_for_words(desk, [notice])

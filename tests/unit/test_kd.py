@@ -211,7 +211,7 @@ class TestCommandTest(unittest.TestCase):
     def ran(
         self,
         name: str | None,
-        codes: tuple[int, ...] = (0,) * 10,
+        codes: tuple[int, ...] = (0,) * 11,
         chip: bool = True,
         fetched: bool = True,
     ):
@@ -263,6 +263,7 @@ class TestCommandTest(unittest.TestCase):
                 ("android", False),
                 ("android", True),
                 ("android", False),
+                ("box", True),
                 ("desk-android", True),
                 ("desk", False),
                 ("desk", False),
@@ -275,21 +276,23 @@ class TestCommandTest(unittest.TestCase):
         self.assertTrue(asked[1][2].endswith(f"tests {ignored} -m not in_android"), asked[1][2])
         # The app tests, apart from the other tests inside Android, and between the two all of them.
         apps = "tests/runtime/test_app.py"
-        inside = f"tests/runtime --ignore={apps} -m in_android and"
+        escapes = "tests/runtime/test_box_escape.py"
+        inside = f"tests/runtime --ignore={apps} --ignore={escapes} -m in_android and"
         self.assertTrue(asked[2][2].endswith(f"{inside} not needs_gpu"), asked[2][2])
         self.assertTrue(asked[3][2].endswith(f"{inside} needs_gpu"), asked[3][2])
         self.assertTrue(asked[4][2].endswith(apps), asked[4][2])
-        self.assertTrue((ROOT / apps).is_file())
+        self.assertTrue(asked[5][2].endswith(escapes), asked[5][2])
+        self.assertTrue((ROOT / apps).is_file() and (ROOT / escapes).is_file())
         windows = "tests/desk/test_app_window.py"
         surfaces = "tests/desk/test_surfaces.py"
         text = "tests/desk/test_text.py"
-        self.assertTrue(asked[5][2].endswith(f"{windows} {surfaces} {text} -s"), asked[5][2])
+        self.assertTrue(asked[6][2].endswith(f"{windows} {surfaces} {text} -s"), asked[6][2])
         self.assertTrue(all((ROOT / file).is_file() for file in (windows, surfaces, text)))
-        self.assertTrue(asked[6][2].endswith("tests/apps -s"), asked[6][2])
+        self.assertTrue(asked[7][2].endswith("tests/apps -s"), asked[7][2])
         others = f"tests/desk --ignore={windows} --ignore={surfaces} --ignore={text} -m"
-        self.assertTrue(asked[7][2].endswith(f"{others} not needs_gpu"), asked[7][2])
-        self.assertTrue(asked[8][2].endswith(f"{others} needs_gpu"), asked[8][2])
-        self.assertEqual(asked[9][2], "python3 tools/java_test.py")
+        self.assertTrue(asked[8][2].endswith(f"{others} not needs_gpu"), asked[8][2])
+        self.assertTrue(asked[9][2].endswith(f"{others} needs_gpu"), asked[9][2])
+        self.assertEqual(asked[10][2], "python3 tools/java_test.py")
         self.assertTrue(self.pictures_taken)
         self.assertTrue(self.bridge_built)
 
@@ -311,20 +314,20 @@ class TestCommandTest(unittest.TestCase):
         self.assertFalse(any(gpu for _, gpu, _ in self.ran(None, chip=False)[1]))
 
     def test_a_failure_is_kept(self):
-        for failing in range(10):
-            codes = tuple(failing + 1 if part == failing else 0 for part in range(10))
+        for failing in range(11):
+            codes = tuple(failing + 1 if part == failing else 0 for part in range(11))
             with self.subTest(codes=codes):
                 self.assertEqual(self.ran(None, codes)[0], failing + 1)
 
     def test_a_name_picks_tests_wherever_they_are(self):
-        code, asked = self.ran("plan", (0, 5, 5, 5, 5, 5, 5, 5))
-        self.assertEqual((code, len(asked)), (0, 8))
-        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:7]))
-        self.assertEqual(asked[7][2], "python3 tools/java_test.py plan")
-        self.assertEqual(self.ran("desk", (5, 5, 5, 5, 1, 0, 5, 5))[0], 1)
+        code, asked = self.ran("plan", (0, 5, 5, 5, 5, 5, 5, 5, 5))
+        self.assertEqual((code, len(asked)), (0, 9))
+        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:8]))
+        self.assertEqual(asked[8][2], "python3 tools/java_test.py plan")
+        self.assertEqual(self.ran("desk", (5, 5, 5, 5, 5, 1, 0, 5, 5))[0], 1)
 
     def test_a_name_that_picks_nothing_is_not_a_pass(self):
-        self.assertEqual(self.ran("no_such_test", (5,) * 8)[0], 5)
+        self.assertEqual(self.ran("no_such_test", (5,) * 9)[0], 5)
 
 
 class AndroidContainerTest(unittest.TestCase):
@@ -351,9 +354,11 @@ class AndroidContainerTest(unittest.TestCase):
             ("--security-opt", "no-new-privileges"),
             ("--sysctl", "net.unix.max_dgram_qlen=512"),
             ("--user", "0:0"),
+            # Android runs as 10100 in a user space of its own, and the kernel asks for this one (T56).
+            ("--cap-add", "SETFCAP"),
         ):
             self.assertEqual(self.values(line, option), [value], option)
-        for word in ("--privileged", "--cap-add", "--device"):
+        for word in ("--privileged", "--device"):
             self.assertNotIn(word, line)
         volumes = self.values(line, "--volume")
         self.assertTrue(all(volume.endswith(":ro") for volume in volumes), volumes)
@@ -363,6 +368,10 @@ class AndroidContainerTest(unittest.TestCase):
         line = self.android(desktop={"lib/libEGL.so.1": Path("/usr/lib/libEGL.so.1.1.0")})
         self.assertIn("/usr/lib/libEGL.so.1.1.0:/host/lib/libEGL.so.1:ro", self.values(line, "--volume"))
         self.assertNotIn("--device", line)
+
+    def test_only_where_boxes_are_made_is_proc_uncovered(self):
+        line = self.android(boxes=True)
+        self.assertEqual(self.values(line, "--security-opt"), ["no-new-privileges", "unmask=ALL"])
 
     def test_the_chip_is_the_only_device_and_only_when_asked_for(self):
         self.assertEqual(self.values(self.android(gpu=True), "--device"), [str(kd.RENDER_NODE)])

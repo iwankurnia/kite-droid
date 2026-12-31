@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hostlibs
+from . import box, hostlibs
 
 KERNEL_NEEDED = (5, 9)
 GTK_NEEDED = (4, 14)
@@ -62,6 +62,8 @@ print(json.dumps(found))
 """
 # Makes a user namespace and then a network one, which takes rights in the first: Ubuntu's AppArmor allows the
 # first and refuses the second.
+# Where Ubuntu looks for packaging/apparmor/kite-droid.
+PROFILE = Path("/etc/apparmor.d/kite-droid")
 NAMESPACE_PROBE = f"""
 import ctypes, os, sys
 libc = ctypes.CDLL(None, use_errno=True)
@@ -83,6 +85,9 @@ class Facts:
     # Why no user namespace could be made, or nothing.
     namespaces_refused: str = ""
     apparmor_restricts: bool = False
+    # Our own copy of bwrap, and the AppArmor profile for it, as our packages install them.
+    own_bwrap: bool = False
+    own_profile: bool = False
     namespaces_switched_off: bool = False
     render_nodes: tuple[str, ...] = ("renderD128",)
     render_nodes_usable: tuple[str, ...] = ("renderD128",)
@@ -176,7 +181,8 @@ def _desktop() -> dict:
 
 def gather(environment: Mapping[str, str] = os.environ) -> Facts:
     libraries = hostlibs.find()
-    bwrap = shutil.which("bwrap")
+    own = box.OWN_BWRAP.is_file()
+    bwrap = str(box.OWN_BWRAP) if own else shutil.which("bwrap")
     nodes = sorted(Path("/dev/dri").glob("renderD*"))
     desktop = _desktop()
     drivers = tuple(sorted(Path(p).stem for p in libraries.files if p.startswith("egl_vendor.d/")))
@@ -188,6 +194,8 @@ def gather(environment: Mapping[str, str] = os.environ) -> Facts:
         pasta=shutil.which("pasta") is not None,
         namespaces_refused=_namespaces_refused(bwrap),
         apparmor_restricts=_number("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == 1,
+        own_bwrap=own,
+        own_profile=PROFILE.is_file(),
         namespaces_switched_off=_number("/proc/sys/user/max_user_namespaces") == 0
         or _number("/proc/sys/kernel/unprivileged_userns_clone") == 0,
         render_nodes=tuple(node.name for node in nodes),
@@ -267,7 +275,13 @@ def _namespaces(facts: Facts) -> Check:
             " kernel.unprivileged_userns_clone to 1)."
         )
     elif facts.apparmor_restricts:
-        todo = "Ubuntu's AppArmor limits them: give bwrap an AppArmor profile that allows `userns`."
+        todo = "Ubuntu's AppArmor allows them only to programs with a profile. "
+        if not facts.own_bwrap:
+            todo += "kite-droid's package for Ubuntu brings its own bwrap with one: install that."
+        elif not facts.own_profile:
+            todo += f"kite-droid's is missing: {PROFILE}. Install the package again."
+        else:
+            todo += f"Load kite-droid's: `sudo apparmor_parser -r {PROFILE}`."
     else:
         todo = "Something refuses them, such as a container or a security policy. Allow them for bwrap."
     return Check(

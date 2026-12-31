@@ -8,6 +8,10 @@ from pathlib import Path
 
 import pytest
 
+# Text recognition starts a thread for every processor, and on a busy computer they wait for each other:
+# half a second became more than thirty. One thread reads the same text.
+os.environ["OMP_THREAD_LIMIT"] = "1"
+
 ROOT = Path(__file__).resolve().parent.parent
 # Marker: what must exist, and what to say when it does not.
 NEEDS = {

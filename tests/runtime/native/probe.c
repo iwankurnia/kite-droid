@@ -1,0 +1,85 @@
+// What a hostile app could try, one system call after the other, for tests/runtime/test_box_escape.py.
+//
+//     probe call NUMBER ARGUMENT... , NUMBER ARGUMENT...
+//
+// prints for each call what it gave, or minus the error's number. An argument is a number, s:TEXT, x:BYTES in
+// hexadecimal, or $ for what the call before gave. Further:
+//
+//     probe low NUMBER     a call without arguments through the 32-bit way into the kernel
+//     probe fork           how many processes can be had
+
+#include "program.h"
+
+enum { ARGUMENTS = 6, BYTES = 256, CLONE = 56, FORK = 57 };
+
+unsigned long strtoul(const char *text, char **end, int base);
+
+static long value(char *word, long before) {
+    static unsigned char bytes[ARGUMENTS][BYTES];
+    static int used;
+    if (word[0] == '$')
+        return before;
+    if (word[0] == 's' && word[1] == ':')
+        return (long)(word + 2);
+    if (word[0] != 'x' || word[1] != ':')
+        return (long)strtoul(word, NULL, 0);
+    unsigned char *into = bytes[used++ % ARGUMENTS];
+    for (int i = 0; i < BYTES && word[2 + 2 * i] && word[3 + 2 * i]; i++) {
+        char two[3] = {word[2 + 2 * i], word[3 + 2 * i], 0};
+        into[i] = (unsigned char)strtoul(two, NULL, 16);
+    }
+    return (long)into;
+}
+
+static void calls(int count, char **words) {
+    long given = 0;
+    for (int at = 0; at < count; at++) {
+        long number = value(words[at++], given), all[ARGUMENTS] = {0};
+        for (int i = 0; at < count && words[at][0] != ','; at++)
+            if (i < ARGUMENTS)
+                all[i++] = value(words[at], given);
+        given = syscall(number, all[0], all[1], all[2], all[3], all[4], all[5]);
+        if (number == CLONE && given == 0)
+            _exit(0);
+        if (given == -1)
+            given = -errno;
+        printf("%ld\n", given);
+    }
+}
+
+static int low(int number) {
+    int given;
+    __asm__ volatile("int $0x80" : "=a"(given) : "a"(number), "b"(0), "c"(0), "d"(0)
+                     : "r8", "r9", "r10", "r11", "memory");
+    return given;
+}
+
+static int forks(void) {
+    int had = 0;
+    for (; had < 5000; had++) {
+        long child = syscall(FORK);
+        if (child < 0)
+            break;
+        if (!child)
+            pause();
+    }
+    return had;
+}
+
+static int run(int argc, char **argv, char **environment) {
+    (void)environment;
+    if (argc < 2)
+        return 2;
+    const char *what = argv[1];
+    if (what[0] == 'c')
+        calls(argc - 2, argv + 2);
+    else if (what[0] == 'l' && argc > 2)
+        printf("%d\n", low((int)value(argv[2], 0)));
+    else if (what[0] == 'f')
+        // Its children end with it: it is the box's last program.
+        printf("%d\n", forks());
+    else
+        return 2;
+    fflush(NULL);
+    return 0;
+}

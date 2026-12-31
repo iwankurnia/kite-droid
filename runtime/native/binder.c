@@ -11,9 +11,8 @@
 // It keeps no state. The "driver" is a sealed, empty memfd, and is known again by its seals: a number that
 // was closed and given to another file is never mistaken for it, and a forked process needs no care.
 //
-// getuid and geteuid say 10100, the first number Android gives an app. The process itself stays the
-// container's user, 0, to which Android's own code grants every permission without asking anybody (T24). The
-// box gives the number for real (step M3.2), and these two go then.
+// It also vouches for the file with Android's settings (T56). Bionic takes that file only from user 0; in the
+// box the person outside is number 10100, no other number is mapped, and so no file belongs to user 0.
 #include <stdarg.h>
 #include <stdint.h>
 
@@ -21,7 +20,8 @@
 #include "binder_protocol.h"
 
 // asm/unistd_64.h, asm-generic/fcntl.h, linux/fcntl.h and linux/memfd.h
-enum { SYS_IOCTL = 16, SYS_OPENAT = 257, SYS_FACCESSAT = 269, SYS_FACCESSAT2 = 439 };
+enum { SYS_FSTAT = 5, SYS_IOCTL = 16, SYS_OPENAT = 257, SYS_NEWFSTATAT = 262 };
+enum { SYS_FACCESSAT = 269, SYS_FACCESSAT2 = 439 };
 enum { CREATE = 0100, TEMPORARY = 020000000, CLOSE_ON_EXEC = 02000000 };
 enum { ALLOW_SEALING = 2 };
 enum { ADD_SEALS = 1033, GET_SEALS = 1034 };
@@ -73,16 +73,35 @@ static int open_any(int folder, const char *path, int flags, unsigned mode) {
         mode_;                                                                 \
     })
 
-// Who the app is told it is: see the top of this file. libbinder takes the number of a caller in its own
-// process from here too, so that Java and native code agree.
-enum { APP_UID = 10100 };
+// asm/stat.h, for x86-64
+struct file_status {
+    uint64_t device, number, links;
+    uint32_t mode, user, group, unused;
+    uint64_t special;
+    int64_t size;
+    uint64_t rest[11];
+};
+_Static_assert(sizeof(struct file_status) == 144, "as the kernel writes it");
 
-KD_EXPORT unsigned getuid(void) {
-    return APP_UID;
+enum { REGULAR_READ_ONLY = 0100444 };
+
+static int is_property_file(const struct file_status *file) {
+    // Everything opened comes by here: only a file that nobody may write is worth a second question.
+    struct file_status properties;
+    return file->mode == REGULAR_READ_ONLY && (file->user || file->group) &&
+           syscall(SYS_NEWFSTATAT, AT_FDCWD, "/dev/__properties__", &properties, 0) == 0 &&
+           file->device == properties.device && file->number == properties.number;
 }
 
-KD_EXPORT unsigned geteuid(void) {
-    return APP_UID;
+// Changes what Bionic sees in this process and nothing else. That nobody may write the file is still
+// Bionic's to check, and the box's to make true: it is shown read-only.
+KD_EXPORT int fstat(int fd, void *into) {
+    struct file_status *file = into;
+    int result = (int)syscall(SYS_FSTAT, fd, file);
+    if (result == 0 && is_property_file(file)) {
+        file->user = file->group = 0;
+    }
+    return result;
 }
 
 KD_EXPORT int open(const char *path, int flags, ...) {

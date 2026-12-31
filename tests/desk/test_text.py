@@ -12,6 +12,7 @@ from desk import SCREEN, Desk, wait_for
 from person import Person
 from test_app_window import (  # noqa: F401
     HELLO,
+    HELLO_ID,
     RENDER_NODE,
     open_app,
     pytestmark,
@@ -39,7 +40,7 @@ def looks(desk: Desk) -> list[tuple[str, float]]:
 
 def test_text_password_look_title_and_back(desk):
     you = Person(desk)
-    open_app(desk, HELLO, "Hello")
+    open_app(desk, HELLO_ID, HELLO, "Hello")
     wait_for_words(desk, ["Hello from kite-droid"])
 
     # A dead key and a letter are one letter.

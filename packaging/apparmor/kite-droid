@@ -1,0 +1,11 @@
+# For Ubuntu, where AppArmor lets only programs with a profile make user namespaces (docs/security.md).
+# Installed as /etc/apparmor.d/kite-droid. It is about kite-droid's own copy of bubblewrap; the system's
+# bwrap is left as it is. It holds that program to nothing: the box is what bubblewrap builds.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile kite-droid /usr/lib/kite-droid/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/kite-droid>
+}

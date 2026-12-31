@@ -8,6 +8,11 @@
 # KD_NATIVE   our libraries for Android's side (build/native)
 # KD_BOOT     where the boot image is, if not /data/boot
 set -eu
+# An app is number 10100: Android lets number 0 do everything (T24). The box starts it as that. In a
+# container of `tools/kd`, whose user is 0, it takes the number here, and with it loses every capability.
+if [ "$(id -u)" = 0 ]; then
+    exec unshare --map-user=10100 --map-group=10100 "$0" "$@"
+fi
 : "${CLASSPATH:?the jar to run}" "${KD_PREPARED:?the folder that platform/prepare.py made}"
 : "${KD_NATIVE:?the folder with our libraries for Android}"
 boot=${KD_BOOT:-/data/boot}

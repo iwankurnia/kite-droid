@@ -14,15 +14,15 @@ of their group with the next free number, and never reuse a number.
 - **T4 `-Xnorelocate`.** Without it the runtime makes a private, moved copy of the boot image: 14 MB more per app.
 - **T5 Boot class path.** Its order matters: the runtime's own module, then the system, then the other modules by name. The lists are in each module's `etc/classpaths/bootclasspath.pb`. The compiled
   boot image covers it only up to `core-icu4j.jar`. The helper program Android has for this crashes outside Android; read the lists directly.
-- **T6 Logging.** Without somebody listening on `/dev/socket/logdw`, every message is lost, crash reasons included. Listen from the very first run. Write on a second thread, or bursts are dropped. A network namespace of its own also has its own `net.unix.max_dgram_qlen`: 10, where the desktop has 512. `liblog` never waits, so the eleventh message in a burst is lost.
+- **T6 Logging.** Without somebody listening on `/dev/socket/logdw`, every message is lost, crash reasons included. Listen from the very first run. Write on a second thread, or bursts are dropped. A network namespace of its own also has its own `net.unix.max_dgram_qlen`: 10, where the desktop has 512. `liblog` never waits, so the eleventh message in a burst is lost. The number counts in the network space that the *listening* socket was made in, so the box's log socket is made inside it (`box_inside.py`).
 - **T7 Native calls to missing services.** Native code looks for services through the binder driver and waits five seconds each time. The stand-in driver answers "there is a service list, but it is empty" at once. For sound,
   the property `audio.service.client_wait_ms=1` ends another wait of five seconds. Two more
   waits have no end: before it opens `/dev/binder`, Android asks with `access` whether it is there, and tries again every second if
   not; and before that it waits for the setting `servicemanager.ready`.
 - **T8 Shared memory.** Android falls back to an old shared-memory driver. The property `sys.use_memfd=true` switches it to normal Linux memory files.
 - **T9 Prepared app code.** Run `dex2oat64 --compiler-filter=verify` once when an app is installed (1 to 4 seconds). WhatsApp's own memory went from 168 to 58 MB with it.
-- **T56 The settings file must be user 0's.** Bionic takes `/dev/__properties__` only if, as seen inside, user and group 0 own it and nobody else may write it; otherwise Android has no settings at all. So the Android containers run as
-  user 0 inside, which without root is the person outside (M3.2 meets this). A value of 92 bytes or more lies elsewhere in the file, **after** its record: bionic adds the offset as a number without a sign, and one before it crashes.
+- **T56 The settings file must be user 0's.** Bionic takes `/dev/__properties__` only if, as seen inside, user and group 0 own it and nobody else may write it; otherwise Android has no settings at all. In
+  the box everything of the person's belongs to 10100, and no other number exists, so `libkd_binder.so` answers `fstat` with user 0 for that one file. A program that runs without our libraries has no settings. A value of 92 bytes or more lies elsewhere in the file, **after** its record: bionic adds the offset as a number without a sign, and one before it crashes.
 - **T57 Android's linker loads libraries from a few folders only.** Ours is refused with `is not accessible for the namespace` from `/src` or `/tmp` inside the container, and accepted from `/data` and from any folder that is
   in memory (tmpfs). So a trial from `/tmp` on the computer works and the same file in `build/` does not. `kd` mounts `build/native` at `/data/kitedroid`.
 
@@ -156,6 +156,9 @@ of their group with the next free number, and never reuse a number.
 - **T60 D8 drops every `assert`.** A test dexed without `--force-enable-assertions` passes whatever it finds. Our runner refuses to start then.
 - **T104 A portal service without a desktop's part offers next to nothing.** `xdg-desktop-portal` alone answers on the bus and has no `Settings`, `FileChooser` or `ScreenCast` interface. So an error for one interface does not mean there is no service.
 - **T105 `docker` in front of Podman takes no seccomp file** (`--security-opt seccomp=FILE` sends the text where a path is wanted). A test that needs calls refused sets its own filter (`tests/distros/doctor_check.py`).
+- **T106 The box's first process is `bwrap`, and the app reads it.** `/proc/1/environ` and `/proc/1/cmdline` hold what bubblewrap was started with, whatever `--clearenv` says. Give it an empty environment, and its words through `--args`.
+- **T107 `RLIMIT_DATA` is no wall.** Memory laid over a reserved place (`mmap` with `MAP_FIXED`) is not counted, and Android's allocator does just that. Only a control group limits memory.
+- **T108 `strace` holds bubblewrap's pipes open too**, so whoever waits for the end of `--info-fd` waits for ever. Read until the message is complete.
 
 ## Changes within Android 17
 

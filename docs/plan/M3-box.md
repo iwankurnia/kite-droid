@@ -24,7 +24,7 @@ Proof: -
 **Done when** `kite-droid doctor` in the four test distributions (containers) reports the truth for what was removed there on purpose.
 
 ## M3.2 The box
-Status: open
+Status: done
 Needs: M3.1
 Model: Opus
 Proof: scripts/box.sh, scripts/ap.sh

@@ -107,7 +107,7 @@ def column(picture: Picture, x: int, top: int, bottom: int) -> list[tuple[bytes,
 
 def test_every_kind_is_where_the_app_put_it(phone_desk):
     you = Person(phone_desk)
-    open_app(phone_desk, SURFACES, "Surfaces")
+    open_app(phone_desk, "org.kitedroid.surfaces", SURFACES, "Surfaces")
     wait_until_right(phone_desk, you, 40)
     everything_moves(you)
     picture = you.picture(2)
@@ -145,7 +145,7 @@ def test_every_kind_is_where_the_app_put_it(phone_desk):
 
 def test_they_stay_there_when_the_window_changes_its_size(phone_desk):
     you = Person(phone_desk)
-    open_app(phone_desk, SURFACES, "Surfaces")
+    open_app(phone_desk, "org.kitedroid.surfaces", SURFACES, "Surfaces")
     wait_until_right(phone_desk, you, 40)
     phone_desk.run(["swaymsg", "floating", "enable"])
     for size in ((300, 500), (340, 420), (250, 600), (350, 630)):
@@ -172,7 +172,7 @@ def steps(desk: Desk) -> int:
 
 def test_an_activity_without_java_draws_its_window(phone_desk):
     you = Person(phone_desk)
-    open_app(phone_desk, SURFACES, "Surfaces")
+    open_app(phone_desk, "org.kitedroid.surfaces", SURFACES, "Surfaces")
     wait_until_right(phone_desk, you, 40)
     left, top, right, bottom = box(you.picture(2), OVER)
     whole = box(you.picture(2), BACKGROUND)

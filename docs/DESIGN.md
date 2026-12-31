@@ -104,14 +104,18 @@ Features are found by asking (is this portal there, which version?), never by th
 |---|---|---|
 | `/system`, `/apex`, `/linkerconfig` | Android's parts, shared by all apps | no |
 | `/data/app/<id>` | the package and its prepared code | no |
-| `/data/user/0/<id>` | the app's private folder | yes |
+| `/data/user/0/<id>`, `/data/user_de/0/<id>` | the app's private folders | yes |
+| `/data/app-lib/<id>` | its native libraries, unpacked at the start until M3.3 | yes |
 | `/data/boot` | the boot image | no |
 | `/host` | the desktop's Mesa, libva and PipeWire libraries, one by one | no |
-| `/kite` | our Java and native code, and the app's socket | no |
-| `/dev` | null, zero, random, urandom, and the graphics chip's render node | |
+| `/kite` | our Java code, and the app's socket | no |
+| `/data/kitedroid` | our native code: Android loads libraries only from under `/data` (T57) | no |
+| `/dev` | null, zero, random, urandom, and the graphics chip's render node; an empty file for `binder`, Android's settings and the log's socket | no |
+| `/proc` | its own, without the files that tell of the computer | |
+| `/sys` | the few files by which Mesa knows the chip, and the list of processors | no |
 
 It sees no home folder, no other app, no session bus, no display and no other process. It has its own process, user, IPC and
-network spaces, no capabilities, a system-call filter, and limits on memory and processes. Its user number is 10100, because Android lets number 0 do everything without asking (T24).
+network spaces, no capabilities, a system-call filter, and limits on memory and processes. Its user number is 10100, because Android lets number 0 do everything without asking (T24). `host/kitedroid/box.py` builds it; [security.md](security.md) says why each part is there and what is not covered.
 
 ## What decides whether an app can work
 

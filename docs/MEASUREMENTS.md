@@ -237,3 +237,17 @@ One Intel laptop, Mesa 25.0.7, `tools/kd test test_layers` and `tools/kd test ap
 - **A list of 1,000 lines in a window of 1920 x 1080** that moves 24 pixels a frame: 240 frames, 240 pictures, 98.4 a second. Android's own timer asks for a frame every 10 ms, so that is its limit, not the chip's.
 - **Own memory of an app** at its first screen, chip against processor: Fossify Notes 74 and 54 MB, Markor 83 and 61, KeePassDX 95 and 76, Aegis 78 and 59, AntennaPod 99 and 70, Tasks 94 and 74, NewPipe 99 and 80, Breezy Weather 85 and 65.
 - **Alike within 8 of 255**, chip against processor: 99.82 % (NewPipe) to 100 % (Fossify Notes) of the pixels.
+
+## Starting in the box (M3.2)
+
+`org.kitedroid.Main` from start to end, 40 times by turns, nothing else running, 2027-01-01.
+
+| | Middle | Least |
+|---|---|---|
+| `platform/start.sh`, no box | 147 ms | 143 ms |
+| in the box | 193 ms | 190 ms |
+| in the box, without the filter for system calls | 194 ms | 189 ms |
+
+- **46 ms for the box.** About a third is the 88 files of the desktop's libraries: bubblewrap reads the whole list of mounts again after each. In the container that list is longer than on a desktop, because `kd` shows the same files one by one too.
+- The log's socket and the limits are made while bubblewrap does its part. When it waited for them first, it was 54 ms.
+- Nothing of it stays: afterwards there are two sleeping `bwrap` processes.
