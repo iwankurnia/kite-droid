@@ -15,11 +15,13 @@ NAMES = re.compile(r"[A-Za-z0-9_.+-]{1,255}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 SPLIT = re.compile(r"[A-Za-z0-9_.]{1,200}")
 ABI = re.compile(r"[A-Za-z0-9_-]{1,32}")
+LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}")
+MOST_LANGUAGES = 200
 MOST_PARTS = 100
 MOST_LISTED = 1000
 MOST_SIGNERS = 20
 LONGEST_LABEL = 100
-ICON_BYTES = 1024 * 1024
+ICON_BYTES = 1100 * 1024
 ICON_PIXELS = 512
 
 BROKEN = "the package could not be checked (what came out of the check was not as expected)"
@@ -43,6 +45,12 @@ class App:
     """What the base says of the app, fit to show to a person."""
 
     label: str
+    # By language tag, only those that differ from `label`.
+    labels: dict[str, str]
+    # Android's category, -1 where the app says none.
+    category: int
+    # 0xAARRGGBB behind the icon while the app starts, or 0.
+    splash: int
     version_name: str
     min_sdk: int
     target_sdk: int
@@ -125,11 +133,34 @@ def _part(said) -> Part:
     )
 
 
+def _bounded(said: dict, name: str, low: int, high: int) -> int:
+    value = _get(said, name, int)
+    if not low <= value < high:
+        raise Problem(BROKEN)
+    return value
+
+
+def _labels(said: dict) -> dict[str, str]:
+    given = _get(said, "labels", dict)
+    if len(given) > MOST_LANGUAGES:
+        raise Problem(BROKEN)
+    found = {}
+    for tag, name in given.items():
+        if not (LANGUAGE_TAG.fullmatch(tag) and isinstance(name, str)):
+            raise Problem(BROKEN)
+        if name := printable(name):
+            found[tag] = name
+    return found
+
+
 def _app(said) -> App:
     if not isinstance(said, dict):
         raise Problem(BROKEN)
     return App(
         printable(_get(said, "label", str)),
+        _labels(said),
+        _bounded(said, "category", -1, 100),
+        _bounded(said, "splash", -(2**31), 2**32) & 0xFFFFFFFF,
         printable(_get(said, "version_name", str)),
         _number(said, "min_sdk"),
         _number(said, "target_sdk"),

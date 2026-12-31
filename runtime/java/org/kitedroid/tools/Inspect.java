@@ -13,8 +13,11 @@ import android.content.pm.parsing.result.ParseTypeImpl;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Path;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.util.ArrayMap;
@@ -61,7 +64,9 @@ import org.kitedroid.start.PackageReader;
 public final class Inspect {
     private static final String MARK = "KDINSPECT ";
     private static final int REFUSED = 4;
-    private static final int ICON = 192;
+    private static final int[] ICON_SIZES = {48, 64, 96, 128, 256, 512};
+    private static final int SYMBOLIC = 256;
+    private static final int LANGUAGES = 200;
     /** What one install may unpack, counted as it is read: the zip's own numbers are not believed. */
     private static final long UNPACKED = 1L << 30;
 
@@ -200,11 +205,11 @@ public final class Inspect {
             throws BadPackage, IOException, JSONException {
         Context system = start.systemContext();
         PackageInfo info = PackageReader.inspect(system.getPackageManager(), apk);
-        Resources resources = resources(apk);
-        String label = info.applicationInfo.nonLocalizedLabel == null
-                ? text(resources, info.applicationInfo.labelRes, info.packageName)
-                : info.applicationInfo.nonLocalizedLabel.toString();
-        icon(resources, info.applicationInfo.icon, new File(output, "icon.png"));
+        AssetManager assets = assets(apk);
+        String locale = System.getenv("KD_LOCALE");
+        Resources resources = resources(assets, locale == null ? null : Locale.forLanguageTag(locale));
+        String label = label(resources, info);
+        icons(resources, info.applicationInfo.icon, output);
         JSONArray permissions = new JSONArray();
         for (String name : info.requestedPermissions == null ? new String[0] : info.requestedPermissions) {
             permissions.put(name);
@@ -217,6 +222,9 @@ public final class Inspect {
         }
         return new JSONObject()
                 .put("label", label)
+                .put("labels", labels(assets, info))
+                .put("category", info.applicationInfo.category)
+                .put("splash", splash(resources, info))
                 .put("version_name", info.versionName == null ? "" : info.versionName)
                 .put("min_sdk", info.applicationInfo.minSdkVersion)
                 .put("target_sdk", info.applicationInfo.targetSdkVersion)
@@ -226,23 +234,76 @@ public final class Inspect {
 
     // As Android's own package manager does it for a file that is not installed.
     @SuppressWarnings("deprecation")
-    private static Resources resources(File apk) throws BadPackage {
+    private static AssetManager assets(File apk) throws BadPackage {
         AssetManager assets = new AssetManager();
         if (assets.addAssetPath(apk.getPath()) == 0) {
             throw new BadPackage("its resources cannot be read");
         }
+        return assets;
+    }
+
+    /** The package's resources for a language, or for none, which is the package's default. */
+    @SuppressWarnings("deprecation")
+    private static Resources resources(AssetManager assets, Locale locale) {
         Configuration configuration = new Configuration();
         configuration.setToDefaults();
-        String locale = System.getenv("KD_LOCALE");
         if (locale != null) {
-            configuration.setLocale(Locale.forLanguageTag(locale));
+            configuration.setLocale(locale);
         }
         DisplayMetrics metrics = new DisplayMetrics();
         metrics.setToDefaults();
-        configuration.densityDpi = DisplayMetrics.DENSITY_XXHIGH;
-        metrics.densityDpi = DisplayMetrics.DENSITY_XXHIGH;
-        metrics.density = 3;
+        configuration.densityDpi = DisplayMetrics.DENSITY_XXXHIGH;
+        metrics.densityDpi = DisplayMetrics.DENSITY_XXXHIGH;
+        metrics.density = 4;
         return new Resources(assets, metrics, configuration);
+    }
+
+    private static String label(Resources resources, PackageInfo info) {
+        return info.applicationInfo.nonLocalizedLabel == null
+                ? text(resources, info.applicationInfo.labelRes, info.packageName)
+                : info.applicationInfo.nonLocalizedLabel.toString();
+    }
+
+    /** The name in each language that the package has its own words for. */
+    private static JSONObject labels(AssetManager assets, PackageInfo info) throws JSONException {
+        String usual = label(resources(assets, null), info);
+        JSONObject found = new JSONObject();
+        String[] locales = assets.getNonSystemLocales();
+        for (int i = 0; i < Math.min(locales.length, LANGUAGES); i++) {
+            if (locales[i].isEmpty()) {
+                continue;
+            }
+            String name = label(resources(assets, Locale.forLanguageTag(locales[i])), info);
+            if (!name.equals(usual)) {
+                found.put(locales[i], name);
+            }
+        }
+        return found;
+    }
+
+    /** The colour behind the icon while the app starts, or 0 where the package says none. */
+    private static int splash(Resources resources, PackageInfo info) {
+        int theme = info.applicationInfo.theme;
+        if (theme == 0) {
+            return 0;
+        }
+        try {
+            Resources.Theme made = resources.newTheme();
+            made.applyStyle(theme, true);
+            TypedArray values = made.obtainStyledAttributes(
+                    new int[] {android.R.attr.windowSplashScreenBackground});
+            int colour = values.getColor(0, 0);
+            values.recycle();
+            if (colour == 0) {
+                values = made.obtainStyledAttributes(new int[] {android.R.attr.colorBackground});
+                colour = values.getColor(0, 0);
+                values.recycle();
+            }
+            return colour;
+        } catch (RuntimeException unreadable) {
+            Log.w("kite-droid", "the theme cannot be read", unreadable);
+            return 0;
+        }
     }
 
     private static String text(Resources resources, int id, String otherwise) {
@@ -253,22 +314,62 @@ public final class Inspect {
         }
     }
 
-    /** No icon is no fault: the desktop has its own for that. */
-    private static void icon(Resources resources, int id, File into) throws IOException {
+    /** The icon at each size, and its one-colour form where it has one. No icon is no fault. */
+    private static void icons(Resources resources, int id, File output) throws IOException {
         if (id == 0) {
             return;
         }
-        Bitmap drawn = Bitmap.createBitmap(ICON, ICON, Bitmap.Config.ARGB_8888);
         try {
             Drawable icon = resources.getDrawable(id, null);
-            icon.setBounds(0, 0, ICON, ICON);
-            icon.draw(new Canvas(drawn));
+            for (int size : ICON_SIZES) {
+                write(drawn(icon, size), new File(output, "icon-" + size + ".png"));
+            }
+            if (icon instanceof AdaptiveIconDrawable adaptive && adaptive.getMonochrome() != null) {
+                Drawable one = adaptive.getMonochrome();
+                one.setTint(0xff2e3436);
+                write(layer(one, SYMBOLIC), new File(output, "icon-symbolic.png"));
+            }
         } catch (RuntimeException unreadable) {
             Log.w("kite-droid", "the icon cannot be drawn", unreadable);
-            return;
         }
+    }
+
+    /** An adaptive icon in the desktop's rounded shape; any other as it is. */
+    private static Bitmap drawn(Drawable icon, int size) {
+        Bitmap made = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(made);
+        if (icon instanceof AdaptiveIconDrawable adaptive) {
+            Path shape = new Path();
+            float round = size * 0.22f;
+            shape.addRoundRect(0, 0, size, size, round, round, Path.Direction.CW);
+            canvas.clipPath(shape);
+            draw(adaptive.getBackground(), canvas, size);
+            draw(adaptive.getForeground(), canvas, size);
+        } else {
+            icon.setBounds(0, 0, size, size);
+            icon.draw(canvas);
+        }
+        return made;
+    }
+
+    private static Bitmap layer(Drawable layer, int size) {
+        Bitmap made = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        draw(layer, new Canvas(made), size);
+        return made;
+    }
+
+    /** A layer of an adaptive icon is half again as large as what is seen of it. */
+    private static void draw(Drawable layer, Canvas canvas, int size) {
+        if (layer != null) {
+            int more = size / 4;
+            layer.setBounds(-more, -more, size + more, size + more);
+            layer.draw(canvas);
+        }
+    }
+
+    private static void write(Bitmap made, File into) throws IOException {
         try (OutputStream out = new FileOutputStream(into)) {
-            drawn.compress(Bitmap.CompressFormat.PNG, 100, out);
+            made.compress(Bitmap.CompressFormat.PNG, 100, out);
         }
     }
 

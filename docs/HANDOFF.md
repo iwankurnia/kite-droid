@@ -126,18 +126,19 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **`kd`'s containers changed:** those with Android have the capability `SETFCAP` (to map 10100), those where boxes are made also `unmask=ALL` (to give a box its own `/proc`). Podman's words; real Docker would want `systempaths=unconfined`.
 - **Start time:** 46 ms more than without the box; the limit is 50 ([MEASUREMENTS.md](MEASUREMENTS.md)).
 - **A box failed to start once**, in the first full run and not explained: in `test_no_other_process_is_seen_or_reached`, in the case *without* a process space of its own, bubblewrap ended before the box was ready. What bubblewrap said was not kept then; the tests print it now. It did not come back in some 1,450 starts under load, 640 of them of the real box. If it does, read that output first
-- **For M3.4:** call `box.start` from a thread that lives as long as the app, hand `Running.log` to `logd.Listener`, and give `stdout` a pipe or file. **For M3.6:** the box has only `lo`; the filter allows IPv4, IPv6 and netlink for routes.
-- **Tried by hand on the laptop, outside a container** (2027-01-01, a shell in the box, no window): the systemd scope holds the box to its memory, swap and processes, a box over its memory is ended and gone in 0.05 s, and the host name is `localhost`. No test covers it: engines have no systemd and refuse the name
-- **Not tried, because it means something only outside a container:** Ubuntu with its AppArmor limit (the profile's syntax was checked with Ubuntu 24.04's own parser), a graphics chip other than Intel's
-
-## Installing (M3.3)
-
-- `kite-droid install FILE [--yes]`, `list`, `info`, `remove`. `install.py` is the flow and the rules, `toolbox.py` runs `Inspect` and dex2oat each in a box, `inspected.py` checks what `Inspect` says, `bundles.py` reads the outer zip and picks the parts, `library.py` keeps the versions on disk.
-- **On disk:** `apps/<id>/versions/<name>/` (base.apk, split_N.apk, lib/x86_64/, oat/x86_64/, info.json, icon.png), with the links `current` and `previous`; data in `apps/<id>/data/`. `library.package_files` gives what the box shows under `/data/app/<id>`, and `Main --app /data/app/<id>` starts the folder, splits included.
-- **For M3.4:** start from `library.package_files`, then call `Library.started(id)`, which drops the old version. Nothing rolls back to `previous` yet when a new version does not start. `info.json` has `android`, the digest of the prepared parts: compile again when it differs. `list`'s label is in the language of the time of installing.
 - **Where Android's parts are** for the real command is my choice, not the plan's: `paths.android` with `system/`, `apex/`, `prepared/`, `kite-droid.jar`, `native/`. Nothing puts them there yet (M3.7, M10). The command has not been run for real outside the tests.
 - A debug-key package is installed with a warning; an unsigned one is refused. A proven key change counts only where the old key's lineage allows access to installed data.
 - `kd test` has a part "installing", in a container with boxes and a 12 MB disk at `/tiny` for the full-disk test.
+
+## Starting (M3.4)
+
+- **After the review (2027-01-01):** whatever comes from an app or its box is read at `connection.READ_LAST`, behind drawing; use it for every new source of the kind. No long work with the library's lock held: the helper waits for it on its main loop, with all windows. A window closed before the first picture just goes. The icons of eleven real apps were looked at and are right, one-colour ones too.
+- `kd test` runs six containers at a time, the longest first (`PARTS_AT_ONCE`, `Part.minutes`): with all twelve, tests that wait for a window failed now and then.
+- `kite-droid run ID` (what the menu entry runs) and `stop ID`. `client.py` asks `kite-droidd` on `$XDG_RUNTIME_DIR/kite-droid/control.sock`, one JSON line each way, this user's processes only; where nothing listens it starts one (log: `logs/helper.log` in the state folder). `packaging/systemd/` has the socket and service units; **nothing installs them yet** (M10).
+- `daemon.py`: one window at once with the icon on the app's splash colour, then the box; `run` answers at the app's first picture, which also calls `library.started`. A start that fails says so in the window and keeps `previous`; **going back to it is nobody's job yet**. The helper ends 10 s after the last app.
+- A running app holds a lock on `apps/<id>/running`, so `remove` cannot take it away: the command ends it first. `install` holds no lock while it asks the person.
+- Code prepared for other Android parts is made again by `run`, before the helper is asked, so that start's window comes late.
+- Not seen: a real desktop's menu, systemd's own socket, an activation token raising a window (the test desktop does not show it), the drawing path outside a container.
 
 ## Next
 

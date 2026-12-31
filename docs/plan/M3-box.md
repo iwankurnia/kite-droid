@@ -76,7 +76,7 @@ Proof: scripts/install2.sh, Packages.java
 **Done when** tests: normal, broken zip, changed byte, other signer, older version, ARM only, bundle, disk full (small tmpfs) each give the right message and leave the old version working.
 
 ## M3.4 Menu entry, icon and start
-Status: open
+Status: done
 Needs: M3.3
 Model: Sonnet
 Proof: -

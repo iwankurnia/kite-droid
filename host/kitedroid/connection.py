@@ -15,6 +15,9 @@ from .messages import BadMessage, Message
 
 # What may wait to be sent to an app that does not read, before it is given up.
 UNSENT_AT_MOST = 1024 * 1024
+# What an app says is read after all else, drawing too: GLib starts nothing of a lower priority while
+# something of a higher one is ready, so an app that never stops talking would freeze every window.
+READ_LAST = GLib.PRIORITY_DEFAULT_IDLE
 ANCILLARY = socket.CMSG_SPACE((messages.FILES_AT_MOST + 1) * array.array("i").itemsize)
 
 
@@ -36,7 +39,7 @@ class Connection:
         self.writing = 0
         link.setblocking(False)
         self.reading = GLib.unix_fd_add_full(
-            GLib.PRIORITY_DEFAULT, link.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read
+            READ_LAST, link.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read
         )
 
     def send(self, message: dict) -> None:

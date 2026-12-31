@@ -7,12 +7,13 @@ import json
 import os
 import shutil
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import bundles, inspected
-from .library import Library
+from . import bundles, icons, inspected
+from .desktop_entry import Menu
+from .library import Library, package_files, sync_tree
 from .paths import Problem
 from .toolbox import Toolbox
 
@@ -22,6 +23,10 @@ LARGEST_FILE = 4 * 1024**3
 LARGEST_MADE = 2 * 1024**3
 ABI = "x86_64"
 PIECE = 1024 * 1024
+
+
+class Changed(Problem):
+    """The installed app is not the one that was looked at."""
 
 
 @dataclass(frozen=True)
@@ -40,13 +45,26 @@ class Summary:
     old_version_name: str | None
 
 
-def install(file: Path, library: Library, toolbox: Toolbox, confirm: Callable[[Summary], bool]) -> str | None:
-    """Installs the package in `file`. The app's id, or None where `confirm` said no."""
+def install(
+    file: Path,
+    library: Library,
+    toolbox: Toolbox,
+    confirm: Callable[[Summary], bool],
+    menu: Menu | None = None,
+) -> str | None:
+    """Installs the package in `file`. The app's id, or None where `confirm` said no.
+
+    The lock is not held while the package is checked or the person asked: the installed version is looked at
+    again before the new one takes its place."""
+    with _telling(library), library.incoming() as work:
+        return _install(file, library, toolbox, confirm, menu, work)
+
+
+@contextlib.contextmanager
+def _telling(library: Library) -> Iterator[None]:
+    """What can go wrong with the disk, in plain words."""
     try:
-        with library.locked():
-            library.clean()
-            with library.incoming() as work:
-                return _install(file, library, toolbox, confirm, work)
+        yield
     except OSError as error:
         if error.errno in (errno.ENOSPC, errno.EDQUOT):
             raise Problem("there is not enough room on the disk to install this app") from None
@@ -57,7 +75,7 @@ def install(file: Path, library: Library, toolbox: Toolbox, confirm: Callable[[S
         raise
 
 
-def _install(file, library, toolbox, confirm, work: Path) -> str | None:
+def _install(file, library, toolbox, confirm, menu, work: Path) -> str | None:
     # What is checked is what is installed: from here on only the copy is read.
     copy = work / "file"
     _copy(file, copy)
@@ -77,8 +95,11 @@ def _install(file, library, toolbox, confirm, work: Path) -> str | None:
         raise Problem(inspected.BROKEN)
     if said.app.min_sdk > said.runtime_sdk:
         raise Problem("this app needs a newer Android than kite-droid has")
-    old = library.info(app.package) if library.current(app.package) else None
-    signer = _check_update(old, app)
+    with library.locked():
+        library.clean()
+        judged = library.current(app.package)
+        old = library.info(app.package) if judged else None
+        signer = _check_update(old, app)
     summary = Summary(
         app.package,
         said.app.label or app.package,
@@ -98,10 +119,47 @@ def _install(file, library, toolbox, confirm, work: Path) -> str | None:
     if ABI in {abi for n in chosen for abi in said.parts[n].abis}:
         _unpack(toolbox, files, work, made)
     _compile(toolbox, app.package, made, work)
-    _write_info(made, summary, said, base, toolbox)
-    _write_icon(out, made)
-    library.add(app.package, made)
+    info = _write_info(made, summary, said, base, toolbox)
+    _write_icons(out, made)
+    _take_over(library, app.package, judged, made, menu, info)
     return app.package
+
+
+def _take_over(library, app: str, judged: Path | None, made: Path, menu, info: dict) -> None:
+    # Before the lock: the disk may take long, and the helper with all its windows may be waiting.
+    sync_tree(made)
+    with library.locked():
+        if library.current(app) != judged:
+            raise Changed(f"{app} was changed while this was being installed. Try again.")
+        library.add(app, made)
+        if menu:
+            menu.add(app, info, library.current(app))
+
+
+def prepare_again(app: str, library: Library, toolbox: Toolbox) -> None:
+    """Makes the app's prepared code anew where Android's parts have changed (info.json's `android`). The
+    working version stays until the new one is whole."""
+    with library.locked():
+        judged = library.current(app)
+        info = library.info(app)
+    if info.get("android") == toolbox.parts.version:
+        return
+    with _telling(library), library.incoming() as work:
+        made = work / "made"
+        made.mkdir()
+        for name, file in package_files(judged).items():
+            if not name.startswith("oat/"):
+                (made / name).parent.mkdir(parents=True, exist_ok=True)
+                # The same file: what is read-only stays it, and no room is needed.
+                os.link(file, made / name)
+        if (judged / "icons").is_dir():
+            shutil.copytree(judged / "icons", made / "icons")
+        _compile(toolbox, app, made, work)
+        info["android"] = toolbox.parts.version
+        (made / "info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+        with contextlib.suppress(Changed):
+            # Somebody else has been quicker: what is there now is what to start.
+            _take_over(library, app, judged, made, None, info)
 
 
 def _copy(file: Path, into: Path) -> None:
@@ -201,10 +259,13 @@ def _compile(toolbox: Toolbox, app: str, made: Path, work: Path) -> None:
     _take(out, lambda n: n in ("base.odex", "base.vdex"), made / "oat" / ABI)
 
 
-def _write_info(made: Path, summary: Summary, said, base: int, toolbox: Toolbox) -> None:
+def _write_info(made: Path, summary: Summary, said, base: int, toolbox: Toolbox) -> dict:
     info = {
         "id": summary.app,
         "label": summary.label,
+        "labels": said.app.labels,
+        "category": said.app.category,
+        "splash": said.app.splash,
         "version_name": summary.version_name,
         "version_code": summary.version_code,
         "signers": list(said.parts[base].signers),
@@ -216,11 +277,14 @@ def _write_info(made: Path, summary: Summary, said, base: int, toolbox: Toolbox)
         "android": toolbox.parts.version,
     }
     (made / "info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+    return info
 
 
-def _write_icon(out: Path, made: Path) -> None:
-    with contextlib.suppress(FileNotFoundError):
-        fd = os.open(out / "icon.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with open(fd, "rb") as file:
-            data = file.read(inspected.ICON_BYTES + 1)
-        (made / "icon.png").write_bytes(inspected.check_icon(data))
+def _write_icons(out: Path, made: Path) -> None:
+    (made / "icons").mkdir()
+    for name in [*map(str, icons.SIZES), icons.SYMBOLIC]:
+        with contextlib.suppress(FileNotFoundError):
+            fd = os.open(out / f"icon-{name}.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with open(fd, "rb") as file:
+                data = file.read(inspected.ICON_BYTES + 1)
+            (made / "icons" / f"{name}.png").write_bytes(inspected.check_icon(data))

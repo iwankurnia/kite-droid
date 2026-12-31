@@ -357,8 +357,11 @@ static void keep(void *receiver, struct kd_picture *picture) {
     kept[(*count)++] = picture;
 }
 
+static volatile int swaps, swaps_before;
+
 static void *close_soon(void *window) {
     usleep(300000);
+    swaps_before = swaps;
     kd_window_close(window);
     return NULL;
 }
@@ -425,10 +428,10 @@ static void close_while_waiting(void) {
     EGLSurface surface = eglCreateWindowSurface(display, config, kd_window_native(window), NULL);
     eglMakeCurrent(display, surface, surface, context);
     pthread_create(&thread, NULL, close_soon, window);
-    int swaps = 0;
     while (eglSwapBuffers(display, surface) && swaps < 100) swaps++;
     // One for each picture that `keep` holds (SHOWN_AT_MOST in native_window.c), and one that waits.
-    CHECK(swaps < 6, "%d swaps", swaps);
+    // While it closes, the reader gives all of them back, and a few more swaps may find a buffer.
+    CHECK(swaps_before < 6 && swaps < 12, "%d swaps, then %d", swaps_before, swaps);
     pthread_join(thread, NULL);
     paint(mark);  // still harmless
     CHECK(!eglSwapBuffers(display, surface), "a window that is gone took a picture");

@@ -170,3 +170,4 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T45 New native calls get our made-up handles.** `HardwareRenderer`'s `setCornerRadiiCallback` uses the picture queue, which is only a number of ours: a crash. Go through *all* native methods of a class we stand in for, and stop with a message at one we do not know.
 - **T46 Never use fixed distances inside a library.** The proof's `hurry()` looked for a table at a measured distance and crashed on the next build. Use names of functions, or check first what is there.
 - **T47 Ask Android why it does not draw.** `ViewRootImpl` keeps the reason in `mLastPerformTraversalsSkipDrawReason` and `mLastPerformDrawSkippedReason`.
+- **T111 GTK takes a low descriptor at import.** Its connection to the desktop is made when `Gtk` is imported, and may get number 3: put a socket there (systemd's way) before that, or the window system's link is overwritten.

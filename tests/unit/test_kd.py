@@ -290,10 +290,11 @@ class TestCommandTest(unittest.TestCase):
         windows = "tests/desk/test_app_window.py"
         surfaces = "tests/desk/test_surfaces.py"
         text = "tests/desk/test_text.py"
-        self.assertTrue(asked[7][2].endswith(f"{windows} {surfaces} {text} -s"), asked[7][2])
+        launch = "tests/desk/test_launch.py"
+        self.assertTrue(asked[7][2].endswith(f"{windows} {surfaces} {text} {launch} -s"), asked[7][2])
         self.assertTrue(all((ROOT / file).is_file() for file in (windows, surfaces, text)))
         self.assertTrue(asked[8][2].endswith("tests/apps -s"), asked[8][2])
-        others = f"tests/desk --ignore={windows} --ignore={surfaces} --ignore={text} -m"
+        others = f"tests/desk --ignore={windows} --ignore={surfaces} --ignore={text} --ignore={launch} -m"
         self.assertTrue(asked[9][2].endswith(f"{others} not needs_gpu"), asked[9][2])
         self.assertTrue(asked[10][2].endswith(f"{others} needs_gpu"), asked[10][2])
         self.assertEqual(asked[11][2], "python3 tools/java_test.py")
@@ -511,6 +512,23 @@ class AtOnceTest(unittest.TestCase):
         )
         self.assertEqual(codes, [0, 0])
         self.assertEqual(said.split("\n\n== ")[1:], ["part 0 ==\nfirst\ngo", "part 1 ==\nsecond\n"])
+
+    def test_only_so_many_run_at_the_same_time_the_longest_first(self):
+        log = self.folder / "log"
+        script = f"echo start >> {log}; sleep 0.2; echo end >> {log}"
+        with mock.patch.object(kd, "PARTS_AT_ONCE", 2):
+            codes, _ = self.ran(*[script] * 5)
+        self.assertEqual(codes, [0] * 5)
+        running, most = 0, 0
+        for word in log.read_text().split():
+            running += 1 if word == "start" else -1
+            most = max(most, running)
+        self.assertEqual((running, most), (0, 2))
+        order = self.folder / "order"
+        parts = [kd.Part(str(n), [f"echo {n} >> {order}"], minutes=n) for n in range(4)]
+        with mock.patch.object(kd, "PARTS_AT_ONCE", 1), contextlib.redirect_stdout(io.StringIO()):
+            kd.at_once(parts)
+        self.assertEqual(order.read_text().split(), ["3", "2", "1", "0"])
 
     def test_every_failure_is_kept_and_named(self):
         codes, said = self.ran("echo fine", "echo oh >&2; exit 3", "exit 5", "kill -9 $$")

@@ -3,6 +3,7 @@ which parts of a bundle it takes, the rules for updates, and that nothing change
 
 import contextlib
 import errno
+import fcntl
 import json
 import os
 import struct
@@ -10,6 +11,7 @@ import sys
 import zipfile
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -36,6 +38,7 @@ def part(split=None, version=1, signers=(ONE,), past=(), abis=(), package=APP, d
 
 def app(**more) -> dict:
     said = {"label": "Example", "version_name": "1.0", "min_sdk": 30, "target_sdk": 35}
+    said |= {"labels": {}, "category": -1, "splash": 0}
     return {**said, "permissions": ["android.permission.CAMERA"], "features": [], **more}
 
 
@@ -53,6 +56,8 @@ class Box:
         self.compiled = []
 
     def inspect(self, apks, out):
+        for name in ("48", "symbolic"):
+            (out / f"icon-{name}.png").write_bytes(png(48, 48))
         return inspected.check(inspected.answer(inspected.MARK + json.dumps(self.said).encode()), len(apks))
 
     def unpack(self, apks, out):
@@ -173,14 +178,14 @@ def test_a_failure_leaves_the_old_version(tmp_path, apps, fault):
 def test_the_old_version_stays_until_the_new_one_has_started(tmp_path, apps):
     put(tmp_path, apps, Box(part()))
     first = apps.current(APP)
-    apps.started(APP)
+    apps.started(APP, apps.current(APP))
     put(tmp_path, apps, Box(part(version=2)))
     # Never started, so a third does not take the first one's place as the one to go back to.
     put(tmp_path, apps, Box(part(version=3)))
     previous = apps.folder(APP) / "previous"
     assert previous.resolve() == first.resolve()
     assert len(list((apps.folder(APP) / "versions").iterdir())) == 2
-    apps.started(APP)
+    apps.started(APP, apps.current(APP))
     assert not previous.is_symlink()
     assert len(list((apps.folder(APP) / "versions").iterdir())) == 1
 
@@ -473,3 +478,58 @@ def test_a_zip_with_an_endless_list_of_files_is_not_read(tmp_path):
     file.write_bytes(bytes(data[:-22]) + b"PK\6\7" + bytes(16) + bytes(data[-22:]))
     with pytest.raises(Problem, match="too many"):
         bundles.open_zip(file)
+
+
+def test_a_running_app_cannot_be_removed(tmp_path, apps):
+    put(tmp_path, apps, Box(part()))
+    with apps.locked():
+        held = apps.hold(APP)
+    with pytest.raises(library.StillRunning):
+        apps.remove(APP)
+    assert apps.current(APP)
+    os.close(held)
+    apps.remove(APP)
+    assert apps.installed() == []
+
+
+def test_a_new_version_is_not_called_started_because_the_old_one_drew(tmp_path, apps):
+    put(tmp_path, apps, Box(part()))
+    old = apps.current(APP)
+    apps.started(APP, old)
+    put(tmp_path, apps, Box(part(version=2)))
+    apps.started(APP, old)
+    assert (apps.folder(APP) / "previous").resolve() == old.resolve()
+
+
+def test_nobody_is_locked_out_while_the_person_is_asked(tmp_path, apps):
+    def while_asked(summary) -> bool:
+        with open(apps.apps / ".lock", "a") as file:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with apps.locked():
+            apps.clean()
+        return True
+
+    assert install.install(package(tmp_path), apps, Box(part()), while_asked) == APP
+
+
+def test_what_changed_while_the_person_was_asked_is_not_overwritten(tmp_path, apps):
+    put(tmp_path, apps, Box(part()))
+
+    def meanwhile(summary) -> bool:
+        put(tmp_path, apps, Box(part(version=3)))
+        return True
+
+    with pytest.raises(Problem, match="changed while"):
+        install.install(package(tmp_path), apps, Box(part(version=2)), meanwhile)
+    assert apps.info(APP)["version_code"] == 3
+
+
+def test_prepared_code_is_made_again_for_another_android(tmp_path, apps):
+    put(tmp_path, apps, Box(part()))
+    before = apps.current(APP)
+    toolbox = Box(part())
+    toolbox.parts = SimpleNamespace(version="newer")
+    install.prepare_again(APP, apps, toolbox)
+    assert apps.info(APP)["android"] == "newer"
+    assert (apps.current(APP) / "base.apk").stat().st_ino and apps.current(APP) != before
+    assert (apps.current(APP) / "oat/x86_64/base.odex").exists()

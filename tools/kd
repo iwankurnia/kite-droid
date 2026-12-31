@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import select
 import shutil
 import signal
 import subprocess
@@ -54,6 +55,9 @@ PICTURE_LIMIT = 64 * 1024 * 1024
 # some 200 MB) and how long one may take before it is ended.
 APP_RUNS = "build/apps"
 APPS_AT_ONCE = 3
+# So many of the test's containers run at the same time. With more, programs wait for a processor so long that
+# tests which wait for a window or a word fail now and then.
+PARTS_AT_ONCE = max(2, min(6, (os.cpu_count() or 2) - 2))
 PROCESSOR = "-processor"  # ends the name of an app's run without the graphics chip
 APP_TIME = 120
 # The program that `kd test distros` starts inside Android.
@@ -321,6 +325,8 @@ class Part:
     command: list[str]
     kind: str = "build"
     gpu: bool = False
+    # Those that take longest start first, or all would wait for them at the end.
+    minutes: float = 0
 
 
 @dataclass
@@ -394,7 +400,7 @@ def exit_code(code: int) -> int:
 
 
 def at_once(parts: list[Part], root: Path = ROOT) -> list[int]:
-    """Runs all the parts at the same time and gives their exit codes.
+    """Runs the parts, PARTS_AT_ONCE at the same time, and gives their exit codes.
 
     What each says is printed whole, in the order given.
     """
@@ -405,16 +411,33 @@ def at_once(parts: list[Part], root: Path = ROOT) -> list[int]:
         (name, command_line(engine, part.command, root, kind=part.kind, gpu=part.gpu, name=name))
         for name, part in named
     ]
-    print(f"Running at the same time: {', '.join(part.title for part in parts)}", flush=True)
+    print(f"Running, {PARTS_AT_ONCE} at the same time: {', '.join(part.title for part in parts)}", flush=True)
     codes = []
+    waiting = sorted(range(len(parts)), key=lambda number: -parts[number].minutes)
+    started: dict[int, Running] = {}
+    busy: dict[int, int] = {}  # a file that says when the client ends, and the part's number
     with outliving_none(engine) as running:
-        for name, line in lines:
-            said = tempfile.TemporaryFile()  # noqa: SIM115 - closed by outliving_none
-            client = subprocess.Popen(
-                line, stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
-            )
-            running.append(Running(name, client, said))
-        for part, one in zip(parts, running, strict=True):
+
+        def start_more() -> None:
+            while waiting and len(busy) < PARTS_AT_ONCE:
+                number = waiting.pop(0)
+                name, line = lines[number]
+                said = tempfile.TemporaryFile()  # noqa: SIM115 - closed by outliving_none
+                client = subprocess.Popen(
+                    line, stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
+                )
+                started[number] = Running(name, client, said)
+                running.append(started[number])
+                busy[os.pidfd_open(client.pid)] = number
+
+        for number, part in enumerate(parts):
+            while number not in started or number in busy.values():
+                start_more()
+                for ended in select.select(list(busy), [], [])[0]:
+                    del busy[ended]
+                    os.close(ended)
+            start_more()
+            one = started[number]
             codes.append(exit_code(one.client.wait()))
             one.said.seek(0)
             print(f"\n== {part.title} ==")
@@ -567,7 +590,7 @@ def take_app_pictures() -> int:
 
 
 # These run in a container of their own, with Android in it.
-IN_WINDOWS = ["tests/desk/test_app_window.py", "tests/desk/test_surfaces.py", "tests/desk/test_text.py"]
+IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in ("app_window", "surfaces", "text", "launch")]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]
 
 
@@ -605,21 +628,29 @@ def test(arguments: argparse.Namespace) -> int:
         Part(
             "tests",
             [*pytest, "tests", "--ignore=tests/desk", "--ignore=tests/apps", "-m", "not in_android", *pick],
+            minutes=1.4,
         ),
         Part(
             "Android tests",
             [*pytest, *others, "-m", "in_android and not needs_gpu", *pick],
             android,
+            minutes=1.5,
         ),
         Part(
             "graphics chip tests in Android",
             [*pytest, *others, "-m", "in_android and needs_gpu", *pick],
             android,
             RENDER_NODE.exists(),
+            minutes=1.6,
         ),
-        Part("app tests", [*pytest, apps, *pick], android),
+        Part("app tests", [*pytest, apps, *pick], android, minutes=2),
         # It installs apps into boxes; a container of its own, as it takes a while.
-        Part("installing", [*pytest, installs, *pick], "box" if ANDROID_SYSTEM.is_dir() else "build"),
+        Part(
+            "installing",
+            [*pytest, installs, *pick],
+            "box" if ANDROID_SYSTEM.is_dir() else "build",
+            minutes=2.2,
+        ),
         # The chip is there to see that the box shows no more of it than it should.
         Part(
             "ways out of the box",
@@ -633,6 +664,7 @@ def test(arguments: argparse.Namespace) -> int:
             # Android in the desktop's image; without Android the tests say why they are skipped.
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
+            minutes=3,
         ),
         *([] if arguments.name else [real_apps]),
         Part(

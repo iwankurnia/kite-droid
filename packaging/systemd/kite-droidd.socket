@@ -1,0 +1,11 @@
+# The helper's socket, for the person's own systemd: the helper starts when `kite-droid` first asks.
+[Unit]
+Description=kite-droid: the helper's socket
+
+[Socket]
+ListenStream=%t/kite-droid/control.sock
+SocketMode=0600
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target

@@ -36,6 +36,7 @@ class AppWindow:
         shut: Callable[[], None],
         failed: Callable[[str], None],
         theme: Theme,
+        token: str = "",
     ):
         """`send` takes what the app is to hear; `shut` is called when the person closes the window."""
         self.send = send
@@ -53,14 +54,62 @@ class AppWindow:
         self.layers = Layers(self._released, failed)
         self.window = Gtk.Window(title=title, default_width=FIRST_SIZE[0], default_height=FIRST_SIZE[1])
         offload = Gtk.GraphicsOffload(child=self.layers, black_background=True)
-        self.window.set_child(offload)
+        self.cover: Gtk.Box | None = None
+        self.cover_css: Gtk.CssProvider | None = None
+        self.stack = Gtk.Overlay(child=offload)
+        self.window.set_child(self.stack)
         self.window.connect("realize", self._realised)
         self.window.connect("close-request", lambda _: shut() or True)
         self.window.connect("notify::is-active", lambda *_: self._changed())
         self._listen()
         theme.listeners.append(self._themed)
-        self.window.present()
+        self.activate(token)
         self.layers.grab_focus()
+
+    def activate(self, token: str = "") -> None:
+        """Brings the window forward. `token` is the desktop's word that the person asked for it."""
+        if token:
+            self.window.set_startup_id(token)
+        self.window.present()
+
+    def splash(self, icon: str | None, colour: int) -> None:
+        """What is seen until the app's first picture: its icon on its colour (0xAARRGGBB, 0 for none)."""
+        self.cover = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.cover.add_css_class("background")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, vexpand=True)
+        inner.set_valign(Gtk.Align.CENTER)
+        if icon:
+            picture = Gtk.Image.new_from_file(icon)
+            picture.set_pixel_size(96)
+            inner.append(picture)
+        self.cover.append(inner)
+        if colour:
+            name = f"kd-cover-{id(self)}"
+            self.cover.add_css_class(name)
+            self.cover_css = Gtk.CssProvider()
+            self.cover_css.load_from_string(f"box.{name} {{ background: #{colour & 0xFFFFFF:06x}; }}")
+            Gtk.StyleContext.add_provider_for_display(
+                self.window.get_display(), self.cover_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+        self.stack.add_overlay(self.cover)
+
+    def uncover(self) -> None:
+        if self.cover:
+            self.stack.remove_overlay(self.cover)
+            self.cover = None
+        if self.cover_css:
+            Gtk.StyleContext.remove_provider_for_display(self.window.get_display(), self.cover_css)
+            self.cover_css = None
+
+    def say(self, text: str) -> None:
+        """A sentence for the person, on the cover."""
+        if not self.cover:
+            self.splash(None, 0)
+        label = Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER)
+        label.set_margin_start(24)
+        label.set_margin_end(24)
+        label.set_margin_bottom(24)
+        self.cover.append(label)
 
     def take(self, message: Message) -> None:
         if isinstance(message, (Buffer, Shm)):
@@ -93,6 +142,7 @@ class AppWindow:
     def destroy(self) -> None:
         self.send = lambda _: None
         self.theme.listeners.remove(self._themed)
+        self.uncover()
         self._colour(None)
         self.layers.clear()
         self.window.destroy()

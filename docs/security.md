@@ -128,3 +128,9 @@ A package file is hostile until proven otherwise.
 
 **Not covered:** a tool that has been taken over could fill the disk through its output folder before the
 time is over. Versions are not held back by anything but the installed app's own number.
+
+## The menu and the helper
+
+- A desktop entry is made of hostile names: every value is escaped by the Desktop Entry Specification, and `Exec` holds only our command and the checked id.
+- The helper's socket lies in a folder of this user's only, takes connections of this user only, a line of at most 4 KiB each, and is in no box. Each app has a socket of its own, gone once its app has connected.
+- Icons are drawn in the box and only their size and shape are checked outside; the desktop's own programs decode them.

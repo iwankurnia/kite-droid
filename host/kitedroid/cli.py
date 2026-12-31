@@ -7,15 +7,14 @@ import os
 import sys
 from pathlib import Path
 
-from . import doctor, install, paths, settings
-from .library import Library
+from . import client, doctor, install, paths, settings
+from .desktop_entry import Menu
+from .library import Library, StillRunning
 from .paths import Problem, check_app_id
 from .toolbox import Parts, Toolbox
 
 # Commands that are named already and do nothing yet: what each takes, and what it is for.
 NOT_YET = {
-    "run": ("ID", "start an app"),
-    "stop": ("ID", "stop an app"),
     "logs": ("ID", "show an app's messages"),
 }
 
@@ -39,6 +38,8 @@ def parser() -> Parser:
         command = add(name, text)
         if takes:
             command.add_argument("app", metavar=takes)
+    add("run", "start an app, or bring it forward").add_argument("app", metavar="ID")
+    add("stop", "end an app").add_argument("app", metavar="ID")
     command = add("install", "install an app from a package file")
     command.add_argument("file", metavar="FILE", type=Path)
     command.add_argument("--yes", action="store_true", help="do not ask before installing")
@@ -110,7 +111,7 @@ def run_install(file: Path, yes: bool, as_json: bool) -> int:
         return yes or input("Install it? [y/N] ").strip().lower() in ("y", "yes")
 
     toolbox = Toolbox(Parts.find(where.android), language())
-    app = install.install(file, Library(where.apps), toolbox, confirm)
+    app = install.install(file, Library(where.apps), toolbox, confirm, menu_of(where))
     if as_json:
         print(json.dumps({"installed": app, "summary": dataclasses.asdict(shown[0])}))
     else:
@@ -139,8 +140,43 @@ def run_info(app: str, as_json: bool) -> int:
     return 0
 
 
+def menu_of(where: paths.Paths) -> Menu:
+    return Menu(where.data.parent)
+
+
+def run_run(app: str, as_json: bool) -> int:
+    where = paths.find()
+    library = Library(where.apps)
+    info = library.info(check_app_id(app))
+    # Android's parts have changed since the app was prepared: done before the helper is asked, which must
+    # not be held up.
+    parts = Parts.find(where.android)
+    if info.get("android") != parts.version:
+        install.prepare_again(app, library, Toolbox(parts, language()))
+    token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID", "")
+    client.ask(where, {"do": "run", "app": app, "token": token[: client.TOKEN_AT_MOST]})
+    if as_json:
+        print(json.dumps({"running": app}))
+    return 0
+
+
+def run_stop(app: str, as_json: bool) -> int:
+    where = paths.find()
+    Library(where.apps).info(check_app_id(app))
+    client.ask(where, {"do": "stop", "app": app}, start=False)
+    print(json.dumps({"stopped": app}) if as_json else f"{app} is not running now.")
+    return 0
+
+
 def run_remove(app: str, as_json: bool) -> int:
-    Library(paths.find().apps).remove(check_app_id(app))
+    where = paths.find()
+    library, menu = Library(where.apps), menu_of(where)
+    check_app_id(app)
+    try:
+        library.remove(app, lambda: menu.remove(app))
+    except StillRunning:
+        client.ask(where, {"do": "stop", "app": app}, start=False)
+        library.remove(app, lambda: menu.remove(app))
     print(json.dumps({"removed": app}) if as_json else f"Removed {app} and its data.")
     return 0
 
@@ -160,6 +196,10 @@ def main(words: list[str]) -> int:
             return run_list(as_json)
         if arguments.command == "info":
             return run_info(arguments.app, as_json)
+        if arguments.command == "run":
+            return run_run(arguments.app, as_json)
+        if arguments.command == "stop":
+            return run_stop(arguments.app, as_json)
         if arguments.command == "remove":
             return run_remove(arguments.app, as_json)
         if "app" in arguments:

@@ -1,10 +1,12 @@
 """Bad input closes the connection and leaves no file open. Needs GLib, which the build container has."""
 
 import array
+import contextlib
 import json
 import os
 import socket
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -179,3 +181,28 @@ def test_good_messages_keep_it_open():
     )
     assert got == ["Hello", "Shm"] and why == ["the app closed it"]
     assert open_files() == before and messages.FILES_AT_MOST == 16
+
+
+def test_an_app_that_never_stops_talking_leaves_time_to_draw():
+    ours, theirs = socket.socketpair()
+    heard, drawn = [], []
+    connection = Connection(ours, heard.append, lambda why: None)
+    stop = threading.Event()
+
+    def talk():
+        with contextlib.suppress(OSError):
+            while not stop.is_set():
+                theirs.sendall(line({"id": 1, "do": "something"}) * 500)
+
+    talking = threading.Thread(target=talk)
+    talking.start()
+    loop = GLib.MainLoop()
+    # As GTK draws: behind events (GDK_PRIORITY_REDRAW).
+    GLib.timeout_add(10, lambda: drawn.append(1) or True, priority=GLib.PRIORITY_HIGH_IDLE + 20)
+    GLib.timeout_add(1000, loop.quit, priority=GLib.PRIORITY_HIGH)
+    loop.run()
+    stop.set()
+    connection.close("enough")
+    theirs.close()
+    talking.join()
+    assert heard and len(drawn) > 50

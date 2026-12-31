@@ -227,7 +227,7 @@ def test_killed_half_way_the_old_version_still_starts(
     apps, tools, made, tmp_path, android_environment, stage
 ):
     put(apps, tools, made["one"])
-    apps.started(NAME)
+    apps.started(NAME, apps.current(NAME))
     before = apps.current(NAME)
     script = textwrap.dedent(KILLED).format(
         host=str(ROOT / "host"), tools=str(ROOT / "tools"), here=str(Path(__file__).parent)

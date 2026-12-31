@@ -170,10 +170,10 @@ def test_the_root_holds_only_what_is_listed(boxes):
     assert "tmp" in boxes.run("/system/bin/ls", "/", taken=(shown("--dir", "/tmp"),)).split()
 
 
-@pytest.mark.parametrize("name", ["bus", "wayland-0", "pipewire-0"])
+@pytest.mark.parametrize("name", ["bus", "wayland-0", "pipewire-0", "kite-droid/control.sock"])
 def test_the_desktops_sockets_are_not_there(boxes, tmp_path, name):
     path = tmp_path / "run" / name
-    path.parent.mkdir()
+    path.parent.mkdir(parents=True)
     with socket.socket(socket.AF_UNIX) as desktop:
         desktop.bind(str(path))
         desktop.listen()

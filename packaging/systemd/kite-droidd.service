@@ -1,0 +1,9 @@
+# Ends by itself ten seconds after the last app; the socket starts it again.
+[Unit]
+Description=kite-droid: the helper on the desktop's side
+Requires=kite-droidd.socket
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 -m kitedroid.daemon

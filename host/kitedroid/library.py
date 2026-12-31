@@ -12,13 +12,14 @@ import fcntl
 import json
 import os
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from .paths import Problem, check_app_id
 
 INCOMING = ".incoming"
 STARTED = "started"
+RUNNING = "running"
 
 
 def _open_folder(name: str | Path, inside: int | None = None) -> int | None:
@@ -74,6 +75,21 @@ def erase(folder: Path) -> None:
     folder.rmdir()
 
 
+def _in_use(path: Path, kind: int = os.O_RDONLY | os.O_DIRECTORY) -> bool:
+    """Whether somebody else holds a lock on the file or folder."""
+    try:
+        held = os.open(path, kind | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(held)
+    return False
+
+
 def sync(path: Path) -> None:
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -87,6 +103,10 @@ def sync_tree(folder: Path) -> None:
         for name in files:
             sync(Path(root, name))
         sync(Path(root))
+
+
+class StillRunning(Problem):
+    """The app has to be ended before this can be done."""
 
 
 class Library:
@@ -132,18 +152,30 @@ class Library:
     @contextlib.contextmanager
     def incoming(self) -> Iterator[Path]:
         """A scratch folder on the same disk as the apps, so that what is made there can be moved in one
-        step. Removed with all that is left in it. Call with the lock held."""
+        step. Removed with all that is left in it. It is locked while in use, so `clean` leaves it alone.
+        Call without the lock held."""
         folder = self.apps / INCOMING / secrets.token_hex(8)
-        folder.mkdir(parents=True, mode=0o700)
+        with self.locked():
+            folder.mkdir(parents=True, mode=0o700)
+            held = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            fcntl.flock(held, fcntl.LOCK_EX)
         try:
             yield folder
         finally:
-            erase(folder)
+            # Still locked while it goes, so that nobody else removes it at the same time.
+            try:
+                erase(folder)
+            finally:
+                os.close(held)
 
     def clean(self) -> None:
         """Removes what a killed install or removal left behind. Call with the lock held."""
-        if (self.apps / INCOMING).exists():
-            erase(self.apps / INCOMING)
+        if (self.apps / INCOMING).is_dir():
+            for folder in (self.apps / INCOMING).iterdir():
+                if not _in_use(folder):
+                    erase(folder)
+            with contextlib.suppress(OSError):
+                (self.apps / INCOMING).rmdir()
         for app in self.apps.iterdir():
             if not (app / "versions").is_dir():
                 continue
@@ -159,12 +191,12 @@ class Library:
                 app.rmdir()
 
     def add(self, app: str, made: Path) -> None:
-        """Takes the folder `made` as the app's new version. Call with the lock held."""
+        """Takes the folder `made` as the app's new version. Call `sync_tree` for it first, and this with the
+        lock held."""
         folder = self.folder(app)
         versions = folder / "versions"
         versions.mkdir(parents=True, exist_ok=True, mode=0o700)
         name = secrets.token_hex(8)
-        sync_tree(made)
         made.rename(versions / name)
         sync(versions)
         current = self.current(app)
@@ -181,27 +213,41 @@ class Library:
         temporary.replace(link)
         sync(link.parent)
 
-    def started(self, app: str) -> None:
-        """The current version has started once: the older one is no longer wanted."""
+    def hold(self, app: str) -> int:
+        """Marks the app as running, until the descriptor given back is closed. Call with the lock held."""
+        held = os.open(self.folder(app) / RUNNING, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        fcntl.flock(held, fcntl.LOCK_SH)
+        return held
+
+    def started(self, app: str, version: Path) -> None:
+        """`version` has started once: if it is still the current one, the older one is no longer wanted."""
         with self.locked():
             current = self.current(app)
-            if current is None:
+            if current is None or current != version:
                 return
             (current / STARTED).touch()
             (self.folder(app) / "previous").unlink(missing_ok=True)
             self.clean()
 
-    def remove(self, app: str) -> None:
-        """The app and its data."""
+    def remove(self, app: str, also: Callable[[], None] = lambda: None) -> None:
+        """The app and its data. `also` runs under the same lock, so that no install comes in between."""
         with self.locked():
             if self.current(app) is None:
                 raise self._missing(app)
+            if _in_use(self.folder(app) / RUNNING, os.O_RDONLY):
+                raise StillRunning(f"{app} is running. `kite-droid stop {app}` ends it.")
             trash = self.apps / INCOMING / secrets.token_hex(8)
             trash.parent.mkdir(exist_ok=True, mode=0o700)
             self.folder(app).rename(trash)
             sync(self.apps)
+            held = os.open(trash, os.O_RDONLY | os.O_DIRECTORY)
+            fcntl.flock(held, fcntl.LOCK_EX)
+            also()
+        # Much data takes long to erase, and the helper with all its windows may be waiting for the lock.
+        try:
             erase(trash)
-            erase(self.apps / INCOMING)
+        finally:
+            os.close(held)
 
 
 def package_files(version: Path) -> dict[str, Path]:
