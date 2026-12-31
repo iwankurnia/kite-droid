@@ -14,6 +14,8 @@ DISPLAY_SYNC, DISPLAY_GET_REGISTRY, DISPLAY_ERROR = 0, 1, 0
 REGISTRY_BIND, REGISTRY_GLOBAL, CALLBACK_DONE = 0, 0, 0
 MANAGER_CREATE_POINTER = 0
 MOTION_ABSOLUTE, BUTTON, FRAME = 1, 2, 4
+AXIS_SOURCE, AXIS_DISCRETE = 5, 7
+VERTICAL, WHEEL = 0, 0
 LEFT_BUTTON = 0x110  # BTN_LEFT, linux/input-event-codes.h
 MANAGER = "zwlr_virtual_pointer_manager_v1"
 
@@ -51,6 +53,14 @@ class Pointer:
 
     def button(self, pressed: bool) -> None:
         self._pointer_event(BUTTON, struct.pack("=III", self._now(), LEFT_BUTTON, int(pressed)))
+
+    def wheel(self, notches: int) -> None:
+        """Turns the wheel, down when positive, one notch at a time."""
+        for _ in range(abs(notches)):
+            way = 1 if notches > 0 else -1
+            self._send(self.pointer, AXIS_SOURCE, struct.pack("=I", WHEEL))
+            turned = struct.pack("=IIii", self._now(), VERTICAL, way * 15 * 256, way)
+            self._pointer_event(AXIS_DISCRETE, turned)
 
     def close(self) -> None:
         self.connection.close()

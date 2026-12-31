@@ -1,0 +1,265 @@
+"""What an app may say to the desktop side, one class for each message with its checks (docs/PROTOCOL.md).
+
+The app is not trusted, and nothing else in the program reads its JSON. A message that passes owns the files
+that came with it; `close` gives them up. Anything wrong is a `BadMessage`, and no file of it stays open.
+"""
+
+import fcntl
+import json
+import os
+from collections import deque
+from dataclasses import dataclass, field
+
+LINE_AT_MOST = 64 * 1024
+FILES_AT_MOST = 16
+VERSION = 1
+
+SIDE_AT_MOST = 8192
+STRIDE_AT_MOST = SIDE_AT_MOST * 16
+SPARE_AT_MOST = 65536
+PLACE_AT_MOST = 2 * SIDE_AT_MOST
+LAYERS_AT_MOST = 64
+PLANES_AT_MOST = 4
+NUMBER = 2**31 - 1
+SERIAL = 2**63 - 1
+
+F_GET_SEALS = 1034  # linux/fcntl.h
+F_SEAL_SHRINK = 2
+
+# DRM's names for four bytes a pixel. "AR24" is blue, green, red, alpha in memory; "AB24" red first.
+FOURCC = {name: int.from_bytes(name.encode(), "little") for name in ("AR24", "XR24", "AB24", "XB24")}
+LINEAR = 0
+
+
+class BadMessage(Exception):
+    """The connection is closed for this. The text says what was wrong, for the log."""
+
+
+@dataclass
+class Message:
+    files: tuple[int, ...] = field(default=(), kw_only=True)
+
+    def close(self) -> None:
+        for handle in self.files:
+            os.close(handle)
+        self.files = ()
+
+
+@dataclass
+class Hello(Message):
+    id: int
+    version: int
+
+
+@dataclass
+class UnknownRequest(Message):
+    id: int
+    do: str
+
+
+@dataclass
+class Plane:
+    offset: int
+    stride: int
+
+
+@dataclass
+class Buffer(Message):
+    """A graphics buffer: one file for each plane."""
+
+    layer: int
+    buf: int
+    w: int
+    h: int
+    fourcc: int
+    modifier: int
+    planes: tuple[Plane, ...]
+
+
+@dataclass
+class Shm(Message):
+    """Plain memory: one sealed memfd."""
+
+    layer: int
+    buf: int
+    w: int
+    h: int
+    fourcc: int
+    stride: int
+
+
+@dataclass
+class Placed:
+    layer: int
+    buf: int
+    x: int
+    y: int
+    w: int
+    h: int
+    dim: int
+
+
+@dataclass
+class Present(Message):
+    """`files` holds the fences: all must be passed before the picture is shown."""
+
+    layers: tuple[Placed, ...]
+    seq: int
+
+
+@dataclass
+class Unbuffer(Message):
+    layer: int
+    buf: int
+
+
+def _whole(about: dict, name: str, low: int, high: int) -> int:
+    value = about.get(name)
+    # A bool is an int to Python, and 1.0 is not one here.
+    if type(value) is not int or not low <= value <= high:
+        raise BadMessage(f"{name} is not a number from {low} to {high}")
+    return value
+
+
+def _list(about: dict, name: str, low: int, high: int) -> list[dict]:
+    value = about.get(name)
+    if not isinstance(value, list) or not low <= len(value) <= high:
+        raise BadMessage(f"{name} is not a list of {low} to {high}")
+    if not all(isinstance(item, dict) for item in value):
+        raise BadMessage(f"{name} holds something that is not an object")
+    return value
+
+
+def _fourcc(about: dict) -> int:
+    value = about.get("fourcc")
+    if type(value) is not int or value not in FOURCC.values():
+        raise BadMessage("fourcc is none of the four formats")
+    return value
+
+
+def _size_of(handle: int) -> int:
+    try:
+        return os.lseek(handle, 0, os.SEEK_END)
+    except OSError as error:
+        raise BadMessage(f"a buffer's file has no size: {error.strerror}") from error
+
+
+def _buffer(about: dict, files: list[int]) -> Buffer:
+    planes = tuple(
+        Plane(_whole(one, "offset", 0, NUMBER), _whole(one, "stride", 1, STRIDE_AT_MOST))
+        for one in _list(about, "planes", 1, PLANES_AT_MOST)
+    )
+    buffer = Buffer(
+        _whole(about, "layer", 0, NUMBER),
+        _whole(about, "buf", 0, NUMBER),
+        _whole(about, "w", 1, SIDE_AT_MOST),
+        _whole(about, "h", 1, SIDE_AT_MOST),
+        _fourcc(about),
+        _whole(about, "modifier", 0, 2**64 - 1),
+        planes,
+    )
+    for number, (plane, handle) in enumerate(zip(planes, files, strict=True)):
+        # Only a plain layout says how much a plane needs; others are the driver's to judge.
+        rows = buffer.h if buffer.modifier == LINEAR and number == 0 else 0
+        if plane.offset + max(plane.stride * rows, 1) > _size_of(handle):
+            raise BadMessage("a plane lies outside its buffer")
+    return buffer
+
+
+def _shm(about: dict, files: list[int]) -> Shm:
+    width = _whole(about, "w", 1, SIDE_AT_MOST)
+    shm = Shm(
+        _whole(about, "layer", 0, NUMBER),
+        _whole(about, "buf", 0, NUMBER),
+        width,
+        _whole(about, "h", 1, SIDE_AT_MOST),
+        _fourcc(about),
+        _whole(about, "stride", 4 * width, STRIDE_AT_MOST),
+    )
+    # T80: memory that the app could shorten later would end us with SIGBUS.
+    try:
+        seals = fcntl.fcntl(files[0], F_GET_SEALS)
+    except OSError as error:
+        raise BadMessage("shm is not a memfd") from error
+    if not seals & F_SEAL_SHRINK:
+        raise BadMessage("shared memory without a seal against shortening")
+    size = _size_of(files[0])
+    if size < shm.stride * shm.h:
+        raise BadMessage("shared memory smaller than its picture")
+    # All of it is mapped, so it may not be much more than the picture: a page or so of rounding up.
+    if size > shm.stride * shm.h + SPARE_AT_MOST:
+        raise BadMessage("shared memory far larger than its picture")
+    return shm
+
+
+def _present(about: dict, files: list[int]) -> Present:
+    layers = tuple(
+        Placed(
+            _whole(one, "layer", 0, NUMBER),
+            _whole(one, "buf", 0, NUMBER),
+            _whole(one, "x", -PLACE_AT_MOST, PLACE_AT_MOST),
+            _whole(one, "y", -PLACE_AT_MOST, PLACE_AT_MOST),
+            _whole(one, "w", 1, SIDE_AT_MOST),
+            _whole(one, "h", 1, SIDE_AT_MOST),
+            _whole(one, "dim", 0, 255),
+        )
+        for one in _list(about, "layers", 0, LAYERS_AT_MOST)
+    )
+    if len({one.layer for one in layers}) != len(layers):
+        raise BadMessage("a layer is shown twice")
+    return Present(layers, _whole(about, "seq", 0, SERIAL))
+
+
+def _unbuffer(about: dict, files: list[int]) -> Unbuffer:
+    return Unbuffer(_whole(about, "layer", 0, NUMBER), _whole(about, "buf", 0, NUMBER))
+
+
+def _file_count(kind: str, about: dict) -> int:
+    """Each line says by its fields how many files are its own."""
+    if kind == "buffer":
+        return len(_list(about, "planes", 1, PLANES_AT_MOST))
+    if kind == "shm":
+        return 1
+    if kind == "present":
+        return _whole(about, "fences", 0, FILES_AT_MOST) if "fences" in about else 0
+    return 0
+
+
+EVENTS = {"buffer": _buffer, "shm": _shm, "present": _present, "unbuffer": _unbuffer}
+
+
+def parse(line: bytes, waiting: deque[int]) -> Message | None:
+    """The message in this line, with its files taken from `waiting`. None for an event we do not know."""
+    if len(line) > LINE_AT_MOST:
+        raise BadMessage("a line that is too long")
+    try:
+        about = json.loads(line.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise BadMessage("a line that is not JSON in UTF-8") from error
+    if not isinstance(about, dict):
+        raise BadMessage("a line that is not an object")
+    if "do" in about:
+        number = _whole(about, "id", 0, SERIAL)
+        do = about["do"]
+        if not isinstance(do, str):
+            raise BadMessage("do is not a text")
+        if do == "hello":
+            return Hello(number, _whole(about, "version", 1, NUMBER))
+        return UnknownRequest(number, do[:64])
+    kind = about.get("ev")
+    if not isinstance(kind, str):
+        raise BadMessage("neither a request nor an event")
+    if kind not in EVENTS:
+        return None
+    count = _file_count(kind, about)
+    if count > len(waiting):
+        raise BadMessage(f"{kind} came without its files")
+    files = [waiting.popleft() for _ in range(count)]
+    try:
+        message = EVENTS[kind](about, files)
+    except BaseException:
+        for handle in files:
+            os.close(handle)
+        raise
+    message.files = tuple(files)
+    return message

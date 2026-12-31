@@ -90,6 +90,7 @@ of their group with the next free number, and never reuse a number.
 - **T89 Android refuses a library it could write to.** `System.load` throws `Attempt to load writable file`. Under `kd run` ours are mounted read-only; a test that builds them itself takes the right to write away.
 - **T90 An app that shows something in motion is never idle.** An idle handler on the main thread never ran while an endless progress ring was drawn on the processor. Whoever waits for rest needs an end to the waiting.
 - **T91 Closing an `AImageReader` can wait for ever.** `AImageReader_delete` holds the reader's lock while it waits for the thread that calls the listener. If that thread is just asking for the next image, or giving one back, it waits for the same lock. An app that changed screens while a picture was on its way froze. Say "closing" under a lock of our own first, and call nothing of the reader's after that (`kd_window_close`).
+- **T92 PyGObject gives the `event` signal's event as `None`.** `Gtk.EventControllerLegacy` hands over a `Gdk.Event`, which arrives as `None`: ask `controller.get_current_event()`.
   by luck, and stops with Ubuntu 24.04's (`l->l_prev == NULL` in `dl-load.c`).
 
 ## Permissions and safety

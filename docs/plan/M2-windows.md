@@ -106,7 +106,7 @@ Proof: gl_driver.c, gl_stub.c, gralloc.h, Gl.java (`layers`, `blank`)
 - a scrolling list holds 60 pictures a second at 1080p
 
 ## M2.5 The desktop side: `kite-droidd` and its windows
-Status: open
+Status: done
 Needs: M2.1
 Model: Sonnet, then review
 Proof: scripts/windows.py, scripts/board.py

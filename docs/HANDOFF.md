@@ -39,12 +39,12 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 
 ## Graphics buffers in GTK 4 (M2.1)
 
-**Yes**, from Python alone. All numbers are in [MEASUREMENTS.md](MEASUREMENTS.md); the traps are T76 to T80. The program is `experiments/dmabuf/` (`run.py` says how); the step throws it away.
+**Yes**, from Python alone. All numbers are in [MEASUREMENTS.md](MEASUREMENTS.md); the traps are T76 to T80. The experiment (`experiments/dmabuf/`) was removed with M2.5; its widget lives on in `host/kitedroid/layers.py`.
 
 - 60.0 pictures a second and none lost, for 4 to 7 % of one core, on Wayland and X11, with GTK's OpenGL and Vulkan renderers. A picture that does not change costs nothing. Three buffers are enough.
 - GTK's callback comes for every buffer, on the main thread, and no picture was torn.
-- **For M2.5:** a widget of our own that puts the picture on whole pixels (`Aligned` in `viewer.py`), in a `Gtk.GraphicsOffload`. `Gtk.Picture` blurs under a title bar at 125 and 150 %.
-- **Without shared buffers:** plain memory costs 18 % where the window has a chip, 29 % where there is none, and only in BGRA (RGBA: 192 %). The app's painting comes on top. PROTOCOL's `shm` has no field for the byte order yet: M2.5 has to settle it.
+- A widget of our own puts the picture on whole pixels (`Layers`), in a `Gtk.GraphicsOffload`. `Gtk.Picture` blurs under a title bar at 125 and 150 %.
+- **Without shared buffers:** plain memory costs 18 % where the window has a chip, 29 % where there is none, and only in BGRA (RGBA: 192 %). The app's painting comes on top. PROTOCOL's `shm` names the byte order with the same `fourcc` as `buffer`.
 - With GTK's Cairo renderer, ask for plain memory: graphics buffers cost 263 % there and lose pictures.
 
 ## The bridge (M2.2)
@@ -70,6 +70,13 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - Windows of a screen that is hidden are neither placed anew nor focused; they ask again before they are shown.
 - `AppWindow.input` is our end of the input channel, for `InputEventSender` in M2.6. Nothing is sent yet.
 - `tests/runtime/window/WindowsTest.java` opens each kind of window of the test app and reads the picture. `Driven` is what it shares with `ScreensTest`. `KD_TEST_PICTURES` names a folder to keep the pictures in; `kd` does not pass it on.
+
+## The desktop side (M2.5)
+
+- `python3 -m kitedroid.daemon --app SOCKET APP_ID TITLE` (with `PYTHONPATH=host`) listens, opens a window on `hello`, and ends when its apps have gone.
+- `messages.py` is the only reader of an app's JSON; `connection.py` closes on anything wrong; `layers.py` draws and sends `released`; `window.py` sends `configure`, `frame`, input.
+- Under sway the window has no title bar (the desktop draws it, and the test desktop draws none), so T77's case is only reached on other desktops.
+- The desk test sends plain memory only; graphics buffers and fences are first exercised by M2.6. Touch with several fingers cannot be made on the test desktop (`keys.Fingers` holds the bookkeeping).
 
 ## Waiting for the owner
 
@@ -130,3 +137,4 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** M2.2: `runtime/native/bridge*`, `bridge/host.c`, `host/kitedroid/hostlibs.py`, `docs/bridge.md`, `kd test distros`. A signal during a call: handlers are started by ours, which puts the thread register right; blocking signals would cost more than the call. Tried without that, the test crashes. Surprises: T81; T82, a fault of ours that only Ubuntu's glibc showed (`kd test distros` found it); a plain app has handlers for 13 signals.
 - **2026-12-31** M2.3: `window/{WindowSession,Placement,Focus,AppConfiguration,AppWindow}`, a windows screen in the test app, `WindowsTest`. The first fresh test found two silent gaps (T83): no three-dots menu in any action bar, and panels in the middle of the screen.
 - **2026-12-31** M2.4: `runtime/native/{egl_*,buffers,native_window,layers}.c`, `window/Layers`, `docs/graphics.md`, `test_egl.py`, `test_layers.py`, `kd run --no-chip`. The queue is Android's own, not the proof's home-made one. 1,000 pictures in each of two windows and a dialog, every colour right; a list at 1080p got 98 pictures a second, as many as Android's 10 ms timer asks for. Surprises: T85 to T91. The full test found the last one: a window that closed while a picture was arriving could freeze the app; 2,000 closings are now a test.
+- **2026-12-31** M2.5: `host/kitedroid/{messages,connection,window,layers,keys,daemon}.py`, `test_messages.py`, `test_connection.py`, `test_window.py` with `made_up_app.py`. 36 bad messages close the connection and leave no file open; the app hears mouse, wheel, keys and text, and its pixels show unblurred at 100, 125 and 200 %. Surprise: T92.

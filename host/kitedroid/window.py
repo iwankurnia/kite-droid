@@ -1,0 +1,232 @@
+"""One app's window: an ordinary one with the desktop's own title bar. It tells the app its size in real
+pixels, and what is done to it."""
+
+from collections.abc import Callable
+
+from gi.repository import Gdk, GdkWayland, GLib, Gtk
+
+from . import keys
+from .layers import Layers
+from .messages import BadMessage, Buffer, Message, Present, Shm, Unbuffer
+
+# A phone's shape, in the desktop's own units. The desktop may give another.
+FIRST_SIZE = (360, 640)
+MOUSE = "mouse"
+
+
+class AppWindow:
+    def __init__(
+        self,
+        app_id: str,
+        title: str,
+        send: Callable[[dict], None],
+        shut: Callable[[], None],
+        failed: Callable[[str], None],
+    ):
+        """`send` takes what the app is to hear; `shut` is called when the person closes the window."""
+        self.send = send
+        self.app_id = app_id
+        self.fingers = keys.Fingers()
+        self.pointer = (0.0, 0.0)
+        self.button = 1
+        self.pressed: set[int] = set()
+        self.told: dict | None = None
+        self.when_placed: list[Callable[[dict], None]] = []
+        self.draw_wanted = False
+        self.layers = Layers(self._released, failed)
+        self.window = Gtk.Window(title=title, default_width=FIRST_SIZE[0], default_height=FIRST_SIZE[1])
+        offload = Gtk.GraphicsOffload(child=self.layers, black_background=True)
+        self.window.set_child(offload)
+        self.window.connect("realize", self._realised)
+        self.window.connect("close-request", lambda _: shut() or True)
+        self.window.connect("notify::is-active", lambda *_: self._changed())
+        self._listen()
+        self.window.present()
+        self.layers.grab_focus()
+
+    def take(self, message: Message) -> None:
+        if isinstance(message, (Buffer, Shm)):
+            self.layers.announce(message)
+        elif isinstance(message, Unbuffer):
+            self.layers.forget(message)
+        elif isinstance(message, Present):
+            self.layers.present(message)
+            self.draw_wanted = True
+            self.layers.queue_draw()
+        else:
+            raise BadMessage(f"{type(message).__name__} is not for a window")
+
+    def about(self, answer: Callable[[dict], None]) -> None:
+        """Calls `answer` with the window's size and state, once it has them."""
+        if self.told:
+            answer(self.told)
+        else:
+            self.when_placed.append(answer)
+
+    def destroy(self) -> None:
+        self.send = lambda _: None
+        self.layers.clear()
+        self.window.destroy()
+
+    # --- size and state ---
+
+    def _realised(self, window: Gtk.Window) -> None:
+        surface = window.get_surface()
+        # T78: what a new window says first is wrong; every later change is told too.
+        surface.connect("layout", lambda *_: GLib.idle_add(self._changed))
+        surface.connect("notify::scale", lambda *_: GLib.idle_add(self._changed))
+        surface.connect("notify::state", lambda *_: GLib.idle_add(self._changed))
+        window.get_frame_clock().connect("after-paint", self._painted)
+
+    def _state(self) -> dict | None:
+        place = self.layers.pixels()
+        if not place or place[0] < 1 or place[1] < 1:
+            return None
+        across, down, scale = place
+        state = self.window.get_surface().get_state()
+        return {
+            "w": across,
+            "h": down,
+            "density": round(160 * scale),
+            "dark": bool(Gtk.Settings.get_default().props.gtk_application_prefer_dark_theme),
+            "visible": not state & Gdk.ToplevelState.SUSPENDED,
+            "focused": self.window.is_active(),
+        }
+
+    def _changed(self) -> bool:
+        now = self._state() if self.window.get_realized() else None
+        if now and now != self.told:
+            first = self.told is None
+            self.told = now
+            if first:
+                # The desktop file's name, so that docks and switchers show the right icon. Only now is there
+                # a window at the desktop to tell it to: GDK makes it when the first layout is asked for, and
+                # gives it the program's name.
+                surface = self.window.get_surface()
+                if isinstance(surface, GdkWayland.WaylandToplevel):
+                    surface.set_application_id(self.app_id)
+                for answer in self.when_placed:
+                    answer(now)
+                self.when_placed.clear()
+            else:
+                self.send({"ev": "configure", **now})
+        return False
+
+    def _painted(self, clock: Gdk.FrameClock) -> None:
+        # Changes of place that no signal of the surface tells, such as a title bar that grew.
+        self._changed()
+        if not self.draw_wanted or self.layers.waiting:
+            return
+        self.draw_wanted = False
+        interval, _ = clock.get_refresh_info(clock.get_frame_time())
+        self.send({"ev": "frame", "time": clock.get_frame_time() * 1000, "interval": interval * 1000})
+
+    def _released(self, layer: int, buf: int, seq: int) -> None:
+        self.send({"ev": "released", "layer": layer, "buf": buf, "seq": seq})
+
+    # --- input ---
+
+    def _listen(self) -> None:
+        pointer = Gtk.EventControllerLegacy()
+        pointer.connect("event", self._pointed)
+        self.layers.add_controller(pointer)
+        scroll = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
+        scroll.connect("scroll", self._scrolled)
+        self.layers.add_controller(scroll)
+        self.input = Gtk.IMMulticontext()
+        self.input.set_client_widget(self.layers)
+        self.input.connect("commit", lambda _, text: self.send({"ev": "text", "text": text}))
+        self.input.connect("preedit-changed", self._composing)
+        keyboard = Gtk.EventControllerKey()
+        keyboard.set_im_context(self.input)
+        keyboard.connect("key-pressed", self._key, True)
+        keyboard.connect("key-released", self._key, False)
+        self.layers.add_controller(keyboard)
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda _: self.input.focus_in())
+        focus.connect("leave", lambda _: self.input.focus_out())
+        self.layers.add_controller(focus)
+
+    def _composing(self, context: Gtk.IMContext) -> None:
+        text, _, cursor = context.get_preedit_string()
+        self.send({"ev": "compose", "text": text, "cursor": cursor})
+
+    def _key(self, _: object, value: int, __: int, state: Gdk.ModifierType, down: bool) -> bool:
+        meta = (
+            (keys.SHIFT if state & Gdk.ModifierType.SHIFT_MASK else 0)
+            | (keys.CTRL if state & Gdk.ModifierType.CONTROL_MASK else 0)
+            | (keys.ALT if state & Gdk.ModifierType.ALT_MASK else 0)
+            | (keys.META if state & Gdk.ModifierType.SUPER_MASK else 0)
+        )
+        name = Gdk.keyval_name(value) or ""
+        if name == "Escape":
+            if down:
+                self.send({"ev": "back"})
+            return True
+        code = keys.code_of(name, meta)
+        if code is None:
+            return False
+        if down:
+            repeat = code in self.pressed
+            self.pressed.add(code)
+        elif code in self.pressed:
+            repeat = False
+            self.pressed.discard(code)
+        else:
+            return False
+        self.send({"ev": "key", "down": down, "code": code, "meta": meta, "repeat": repeat})
+        return True
+
+    def _pointed(self, controller: Gtk.EventControllerLegacy, _: object) -> bool:
+        # PyGObject gives the signal's own argument as None for a Gdk.Event.
+        event = controller.get_current_event()
+        kind = event.get_event_type()
+        found, x, y = event.get_position()
+        if kind == Gdk.EventType.TOUCH_CANCEL or kind == Gdk.EventType.GRAB_BROKEN:
+            self._touch(self.fingers.cancel(), "touch", event)
+            return False
+        if not found:
+            return False
+        x, y = self.layers.app_point(x, y)
+        touches = {Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.TOUCH_UPDATE, Gdk.EventType.TOUCH_END}
+        if kind in touches:
+            finger = event.get_event_sequence()
+            act = {
+                Gdk.EventType.TOUCH_BEGIN: self.fingers.press,
+                Gdk.EventType.TOUCH_UPDATE: self.fingers.move,
+                Gdk.EventType.TOUCH_END: self.fingers.lift,
+            }[kind]
+            self._touch(act(finger, x, y), "touch", event)
+        elif kind in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE):
+            if event.get_button() not in (1, 3):
+                return False
+            if kind == Gdk.EventType.BUTTON_PRESS:
+                self.layers.grab_focus()
+                self.button = event.get_button()
+                self._touch(self.fingers.press(MOUSE, x, y), MOUSE, event)
+            else:
+                self._touch(self.fingers.lift(MOUSE, x, y), MOUSE, event)
+        elif kind == Gdk.EventType.MOTION_NOTIFY:
+            self.pointer = (x, y)
+            self._touch(self.fingers.move(MOUSE, x, y), MOUSE, event)
+            return False
+        else:
+            return False
+        self.pointer = (x, y)
+        return True
+
+    def _touch(self, said: dict | None, source: str, event: Gdk.Event) -> None:
+        if said:
+            said |= {"time": event.get_time(), "source": source}
+            if source == MOUSE:
+                said["button"] = self.button
+            self.send(said)
+
+    def _scrolled(self, controller: Gtk.EventControllerScroll, dx: float, dy: float) -> bool:
+        smooth = controller.get_unit() == Gdk.ScrollUnit.SURFACE
+        if smooth:
+            scale = self.window.get_surface().get_scale()
+            dx, dy = dx * scale, dy * scale
+        x, y = self.pointer
+        self.send({"ev": "scroll", "x": x, "y": y, "dx": dx, "dy": dy, "smooth": smooth})
+        return True

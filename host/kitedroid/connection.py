@@ -1,0 +1,132 @@
+"""One app's socket on the GLib main loop: lines and files in, lines out. No thread, and nothing blocks."""
+
+import array
+import json
+import os
+import socket
+import traceback
+from collections import deque
+from collections.abc import Callable
+
+from gi.repository import GLib
+
+from . import messages
+from .messages import BadMessage, Message
+
+# What may wait to be sent to an app that does not read, before it is given up.
+UNSENT_AT_MOST = 1024 * 1024
+ANCILLARY = socket.CMSG_SPACE((messages.FILES_AT_MOST + 1) * array.array("i").itemsize)
+
+
+class Connection:
+    def __init__(
+        self,
+        link: socket.socket,
+        handle: Callable[[Message], None],
+        closed: Callable[[str], None],
+    ):
+        """`handle` takes over each message with its files, unless it raises `BadMessage`. `closed` is told
+        why, once."""
+        self.link: socket.socket | None = link
+        self.handle = handle
+        self.closed = closed
+        self.line = bytearray()
+        self.files: deque[int] = deque()
+        self.unsent = bytearray()
+        self.writing = 0
+        link.setblocking(False)
+        self.reading = GLib.unix_fd_add_full(
+            GLib.PRIORITY_DEFAULT, link.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read
+        )
+
+    def send(self, message: dict) -> None:
+        if not self.link:
+            return
+        self.unsent += json.dumps(message, separators=(",", ":")).encode() + b"\n"
+        if len(self.unsent) > UNSENT_AT_MOST:
+            self.close("the app does not read")
+        elif not self.writing:
+            self._write()
+
+    def close(self, why: str) -> None:
+        if not self.link:
+            return
+        for source in (self.reading, self.writing):
+            if source:
+                GLib.source_remove(source)
+        self.reading = self.writing = 0
+        self.link.close()
+        self.link = None
+        while self.files:
+            os.close(self.files.popleft())
+        self.closed(why)
+
+    def _write(self, *_: object) -> bool:
+        try:
+            sent = self.link.send(self.unsent, socket.MSG_NOSIGNAL)
+        except BlockingIOError:
+            sent = 0
+        except OSError as error:
+            self.writing = 0
+            self.close(f"cannot send: {error.strerror}")
+            return False
+        del self.unsent[:sent]
+        if not self.unsent:
+            self.writing = 0
+            return False
+        if not self.writing:
+            self.writing = GLib.unix_fd_add_full(
+                GLib.PRIORITY_DEFAULT, self.link.fileno(), GLib.IOCondition.OUT, self._write
+            )
+        return True
+
+    def _read(self, *_: object) -> bool:
+        """One piece at a time, so that an app that talks without end does not hold up the others."""
+        try:
+            data, ancillary, flags, _ = self.link.recvmsg(
+                messages.LINE_AT_MOST, ANCILLARY, socket.MSG_CMSG_CLOEXEC
+            )
+            for level, kind, content in ancillary:
+                if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                    received = array.array("i")
+                    received.frombytes(content[: len(content) - len(content) % received.itemsize])
+                    self.files.extend(received)
+            if flags & socket.MSG_CTRUNC or len(self.files) > messages.FILES_AT_MOST:
+                raise BadMessage("too many files")
+            if not data:
+                self.reading = 0
+                self.close("the app closed it")
+                return False
+            self.line += data
+            self._take_lines()
+        except BlockingIOError:
+            pass
+        except (BadMessage, OSError) as error:
+            self.reading = 0
+            self.close(str(error))
+            return False
+        except Exception as error:  # noqa: BLE001
+            # A fault of ours: GLib would go on with a connection that nobody reads any more.
+            traceback.print_exc()
+            self.reading = 0
+            self.close(f"fault: {error!r}")
+            return False
+        return self.link is not None
+
+    def _take_lines(self) -> None:
+        while self.link and (end := self.line.find(b"\n")) >= 0:
+            line = bytes(self.line[:end])
+            del self.line[: end + 1]
+            message = messages.parse(line, self.files)
+            if message is None:
+                continue
+            try:
+                self.handle(message)
+            except Exception:
+                message.close()
+                raise
+        if len(self.line) > messages.LINE_AT_MOST:
+            raise BadMessage("a line that is too long")
+        # Files arrive with the first byte of their line, so none may be left once every line is whole.
+        if not self.line and self.files:
+            raise BadMessage("files that belong to no line")

@@ -25,9 +25,9 @@ App to desktop:
 
 | Event | Fields | Files | Meaning |
 |---|---|---|---|
-| `buffer` | `layer`, `buf`, `w`, `h`, `fourcc`, `modifier`, `planes:[{offset,stride}]` | one per plane | a graphics buffer the app will use again; announced once |
-| `shm` | `layer`, `buf`, `w`, `h`, `stride` | 1 (sealed memfd) | the same for plain memory, when buffers cannot be shared |
-| `present` | `layers:[{layer,buf,x,y,w,h,dim}]`, `seq` | optional fence | what the window shows now, bottom to top; `dim` 0 to 255 darkens what is behind |
+| `buffer` | `layer`, `buf`, `w`, `h`, `fourcc`, `modifier` (unsigned), `planes:[{offset,stride}]` | one per plane | a graphics buffer the app will use again; announced once |
+| `shm` | `layer`, `buf`, `w`, `h`, `fourcc`, `stride` | 1 (memfd with `F_SEAL_SHRINK`) | the same for plain memory, when buffers cannot be shared |
+| `present` | `layers:[{layer,buf,x,y,w,h,dim}]`, `seq`, `fences` (how many files come) | up to 16 fences, all to be passed first | what the window shows now, bottom to top; `dim` 0 to 255 darkens what is behind |
 | `unbuffer` | `layer`, `buf` | | the desktop side may forget it |
 | `title` | `text`, `colour` | | window title and accent |
 | `cursor` | `name` | | cursor shape, by its CSS name |
@@ -37,17 +37,18 @@ Desktop to app:
 
 | Event | Fields | Meaning |
 |---|---|---|
-| `released` | `layer`, `buf`, `seq` | the buffer is free to draw into again |
+| `released` | `layer`, `buf`, `seq` | the buffer is free to draw into again (also one the app has sent `unbuffer` for) |
 | `frame` | `time`, `interval` | draw the next picture now; sent only after a `present` and only while visible |
 | `configure` | `w`, `h`, `density`, `dark`, `visible`, `focused` | the window changed |
-| `touch` | `action`, `changed`, `points:[{id,x,y,pressure}]`, `time`, `source` | Android's action numbers |
-| `scroll` | `x`, `y`, `dx`, `dy`, `smooth` | wheel or touchpad |
+| `touch` | `action`, `changed` (index in `points`), `points:[{id,x,y,pressure}]`, `time`, `source` "touch" or "mouse", `button` 1 or 3 for a mouse | Android's action numbers |
+| `scroll` | `x`, `y`, `dx`, `dy`, `smooth` | wheel (notches, down and right positive) or touchpad (`smooth`, real pixels) |
 | `text` | `text` | finished text from the input method |
 | `compose` | `text`, `cursor` | unfinished text |
 | `key` | `down`, `code`, `meta`, `repeat` | keys that are not text, in Android's codes |
 | `back` | | the back button or gesture |
 
 **Rules that keep it correct**
+- `fourcc` is the DRM number of `AR24`, `XR24`, `AB24` or `XB24`. Every file of a line arrives with it, and each line says by its fields how many are its own; a file left over closes the connection.
 - The app never draws into a buffer between `present` and `released`.
 - No `frame` means no drawing: a hidden or covered window costs nothing.
 - Sizes are real screen pixels, and `density` is the screen's real density. Otherwise text is blurred (T16).
