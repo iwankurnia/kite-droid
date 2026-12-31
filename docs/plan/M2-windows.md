@@ -26,7 +26,7 @@ Proof: -
 **Done when** D4 is marked "Decided" with numbers, or replaced; the way back for computers without shared buffers (plain memory) has a measured cost too.
 
 ## M2.2 The bridge between two C libraries
-Status: open
+Status: done
 Needs: M1.3
 Model: Opus
 Proof: gl_bridge.h, gl_host.c

@@ -211,7 +211,7 @@ class TestCommandTest(unittest.TestCase):
     def ran(
         self,
         name: str | None,
-        codes: tuple[int, ...] = (0,) * 8,
+        codes: tuple[int, ...] = (0,) * 9,
         chip: bool = True,
         fetched: bool = True,
     ):
@@ -229,7 +229,11 @@ class TestCommandTest(unittest.TestCase):
             self.pictures_taken = True
             return 0
 
-        self.pictures_taken = False
+        def build_bridge():
+            self.bridge_built = True
+            return 0
+
+        self.pictures_taken = self.bridge_built = False
         node = mock.Mock(exists=lambda: chip)
         android = mock.Mock(is_dir=lambda: fetched)
         with (
@@ -238,6 +242,7 @@ class TestCommandTest(unittest.TestCase):
             mock.patch.object(kd, "RENDER_NODE", node),
             mock.patch.object(kd, "ANDROID_SYSTEM", android),
             mock.patch.object(kd, "take_app_pictures", take_app_pictures),
+            mock.patch.object(kd, "build_bridge", build_bridge),
         ):
             return kd.test(kd.argparse.Namespace(name=name)), asked
 
@@ -247,7 +252,7 @@ class TestCommandTest(unittest.TestCase):
     def test_the_java_tests_alone(self):
         self.assertEqual(self.ran("java")[1], [("build", False, "python3 tools/java_test.py")])
 
-    def test_no_name_runs_everything_and_only_one_run_has_the_chip(self):
+    def test_no_name_runs_everything_and_only_what_asks_for_the_chip_has_it(self):
         code, asked = self.ran(None)
         self.assertEqual(code, 0)
         self.assertEqual(
@@ -256,6 +261,7 @@ class TestCommandTest(unittest.TestCase):
                 ("build", False),
                 ("build", False),
                 ("android", False),
+                ("android", True),
                 ("android", False),
                 ("desk", False),
                 ("desk", False),
@@ -268,14 +274,17 @@ class TestCommandTest(unittest.TestCase):
         self.assertTrue(asked[1][2].endswith(f"tests {ignored} -m not in_android"), asked[1][2])
         # The app tests, apart from the other tests inside Android, and between the two all of them.
         apps = "tests/runtime/test_app.py"
-        self.assertTrue(asked[2][2].endswith(f"tests/runtime --ignore={apps} -m in_android"), asked[2][2])
-        self.assertTrue(asked[3][2].endswith(apps), asked[3][2])
+        inside = f"tests/runtime --ignore={apps} -m in_android and"
+        self.assertTrue(asked[2][2].endswith(f"{inside} not needs_gpu"), asked[2][2])
+        self.assertTrue(asked[3][2].endswith(f"{inside} needs_gpu"), asked[3][2])
+        self.assertTrue(asked[4][2].endswith(apps), asked[4][2])
         self.assertTrue((ROOT / apps).is_file())
-        self.assertTrue(asked[4][2].endswith("tests/apps -s"), asked[4][2])
-        self.assertTrue(asked[5][2].endswith("tests/desk -m not needs_gpu"), asked[5][2])
-        self.assertTrue(asked[6][2].endswith("tests/desk -m needs_gpu"), asked[6][2])
-        self.assertEqual(asked[7][2], "python3 tools/java_test.py")
+        self.assertTrue(asked[5][2].endswith("tests/apps -s"), asked[5][2])
+        self.assertTrue(asked[6][2].endswith("tests/desk -m not needs_gpu"), asked[6][2])
+        self.assertTrue(asked[7][2].endswith("tests/desk -m needs_gpu"), asked[7][2])
+        self.assertEqual(asked[8][2], "python3 tools/java_test.py")
         self.assertTrue(self.pictures_taken)
+        self.assertTrue(self.bridge_built)
 
     def test_the_apps_alone_draw_first_and_are_then_read(self):
         asked = self.ran("apps")[1]
@@ -295,20 +304,20 @@ class TestCommandTest(unittest.TestCase):
         self.assertFalse(any(gpu for _, gpu, _ in self.ran(None, chip=False)[1]))
 
     def test_a_failure_is_kept(self):
-        for failing in range(8):
-            codes = tuple(failing + 1 if part == failing else 0 for part in range(8))
+        for failing in range(9):
+            codes = tuple(failing + 1 if part == failing else 0 for part in range(9))
             with self.subTest(codes=codes):
                 self.assertEqual(self.ran(None, codes)[0], failing + 1)
 
     def test_a_name_picks_tests_wherever_they_are(self):
-        code, asked = self.ran("plan", (0, 5, 5, 5, 5, 5))
-        self.assertEqual((code, len(asked)), (0, 6))
-        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:5]))
-        self.assertEqual(asked[5][2], "python3 tools/java_test.py plan")
-        self.assertEqual(self.ran("desk", (5, 5, 5, 1, 0, 5))[0], 1)
+        code, asked = self.ran("plan", (0, 5, 5, 5, 5, 5, 5))
+        self.assertEqual((code, len(asked)), (0, 7))
+        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:6]))
+        self.assertEqual(asked[6][2], "python3 tools/java_test.py plan")
+        self.assertEqual(self.ran("desk", (5, 5, 5, 5, 1, 0, 5))[0], 1)
 
     def test_a_name_that_picks_nothing_is_not_a_pass(self):
-        self.assertEqual(self.ran("no_such_test", (5,) * 6)[0], 5)
+        self.assertEqual(self.ran("no_such_test", (5,) * 7)[0], 5)
 
 
 class AndroidContainerTest(unittest.TestCase):
@@ -341,6 +350,14 @@ class AndroidContainerTest(unittest.TestCase):
         volumes = self.values(line, "--volume")
         self.assertTrue(all(volume.endswith(":ro") for volume in volumes), volumes)
         self.assertEqual(line[-2:], ["image", "true"])
+
+    def test_the_desktops_libraries_are_shown_but_cannot_be_changed(self):
+        line = self.android(desktop={"lib/libEGL.so.1": Path("/usr/lib/libEGL.so.1.1.0")})
+        self.assertIn("/usr/lib/libEGL.so.1.1.0:/host/lib/libEGL.so.1:ro", self.values(line, "--volume"))
+        self.assertNotIn("--device", line)
+
+    def test_the_chip_is_the_only_device_and_only_when_asked_for(self):
+        self.assertEqual(self.values(self.android(gpu=True), "--device"), [str(kd.RENDER_NODE)])
 
     def test_what_android_needs_is_where_it_looks(self):
         line = self.android()

@@ -29,6 +29,8 @@ DOCKERFILES = {
     "bridge": "tools/container/bridge.Dockerfile",
     "desk": "tools/container/desk.Dockerfile",
 }
+# `kd test distros`: other systems, whose libraries are tried inside Android. One Dockerfile each.
+DISTROS = "tests/distros"
 # The graphics chip's render node: the only device a container may get.
 RENDER_NODE = Path("/dev/dri/renderD128")
 # Android, once `kd fetch` has unpacked it.
@@ -39,6 +41,10 @@ WRITABLE = ("build", "cache")
 OUR_CLASSES = f"{INSIDE}/build/kite-droid.jar"
 # Android's linker loads a library only from its own folders, from /data, or from memory (T57).
 OUR_LIBRARIES = "/data/kitedroid"
+# The desktop's own graphics and sound libraries inside the container (docs/bridge.md).
+DESKTOP_LIBRARIES = "/host"
+# The desktop's side of the bridge, once `kd build` or `kd test` has made it.
+BRIDGE_PROGRAM = "build/bridge/kd_host"
 # Where the one app's package is inside the container.
 APP_PACKAGE = "/data/app/base.apk"
 # Where the runtime writes the picture of `kd run --picture`: one file, and all that it can write outside.
@@ -49,6 +55,8 @@ PICTURE_LIMIT = 64 * 1024 * 1024
 APP_RUNS = "build/apps"
 APPS_AT_ONCE = 3
 APP_TIME = 120
+# The program that `kd test distros` starts inside Android.
+BRIDGE_TEST = "test/bridge_test"
 # pytest's exit code when it was left with no test to run.
 NO_TESTS = 5
 # What `clean` removes.
@@ -92,10 +100,7 @@ class Engine:
         if not online:
             line += ["--network", "none"]
         if gpu:
-            line += ["--device", str(RENDER_NODE)]
-            if self.name == "podman":
-                # Where a group gives access to the node, the container has to keep the caller's groups.
-                line += ["--group-add", "keep-groups"]
+            line += self.chip()
         line += ["--volume", f"{root}:{INSIDE}:ro"]
         for folder in WRITABLE:
             line += ["--volume", f"{root / folder}:{INSIDE}/{folder}"]
@@ -104,6 +109,12 @@ class Engine:
             # Input is passed on; a terminal is asked for only where there is one.
             line += ["--interactive", *(["--tty"] if sys.stdin.isatty() else [])]
         return [*line, image, *command]
+
+    def chip(self) -> list[str]:
+        """The graphics chip's render node: it can draw, and nothing else."""
+        line = ["--device", str(RENDER_NODE)]
+        # Where a group gives access to the node, the container has to keep the caller's groups.
+        return [*line, "--group-add", "keep-groups"] if self.name == "podman" else line
 
     def sealed(self, name: str = "") -> list[str]:
         """The start of a container that has Android's programs in it: no network, no capability and no
@@ -137,14 +148,19 @@ class Engine:
         package: Path | None = None,
         settings: tuple[str, ...] = (),
         picture: Path | None = None,
+        desktop: dict[str, Path] | None = None,
+        gpu: bool = False,
     ) -> list[str]:
         """A container that Android runs in. It sees the folders of the repository in `shown` (all of it,
         unless told) and can change nothing but its own scratch folders.
 
         `package` is an app's file, shown at APP_PACKAGE: that one file and nothing else of its folder.
         `picture` is a file that may be written, at APP_PICTURE: that one file again.
-        `settings` are further `NAME=value` for the environment."""
+        `settings` are further `NAME=value` for the environment.
+        `desktop` are files or folders of the desktop's, by their place under DESKTOP_LIBRARIES."""
         line = self.sealed(name)
+        if gpu:
+            line += self.chip()
         # A mount needs its source to be there.
         (root / "build/native").mkdir(parents=True, exist_ok=True)
         for folder in shown:
@@ -159,11 +175,25 @@ class Engine:
             line += ["--volume", f"{package}:{APP_PACKAGE}:ro"]
         if picture:
             line += ["--volume", f"{picture}:{APP_PICTURE}"]
+        for place, file in (desktop or {}).items():
+            line += ["--volume", f"{file}:{Path(DESKTOP_LIBRARIES) / place}:ro"]
         inside = Path(INSIDE) / prepared.relative_to(root)
         ours = (f"KD_PREPARED={inside}", f"KD_NATIVE={OUR_LIBRARIES}", f"CLASSPATH={OUR_CLASSES}")
         for setting in (*ours, *settings):
             line += ["--env", setting]
         return [*line, "--workdir", INSIDE, image, *command]
+
+
+def desktop_files(root: Path = ROOT) -> dict[str, Path]:
+    """This computer's own libraries for the bridge, with our side of it. Nothing where one is missing: the
+    tests that need them then say so."""
+    program = root / BRIDGE_PROGRAM
+    hostlibs = module("kd_hostlibs", ROOT / "host/kitedroid/hostlibs.py")
+    found = hostlibs.find()
+    if not program.is_file() or hostlibs.problem(found):
+        return {}
+    # The engine takes a colon for the end of the name.
+    return {place: file for place, file in found.files.items() if ":" not in str(file)} | {"kd_host": program}
 
 
 def android_folders(root: Path) -> list[str]:
@@ -233,7 +263,8 @@ def command_line(
         # Made here, so that the engine does not make them as another user (T40).
         (root / folder).mkdir(exist_ok=True)
     if kind == "android":
-        return engine.android_command(image, command, root, prepared_folder(engine, root), name=name)
+        prepared, desktop = prepared_folder(engine, root), desktop_files(root)
+        return engine.android_command(image, command, root, prepared, name=name, desktop=desktop, gpu=gpu)
     return engine.run_command(image, command, root, typed, online, gpu, name)
 
 
@@ -378,6 +409,9 @@ def prepared_folder(engine: Engine, root: Path = ROOT) -> Path:
     return target
 
 
+BUILD_BRIDGE = "make --no-print-directory -s -C bridge"
+
+
 def build(arguments: argparse.Namespace) -> int:
     android = (
         # Which tools this build was made with.
@@ -388,11 +422,8 @@ def build(arguments: argparse.Namespace) -> int:
         " && make -B --no-print-directory -C runtime/native"
     )
     # The desktop's side is compiled against the oldest glibc we support, and then checked for it.
-    desktop = (
-        "{ printf 'bridge: '; gcc --version | head -n 1; } >> build/tools.txt"
-        " && make -B --no-print-directory -C bridge"
-    )
-    check = "python3 tools/glibc_check.py build/bridge/*.so"
+    desktop = f"{{ printf 'bridge: '; gcc --version | head -n 1; }} >> build/tools.txt && {BUILD_BRIDGE} -B"
+    check = "python3 tools/glibc_check.py build/bridge/*.so build/bridge/kd_host"
     for kind, script in (("build", android), ("bridge", desktop), ("build", check)):
         if code := in_container(["bash", "-o", "pipefail", "-c", script], kind=kind):
             return code
@@ -508,6 +539,11 @@ def test(arguments: argparse.Namespace) -> int:
         return code
     if arguments.name == "apps":
         return at_once([real_apps])[0]
+    # Android's tests call the desktop's libraries through our program, as it is now.
+    if ANDROID_SYSTEM.is_dir() and (code := build_bridge()):
+        return code
+    if arguments.name == "distros":
+        return try_distros()
     # They take longest, so they have a container to themselves.
     apps = "tests/runtime/test_app.py"
     tests = [
@@ -517,8 +553,14 @@ def test(arguments: argparse.Namespace) -> int:
         ),
         Part(
             "Android tests",
-            [*pytest, "tests/runtime", f"--ignore={apps}", "-m", "in_android", *pick],
+            [*pytest, "tests/runtime", f"--ignore={apps}", "-m", "in_android and not needs_gpu", *pick],
             android,
+        ),
+        Part(
+            "graphics chip tests in Android",
+            [*pytest, "tests/runtime", f"--ignore={apps}", "-m", "in_android and needs_gpu", *pick],
+            android,
+            RENDER_NODE.exists(),
         ),
         Part("app tests", [*pytest, apps, *pick], android),
         *([] if arguments.name else [real_apps]),
@@ -537,6 +579,45 @@ def test(arguments: argparse.Namespace) -> int:
         # A name usually picks tests from only one of them; that the others have none is no failure.
         codes = [code for code in codes if code != NO_TESTS]
     return next((code for code in codes if code), 0)
+
+
+def build_bridge() -> int:
+    return in_container(["sh", "-c", BUILD_BRIDGE], kind="bridge")
+
+
+def try_distros(root: Path = ROOT) -> int:
+    """The libraries of other systems, inside Android: each system's container finds its own and copies them
+    out, and then a program of Android's draws with them. Without the chip, so that every computer can."""
+    engine = find_engine()
+    prepared, image = prepared_folder(engine, root), build_image(engine, root, "build")
+    program = f"build/native/{BRIDGE_TEST}"
+    make = (
+        f"make --no-print-directory -s -C runtime/native ../../build/native/libkd_bridge.so ../../{program}"
+    )
+    if code := in_container(["sh", "-c", make]):
+        return code
+    failed = []
+    for dockerfile in sorted((root / DISTROS).glob("*.Dockerfile")):
+        distro = dockerfile.name.partition(".")[0]
+        DOCKERFILES[distro] = str(dockerfile.relative_to(root))
+        with tempfile.TemporaryDirectory(prefix=f"{distro}-", dir=root / "build") as folder:
+            inside = Path(INSIDE) / Path(folder).relative_to(root)
+            collect = ["python3", f"{DISTROS}/collect.py", str(inside)]
+            code = in_container(collect, kind=distro)
+            shutil.copy2(root / BRIDGE_PROGRAM, folder)
+            start = ["/apex/com.android.runtime/bin/linker64", f"{INSIDE}/{program}", "renderer"]
+            settings = (f"LD_LIBRARY_PATH={OUR_LIBRARIES}",)
+            line = engine.android_command(
+                image, start, root, prepared, settings=settings, desktop={"": Path(folder)}
+            )
+            done = subprocess.run(line, capture_output=True, text=True, check=False) if not code else None
+        # The first line names the driver; the rest are the files that were opened.
+        drew = done is not None and done.returncode == 0 and done.stdout.startswith("EGL ")
+        print(f"{distro}: {done.stdout.partition(chr(10))[0] if drew else 'FAILED'}", flush=True)
+        if not drew:
+            failed.append(distro)
+            print(done.stdout[:2000] + done.stderr[-2000:] if done else "its libraries were not found")
+    return 1 if failed else 0
 
 
 def shell(arguments: argparse.Namespace) -> int:

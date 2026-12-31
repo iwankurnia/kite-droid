@@ -22,13 +22,19 @@ LDFLAGS := -nostdlib -Wl,--hash-style=both,-z,max-page-size=16384,-z,defs
 
 .PHONY: all
 all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $(BUILD)/libkd_window.so \
-	$(BUILD)/libkd_sensors.so
+	$(BUILD)/libkd_sensors.so $(BUILD)/libkd_bridge.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 
 $(BUILD)/libkd_%.so: %.c include/bionic.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(LIBC) -o $@
+
+# The bridge to the desktop's C library (docs/bridge.md) is more than one file.
+BRIDGE := bridge.c bridge_loader.c bridge_signals.c bridge_call.S
+$(BUILD)/libkd_bridge.so: $(BRIDGE) bridge.h bridge_parts.h $(REPO)/bridge/shared.h include/bionic.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $(BRIDGE) $(LIBC) $(BIONIC)/libdl.so -o $@
 
 # Programs for the checks, not part of a build: Android's linker starts them directly (linker64 PROGRAM).
 # -rpath-link: where ld finds what Bionic's libraries themselves need.
@@ -38,3 +44,9 @@ $(BUILD)/test/%: %.c include/bionic.h $(REPO)/tests/runtime/native/program.h Mak
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -pie -Wl,--dynamic-linker=/system/bin/linker64 \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID)/system/lib64 -I. $< $(LIBC) $(BIONIC)/libdl.so -o $@
+
+# Found next to the program by name, so the place of the build does not matter.
+$(BUILD)/test/bridge_test: bridge_test.c bridge.h $(BUILD)/libkd_bridge.so include/bionic.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -pie -Wl,--dynamic-linker=/system/bin/linker64 \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID)/system/lib64 -I. $< $(BUILD)/libkd_bridge.so $(LIBC) -o $@

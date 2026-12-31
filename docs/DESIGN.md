@@ -61,8 +61,8 @@ does this:
 2. For every Android thread that draws, it creates a partner glibc thread that only lends its thread register (FS) value.
 3. Each driver call swaps the FS register, calls Mesa, and swaps back. That costs nanoseconds and needs the `FSGSBASE` processor feature.
 
-To Android it looks like a phone maker's EGL driver. The same bridge carries sound, video and camera, by the first letters of a function's name:
-`ks_` sound, `km_` media, `kv_` pictures from PipeWire.
+To Android it looks like a phone maker's EGL driver. The same bridge carries sound, video and camera: a caller names
+the library and the function. [bridge.md](bridge.md) has the details.
 
 ### Media
 `MediaCodec`, `MediaExtractor`, `MediaPlayer`, `AudioTrack` and their native (NDK) versions are redirected to our code. Java's native

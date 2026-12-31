@@ -15,6 +15,7 @@ void *memmove(void *to, const void *from, size_t count);
 void *memset(void *at, int value, size_t count);
 size_t strlen(const char *text);
 int strcmp(const char *one, const char *other);
+char *strstr(const char *text, const char *part);
 
 // errno.h, with the kernel's numbers (asm-generic/errno-base.h)
 int *__errno(void);
@@ -47,6 +48,8 @@ int ioctl(int fd, int request, ...);
 
 // stdio.h
 int printf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+int dprintf(int fd, const char *format, ...) __attribute__((format(printf, 2, 3)));
+int snprintf(char *into, size_t size, const char *format, ...) __attribute__((format(printf, 3, 4)));
 int fflush(void *stream);  // NULL is every stream
 
 // dlfcn.h, with the values of the 64-bit libraries. These are in libdl.so.
@@ -55,8 +58,43 @@ void *dlopen(const char *file, int mode);
 void *dlsym(void *library, const char *name);
 char *dlerror(void);
 
+// stdlib.h
+_Noreturn void abort(void);
+long strtol(const char *text, char **end, int base);
+
+// sys/auxv.h, with the kernel's numbers (linux/auxvec.h)
+unsigned long getauxval(unsigned long kind);
+
+// sys/mman.h. MAP_FAILED is (void *)-1.
+void *mmap(void *at, size_t size, int protection, int flags, int fd, long offset);
+int mprotect(void *at, size_t size, int protection);
+
+// pthread.h. A lock is 40 bytes and starts as zeros.
+typedef struct {
+    int private[10];
+} pthread_mutex_t;
+int pthread_mutex_lock(pthread_mutex_t *lock);
+int pthread_mutex_unlock(pthread_mutex_t *lock);
+typedef int pthread_key_t;
+int pthread_key_create(pthread_key_t *key, void (*at_thread_end)(void *));
+int pthread_setspecific(pthread_key_t key, const void *value);
+void *pthread_getspecific(pthread_key_t key);
+
+// bits/signal_types.h: the layout for 64 bits, which is not the kernel's.
+struct sigaction {
+    int sa_flags;
+    void (*sa_handler)(int);
+    unsigned long sa_mask;
+    void (*sa_restorer)(void);
+};
+int sigaction(int signal, const struct sigaction *wanted, struct sigaction *before);
+
 // pthread.h and time.h, for the test programs. A pthread_t is a long.
 int pthread_create(long *thread, const void *attributes, void *(*start)(void *), void *argument);
+int pthread_join(long thread, void **result);
+long pthread_self(void);
+int pthread_kill(long thread, int signal);
+int gettid(void);
 struct timespec {
     long tv_sec;
     long tv_nsec;

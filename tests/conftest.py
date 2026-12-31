@@ -14,6 +14,7 @@ NEEDS = {
     "needs_android": (ROOT / "cache/android/system", "Android's files are not here: tools/kd fetch"),
     # `kd test` gives these a container of their own, with Android in it.
     "in_android": (Path("/system/bin/app_process64"), "not inside Android: tools/kd fetch, tools/kd test"),
+    "needs_desktop": (Path("/host/kd_host"), "this computer's own Mesa was not found: hostlibs.py says why"),
     "needs_gpu": (Path("/dev/dri/renderD128"), "no graphics render node here"),
 }
 

@@ -66,6 +66,17 @@ A real speaker, microphone, camera or screen; anything after signing in; battery
 
 # Measurements of kite-droid
 
+## The bridge (M2.2, 2026-12-31)
+
+`kd test bridge` repeats these. 8 threads of an Intel Core of the 11th generation, Mesa 25.0.7.
+
+- **One call** that does next to nothing (`ffsll`): 11 ns, control words of the floating-point units kept.
+- **64 threads, 20 million calls each**, 100 signals a second asked for: 3.7 to 3.9 s, 45 to 128 signals arrived, no wrong result, three runs in a row.
+- **64 threads, a million calls each**, signals as fast as one thread sends them: 0.2 to 0.3 s, some 150 signals, no wrong result in 25 runs.
+- **1,000 threads one after the other** use one partner.
+- **`hostlibs.py`:** 87 files in 0.07 s.
+- **Mesa inside Android**, without the chip: Debian 13, Ubuntu 24.04, Fedora 43, Arch (2026-12-28). With it: "Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)", this computer's own.
+
 ## The first picture (M1.7, 2026-12-31)
 
 `tests/apps/hello` inside the container, the same laptop, a real window without a surface.

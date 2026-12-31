@@ -78,6 +78,10 @@ of their group with the next free number, and never reuse a number.
 - **T78 A new window's scale and size are wrong at first.** At 125 % GTK says 2.0 until the desktop has answered, and the desktop may move and resize the window after that. Follow the changes; make no buffers from the first answer.
 - **T79 Without a chip, only BGRA is cheap.** GTK's Cairo renderer takes `B8G8R8A8_PREMULTIPLIED` as it is (29 % of a core at 1080p60); Android's own RGBA costs 192 %, and even `B8G8R8X8` 215 %. For graphics buffers it needs 263 % and still loses pictures: use plain memory there.
 - **T80 Shared memory can be shortened by the app**, and the helper that maps it then dies of `SIGBUS`. Take only a memfd with `F_SEAL_SHRINK`, and check its size against rows times stride.
+- **T81 A preloaded `sigaction` is not the last word.** ART's `libsigchain` offers one of its own and installs its handlers with the next one after itself, which is Bionic's: a preloaded library comes before it and is passed over. The bridge therefore redirects
+  Bionic's own function. Whoever wraps handlers must give the real one back to those who ask: apps keep the old handler and call it, and would otherwise go round in a circle.
+- **T82 `ld.so` counts on zeros behind its own data.** Its first `malloc` takes the rest of its last page and does not clear it, because the kernel has. A loader of one's own that clears only what the program header names works with most builds of glibc,
+  by luck, and stops with Ubuntu 24.04's (`l->l_prev == NULL` in `dl-load.c`).
 
 ## Permissions and safety
 

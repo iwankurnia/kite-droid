@@ -8,8 +8,13 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden
 LDFLAGS := -Wl,-z,defs
 
 .PHONY: all
-all: $(BUILD)/libkd_hello.so
+all: $(BUILD)/libkd_hello.so $(BUILD)/kd_host
 
 $(BUILD)/libkd_hello.so: hello.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< -o $@
+
+# -rdynamic: the desktop's libraries must find our pthread_create; -fvisibility=hidden keeps the rest inside.
+$(BUILD)/kd_host: host.c shared.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -pie -rdynamic $< -o $@
