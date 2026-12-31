@@ -216,3 +216,6 @@ void kd_picture_release(struct kd_picture *picture, int fence);
 // No picture is shown after this returns. Those that were not given back must not be used any more; whoever
 // has one closes its fence.
 void kd_window_close(struct kd_window *window);
+
+// Gives HWUI's render thread a clock that works (frames.c), before the thread starts. NULL, or what failed.
+const char *kd_frames_start(void);

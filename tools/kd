@@ -268,10 +268,14 @@ def command_line(
 
     `kind` is one of DOCKERFILES, or `android`: the build image with Android in it, sealed.
     """
-    image = build_image(engine, root, "build" if kind == "android" else kind)
+    # "desk-android" is no image of its own, but the desktop's with Android in it.
+    image = build_image(engine, root, {"android": "build", "desk-android": "desk"}.get(kind, kind))
     for folder in WRITABLE:
         # Made here, so that the engine does not make them as another user (T40).
         (root / folder).mkdir(exist_ok=True)
+    if kind == "desk-android":
+        prepared, desktop = prepared_folder(engine, root), desktop_files(root)
+        return engine.android_command(image, command, root, prepared, name=name, desktop=desktop, gpu=gpu)
     if kind == "android":
         prepared, desktop = prepared_folder(engine, root), desktop_files(root)
         return engine.android_command(image, command, root, prepared, name=name, desktop=desktop, gpu=gpu)
@@ -542,6 +546,10 @@ def take_app_pictures() -> int:
     return 0
 
 
+# These run in a container of their own, with Android in it.
+IN_WINDOWS = "--ignore=tests/desk/test_app_window.py"
+
+
 def test(arguments: argparse.Namespace) -> int:
     """`lint` is the style checks, `java` the Java tests, `apps` the ten real apps, another name picks tests,
     no name runs all."""
@@ -586,11 +594,22 @@ def test(arguments: argparse.Namespace) -> int:
             RENDER_NODE.exists(),
         ),
         Part("app tests", [*pytest, apps, *pick], android),
+        Part(
+            "apps in windows",
+            [*pytest, "tests/desk/test_app_window.py", "-s", *pick],
+            # Android in the desktop's image; without Android the tests say why they are skipped.
+            "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
+            RENDER_NODE.exists(),
+        ),
         *([] if arguments.name else [real_apps]),
-        Part("desktop tests", [*pytest, "tests/desk", "-m", "not needs_gpu", *pick], "desk"),
+        Part(
+            "desktop tests",
+            [*pytest, "tests/desk", IN_WINDOWS, "-m", "not needs_gpu", *pick],
+            "desk",
+        ),
         Part(
             "graphics chip tests",
-            [*pytest, "tests/desk", "-m", "needs_gpu", *pick],
+            [*pytest, "tests/desk", IN_WINDOWS, "-m", "needs_gpu", *pick],
             "desk",
             RENDER_NODE.exists(),
         ),

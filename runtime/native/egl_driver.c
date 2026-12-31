@@ -427,8 +427,25 @@ static void forget_all_slots(struct surface *surface) {
     surface->owner = NULL;
 }
 
+// The window frees its buffers when it is resized or disconnected, also one that is being drawn into here:
+// a reference of our own keeps `held` there until it is handed back, as a phone's driver does.
+static void hold(struct surface *surface, struct window_buffer *buffer) {
+    buffer->common.acquire(&buffer->common);
+    surface->held = buffer;
+}
+
+// Back to the window: to be shown, or unused.
+static int hand_back(struct surface *surface, int show, int fence) {
+    struct window_buffer *buffer = surface->held;
+    surface->held = NULL;
+    int problem = show ? surface->window->queue(surface->window, buffer, fence)
+                       : surface->window->cancel(surface->window, buffer, fence);
+    buffer->common.release(&buffer->common);
+    return problem;
+}
+
 static void free_surface(struct surface *surface) {
-    if (surface->held) surface->window->cancel(surface->window, surface->held, -1);
+    if (surface->held) hand_back(surface, 0, -1);
     forget_all_slots(surface);
     if (surface->window) surface->window->common.release(&surface->window->common);
     free(surface);
@@ -576,7 +593,7 @@ static void take_buffer(struct surface *surface) {
         return;
     }
     surface->lost = 0;
-    surface->held = given;
+    hold(surface, given);
     ask_sizes(surface, surface->sizes);
     set_size(surface, buffer->width, buffer->height);
     wait_for(fence);
@@ -614,8 +631,7 @@ static void follow_window(struct thread *thread, struct surface *surface) {
     int now[4];
     ask_sizes(surface, now);
     if (memcmp(now, surface->sizes, sizeof now) == 0) return;
-    surface->window->cancel(surface->window, surface->held, -1);
-    surface->held = NULL;
+    hand_back(surface, 0, -1);
     take_buffer(surface);
     surface->asked = 1;
     bind_slots(thread);
@@ -830,8 +846,7 @@ static unsigned swap_buffers(UNUSED EGLDisplay display, struct surface *surface)
         bind_slots(thread);
         return surface->lost ? fail(EGL_BAD_NATIVE_WINDOW) : 1;
     }
-    int problem = surface->window->queue(surface->window, surface->held, new_fence());
-    surface->held = NULL;
+    int problem = hand_back(surface, 1, new_fence());
     take_buffer(surface);
     bind_slots(thread);
     clean_up(thread->context);

@@ -38,6 +38,8 @@ import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
+import org.kitedroid.window.FrameClock;
+import org.kitedroid.window.WindowSession;
 import org.kitedroid.window.Layers;
 import org.kitedroid.window.AppConfiguration;
 
@@ -140,6 +142,7 @@ public final class AppStart {
         stages.run("key store provider", AndroidKeyStoreProvider::install);
         stages.run("features", () -> SystemFeaturesCache.setInstance(new SystemFeaturesCache(features)));
         stages.run("fonts", Typeface::loadPreinstalledSystemFontMap);
+        FrameClock.start();
         return new AppStart(stages, registry, thread, screen);
     }
 
@@ -152,6 +155,11 @@ public final class AppStart {
     }
 
     /** The activities of the app, from the moment it is bound. */
+    /** The window service's side of the process. */
+    public WindowSession windows() {
+        return registry.windows();
+    }
+
     public ScreenStack screens() {
         return screens;
     }

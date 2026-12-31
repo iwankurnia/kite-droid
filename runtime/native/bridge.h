@@ -12,3 +12,7 @@ void *kd_bridge_wrap(void *glibc_function);
 
 // Why the last function that was not to be had was not, in this process. For a message.
 const char *kd_bridge_problem(void);
+
+// Makes a function of a library jump to another, for good. Only one of 14 bytes or more (T20). 0 if the
+// page cannot be written to.
+int kd_redirect(void *function, void *to);

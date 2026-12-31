@@ -3,7 +3,12 @@ package org.kitedroid.window;
 import android.graphics.BLASTBufferQueue;
 import android.graphics.Bitmap;
 import android.graphics.HardwareRenderer;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.view.DisplayEventReceiver;
 import android.view.ViewRootImpl;
+import java.io.FileDescriptor;
 import java.nio.ByteBuffer;
 import org.kitedroid.Hidden;
 
@@ -19,6 +24,9 @@ public final class Layers {
     private static final Hidden.Method<HardwareRenderer, Void> OWN_CLOCK =
             Hidden.method(HardwareRenderer.class, "nSetIsolatedProcess", boolean.class);
 
+    /** The read end of the pipe that the native side writes its news into. */
+    private static FileDescriptor news;
+
     private Layers() {}
 
     /**
@@ -28,7 +36,16 @@ public final class Layers {
      */
     public static boolean install() {
         System.load(LIBRARY);
-        int error = replace(BLASTBufferQueue.class, HardwareRenderer.class);
+        int writing;
+        try {
+            FileDescriptor[] pipe = Os.pipe2(OsConstants.O_CLOEXEC | OsConstants.O_NONBLOCK);
+            news = pipe[0];
+            writing = (int) Hidden.method(FileDescriptor.class, "getInt$").call(pipe[1]);
+        } catch (ErrnoException error) {
+            throw new IllegalStateException("cannot make a pipe for the windows' news", error);
+        }
+        int error = replace(BLASTBufferQueue.class, HardwareRenderer.class, DisplayEventReceiver.class,
+                writing);
         if (error != 0) {
             throw new IllegalStateException("Android's window queue did not take our methods: " + error);
         }
@@ -37,6 +54,16 @@ public final class Layers {
         // Java side is not told: it would leave out what it knows of the screen.
         OWN_CLOCK.call(null, true);
         return hasChip();
+    }
+
+    static FileDescriptor news() {
+        return news;
+    }
+
+    /** The window's layer, or 0. On the main thread. */
+    static long layer(ViewRootImpl root) {
+        BLASTBufferQueue queue = QUEUE.get(root);
+        return queue == null ? 0 : queue.mNativeObject;
     }
 
     /** What the window last drew, or null if it has not drawn. On the main thread. */
@@ -57,7 +84,15 @@ public final class Layers {
         return picture;
     }
 
-    private static native int replace(Class<BLASTBufferQueue> queue, Class<HardwareRenderer> renderer);
+    private static native int replace(Class<BLASTBufferQueue> queue, Class<HardwareRenderer> renderer,
+            Class<DisplayEventReceiver> receiver, int wake);
+
+    static native long number(long layer);
+
+    /** See layers.c. */
+    static native boolean describe(long layer, long[] into);
+
+    static native void released(long layer, long buffer);
 
     private static native boolean hasChip();
 

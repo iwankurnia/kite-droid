@@ -76,7 +76,7 @@ static int our_sigaction(int signal, const struct sigaction *wanted, struct siga
 
 // Puts `jmp *(address after it)` at the start of a function. 14 bytes, so only for one that is known to be
 // longer than that (T20): Bionic's sigaction is some 200.
-static int redirect(void *function, void *to) {
+KD_EXPORT int kd_redirect(void *function, void *to) {
     struct __attribute__((packed)) {
         unsigned char jump[6];
         void *to;
@@ -100,7 +100,7 @@ const char *kd_signals_start(void) {
     // Bionic has it under two names for one place. Were that to change, one of them would escape us.
     if (function == NULL || dlsym(bionic, "sigaction64") != function)
         return "Bionic's sigaction is not as we know it";
-    if (!redirect(function, our_sigaction)) return "Bionic's sigaction cannot be redirected";
+    if (!kd_redirect(function, our_sigaction)) return "Bionic's sigaction cannot be redirected";
 
     // The handlers that are there already. A signal that another thread changes just now is ours already.
     for (int signal = 1; signal < SIGNALS; signal++) {

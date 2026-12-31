@@ -18,13 +18,23 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.kitedroid.link.Link;
+import org.kitedroid.link.Message;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.Registry;
 import org.kitedroid.start.AppStart;
 import org.kitedroid.start.BadPackage;
 import org.kitedroid.start.Features;
 import org.kitedroid.start.StartFailed;
+import org.kitedroid.window.InputEvents;
 import org.kitedroid.window.PictureWindow;
+import org.kitedroid.window.Presenter;
 
 /**
  * The first class of ours that runs inside Android's runtime.
@@ -34,6 +44,8 @@ import org.kitedroid.window.PictureWindow;
  * Main --app PACKAGE.apk [--until POINT]      start that app and open its first screen
  * Main --app PACKAGE.apk --picture FILE.png   draw the first screen into that file, and end
  * </pre>
+ *
+ * <p>With {@code KD_SOCKET} set, the app's windows are shown by the desktop's side listening there.
  *
  * <pre>
  * --until application   end after the application's onCreate, with no screen opened
@@ -49,6 +61,8 @@ public final class Main {
     private static final int START_FAILED = 5;
     /** There is no picture: the screen could not be drawn, or the app closed before it was. */
     private static final int NO_PICTURE = 6;
+    /** The desktop's side did not answer. */
+    private static final int NO_DESKTOP = 7;
 
     private static final String TAG = "kite-droid";
 
@@ -104,7 +118,14 @@ public final class Main {
             if (until.equals("application")) {
                 endWhenIdle();
             } else {
-                open(start.screens(), until.equals("screen"), picture, begun);
+                ScreenStack screens = start.screens();
+                String socket = System.getenv("KD_SOCKET");
+                if (socket != null) {
+                    join(socket, start);
+                }
+                // After the main thread has taken up the window's size.
+                new Handler(Looper.getMainLooper()).post(
+                        () -> open(screens, until.equals("screen"), picture, begun));
             }
         } catch (BadPackage bad) {
             give(BAD_PACKAGE, "cannot start this file: " + bad.getMessage(), bad);
@@ -112,6 +133,21 @@ public final class Main {
             give(START_FAILED, failed.getMessage(), failed);
         }
         Looper.loop();
+    }
+
+    /** Says hello to the desktop's side and takes the size of the window it made. */
+    private static void join(String socket, AppStart start) {
+        Link link = Link.to(socket, () -> System.exit(0));
+        Presenter.join(link, start.windows(), start.screens());
+        InputEvents.join(link, start.windows());
+        try {
+            JSONObject welcome = link.request(Message.request("hello").with("version", 1))
+                    .get(10, TimeUnit.SECONDS);
+            JSONArray size = welcome.getJSONArray("size");
+            start.screens().resize(size.getInt(0), size.getInt(1), welcome.getInt("density"));
+        } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {
+            give(NO_DESKTOP, "the desktop's side did not answer: " + error, error);
+        }
     }
 
     private static void open(ScreenStack screens, boolean untilShown, File picture, long begun) {

@@ -4,4 +4,8 @@
     <string name="greeting">Hello from kite-droid</string>
     <string name="press">Press me</string>
     <string name="write">Write here</string>
+    <string name="menu">Open menu</string>
+    <string name="pressed">You pressed it</string>
+    <string name="item">A menu item</string>
+    <string name="count">Start counting</string>
 </resources>

@@ -36,6 +36,7 @@ int access(const char *path, int wanted);
 int faccessat(int folder, const char *path, int wanted, int flags);
 int fcntl(int fd, int command, ...);
 int close(int fd);
+long write(int fd, const void *from, unsigned long length);
 int memfd_create(const char *name, unsigned flags);
 int ftruncate(int fd, long size);
 int dup(int fd);
@@ -64,6 +65,13 @@ int fflush(void *stream);  // NULL is every stream
 #define RTLD_NEXT ((void *)-1L)
 void *dlopen(const char *file, int mode);
 void *dlsym(void *library, const char *name);
+
+// The first two fields only.
+struct dl_phdr_info {
+    unsigned long dlpi_addr;
+    const char *dlpi_name;
+};
+int dl_iterate_phdr(int (*each)(struct dl_phdr_info *library, size_t size, void *given), void *given);
 char *dlerror(void);
 
 // stdlib.h

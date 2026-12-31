@@ -106,4 +106,6 @@ class Person:
         self.desk.run(["wtype", "-k", name])
 
     def _move(self, x: int, y: int) -> None:
-        self.desk.pointer.move(x, y, self.desk.width, self.desk.height)
+        # In the screen's own units, which are not its pixels once it is scaled.
+        screen = self.picture()
+        self.desk.pointer.move(x, y, screen.width, screen.height)

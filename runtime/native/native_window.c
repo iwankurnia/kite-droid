@@ -3,11 +3,13 @@
 // lock, a codec. On a phone SurfaceFlinger is at the other end of the queue; here it is the receiver that
 // kd_window_open is given. libmediandk's AImageReader makes both ends without a service.
 //
-// Three buffers: one is drawn into, one is on its way, one is shown. Android's queue lets the drawing thread
-// wait when all are in use.
+// The receiver holds up to three pictures: one that the desktop shows, the newest, which may not have been
+// sent yet, and room to take the next. With only two, a desktop that still had one and a main thread that
+// waited for the drawing thread could never free the other: the newest could not be sent. Android's queue
+// lets the drawing thread wait when all buffers are in use.
 #include "graphics.h"
 
-enum { SHOWN_AT_MOST = 2, FORMAT_RGBA_8888 = 1 };
+enum { SHOWN_AT_MOST = 3, FORMAT_RGBA_8888 = 1 };
 
 struct image_listener {
     void *receiver;

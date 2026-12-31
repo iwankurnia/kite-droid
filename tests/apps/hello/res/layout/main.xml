@@ -3,11 +3,21 @@
     android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
     android:fitsSystemWindows="true">
     <TextView android:id="@+id/greeting" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:text="@string/greeting" />
-    <Button
+        android:layout_height="wrap_content" android:text="@string/greeting" android:textSize="24sp"
+        android:textColor="#000000" />
+    <Button android:id="@+id/press"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="@string/press" />
+    <Button android:id="@+id/menu"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/menu" />
     <EditText android:id="@+id/field" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:hint="@string/write" />
+        android:layout_height="wrap_content" android:hint="@string/write" android:textSize="24sp"
+        android:textColorHint="#000000" />
+    <Button android:id="@+id/count"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/count" />
 </LinearLayout>

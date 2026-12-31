@@ -38,12 +38,18 @@ $(BUILD)/libkd_bridge.so: $(BRIDGE) bridge.h bridge_parts.h $(REPO)/bridge/share
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $(BRIDGE) $(LIBC) $(BIONIC)/libdl.so -o $@
 
 # Android's drawing: its buffers, its driver and its windows (docs/graphics.md).
-GRAPHICS := buffers.c egl_config.c egl_driver.c layers.c native_window.c
+GRAPHICS := buffers.c egl_config.c egl_driver.c frames.c layers.c native_window.c
 ANDROID_LIBRARIES := $(ANDROID)/system/lib64
-$(BUILD)/libkd_graphics.so: $(GRAPHICS) graphics.h bridge.h $(BUILD)/libkd_bridge.so include/bionic.h Makefile
+$(BUILD)/include/hwui_symbols.h: $(ANDROID_LIBRARIES)/libhwui.so $(REPO)/tools/symbols.py
+	python3 $(REPO)/tools/symbols.py $< $@
+
+HWUI := $(BUILD)/include/hwui_symbols.h
+$(BUILD)/libkd_graphics.so: $(GRAPHICS) graphics.h bridge.h $(HWUI) $(BUILD)/libkd_bridge.so \
+		include/bionic.h Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) -Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) \
-		$(GRAPHICS) $(BUILD)/libkd_bridge.so $(ANDROID_LIBRARIES)/liblog.so $(LIBC) $(BIONIC)/libdl.so -o $@
+	$(CC) $(CFLAGS) -I$(BUILD)/include $(LDFLAGS) -shared -Wl,-soname,$(@F) \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) $(GRAPHICS) $(BUILD)/libkd_bridge.so \
+		$(ANDROID_LIBRARIES)/liblog.so $(LIBC) $(BIONIC)/libdl.so -o $@
 
 # The name libEGL makes of the property ro.hardware.egl.
 $(BUILD)/libGLES_kitedroid.so: egl_entry.c $(BUILD)/libkd_graphics.so include/bionic.h Makefile

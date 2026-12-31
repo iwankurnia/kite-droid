@@ -34,7 +34,7 @@ name = "kite-droid"
 # Sound that has no service yet must not wait five seconds for it (T7).
 "audio.service.client_wait_ms" = "1"
 # Android's own frame timer: it needs no display service (T17). No hints to hardware that is not there (T22).
-"debug.choreographer.vsync" = "false"
+"debug.choreographer.vsync" = "true"
 "debug.hwui.renderer" = "skiagl"
 "debug.hwui.use_hint_manager" = "false"
 "ro.hwui.use_vulkan" = "false"

@@ -26,6 +26,12 @@ public final class WindowSession {
     /** In the order they came. */
     private final List<AppWindow> windows = new ArrayList<>();
     private final Focus focus = new Focus(this::focused);
+    /** Whether the desktop's window has the keyboard. */
+    private boolean active = true;
+    private Runnable changed = () -> {};
+
+    /** A window that is to be seen, as the desktop's side needs to know it. */
+    record Shown(IWindow window, Rect frame, int flags, float dim) {}
 
     public WindowSession(Supplier<ScreenStack> screens) {
         this.screens = screens;
@@ -65,6 +71,7 @@ public final class WindowSession {
         known.shown = visibility == View.VISIBLE;
         place(known, result);
         focus.look();
+        changed.run();
     }
 
     public synchronized void remove(IBinder window) {
@@ -77,6 +84,7 @@ public final class WindowSession {
             gone.input.dispose();
         }
         focus.look();
+        changed.run();
     }
 
     /** The screens changed: another is in front, or they have a new size. On the main thread. */
@@ -94,21 +102,46 @@ public final class WindowSession {
         }
         resized.forEach(Runnable::run);
         focus.look();
+        changed.run();
     }
 
     /** The windows that are to be seen, the lowest first. */
     synchronized List<AppWindow> shown() {
         List<AppWindow> roots = new ArrayList<>(windows);
         roots.removeIf(window -> window.parent != null);
-        // Sorting leaves those of one screen in the order they came.
-        roots.sort(Comparator.comparingInt(this::level));
+        // Sorting leaves those of one screen in the order they came, except that an activity's own window
+        // lies under its dialogs, also one that was added before it.
+        roots.sort(Comparator.<AppWindow>comparingInt(this::level)
+                .thenComparingInt(window ->
+                        window.asked.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION ? 0 : 1));
         List<AppWindow> order = new ArrayList<>();
         roots.forEach(root -> addWithChildren(root, order));
         order.removeIf(window -> !isShown(window));
         return order;
     }
 
+    /** Called on any thread, after windows came, went or moved. It must not call back. */
+    synchronized void whenChanged(Runnable then) {
+        changed = then;
+    }
+
+    synchronized void active(boolean now) {
+        active = now;
+        focus.look();
+    }
+
+    /** The lowest first, with copies of what may change. */
+    synchronized List<Shown> placed() {
+        return shown().stream()
+                .map(window -> new Shown(window.window, new Rect(window.frame), window.asked.flags,
+                        window.asked.dimAmount))
+                .toList();
+    }
+
     synchronized IWindow focused() {
+        if (!active) {
+            return null;
+        }
         List<AppWindow> order = shown();
         for (int i = order.size() - 1; i >= 0; i--) {
             AppWindow window = order.get(i);

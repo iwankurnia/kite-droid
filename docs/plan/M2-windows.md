@@ -132,7 +132,7 @@ Proof: scripts/windows.py, scripts/board.py
 - desk test: the made-up app gets the right touch, scroll, text and key events; a resize gives the right pixel size at 100 %, 125 % and 200 %
 
 ## M2.6 Joining the two
-Status: open
+Status: done
 Needs: M2.4, M2.5
 Model: Sonnet, then review
 Proof: Win.java (`compose`, `input`)

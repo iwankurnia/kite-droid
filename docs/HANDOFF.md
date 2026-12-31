@@ -78,6 +78,18 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - Under sway the window has no title bar (the desktop draws it, and the test desktop draws none), so T77's case is only reached on other desktops.
 - The desk test sends plain memory only; graphics buffers and fences are first exercised by M2.6. Touch with several fingers cannot be made on the test desktop (`keys.Fingers` holds the bookkeeping).
 
+## Joining the two (M2.6)
+
+- With `KD_SOCKET` set, `Main` says hello to the desktop's helper, takes the window's size and shows every window as a layer: `link/`, `window/{Presenter,FrameClock,InputEvents}`. `kd run` itself does not start the helper yet; `tests/desk/test_app_window.py` does, in a container of its own (`kd test`, part "apps in windows").
+- Frames: a window draws after the desktop's `frame`; nothing asks while nothing changes. Measured standing still for 10 s with the test app: 0.00 s of processor, no wake-ups (app and helper).
+- A new picture wakes the main thread through a pipe from `layers.c`; the last picture is kept until the desktop releases it.
+- Six faults came out only with a real window: T93 to T98. The first is Android's own and needs `tools/symbols.py` to find two functions in the pinned `libhwui.so`.
+- The real apps' test closes NewPipe's notice with its OK button, and reads with three of tesseract's page modes (a filled button is only found by its default one).
+- Hidden window: nothing is drawn and `postDelayed` goes on, at up to 100 ms late (T98).
+- Not covered by a test: right click, a modal pop-up on a floating desktop, graphics buffers on AMD or NVIDIA.
+- Known limits: only the main thread's `Choreographer` follows the desktop; `released` gives a buffer back once the next one has been sent, so a desktop that is two pictures behind may read a buffer that is being drawn into.
+- For M2.7 (from review): that last point about `layers.c`, and `Presenter` silently drops the fences after the 16th of one `present`.
+
 ## Waiting for the owner
 
 - **D1** renting a machine for a few hours to build Android: before M9. Development needs nothing: Google's ready-made build works
@@ -138,3 +150,6 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** M2.3: `window/{WindowSession,Placement,Focus,AppConfiguration,AppWindow}`, a windows screen in the test app, `WindowsTest`. The first fresh test found two silent gaps (T83): no three-dots menu in any action bar, and panels in the middle of the screen.
 - **2026-12-31** M2.4: `runtime/native/{egl_*,buffers,native_window,layers}.c`, `window/Layers`, `docs/graphics.md`, `test_egl.py`, `test_layers.py`, `kd run --no-chip`. The queue is Android's own, not the proof's home-made one. 1,000 pictures in each of two windows and a dialog, every colour right; a list at 1080p got 98 pictures a second, as many as Android's 10 ms timer asks for. Surprises: T85 to T91. The full test found the last one: a window that closed while a picture was arriving could freeze the app; 2,000 closings are now a test.
 - **2026-12-31** M2.5: `host/kitedroid/{messages,connection,window,layers,keys,daemon}.py`, `test_messages.py`, `test_connection.py`, `test_window.py` with `made_up_app.py`. 36 bad messages close the connection and leave no file open; the app hears mouse, wheel, keys and text, and its pixels show unblurred at 100, 125 and 200 %. Surprise: T92.
+- **2026-12-31** M2.6: `link/{Link,Message}`, `window/{Presenter,FrameClock,InputEvents}`, `native/frames.c`, `tools/symbols.py`, `test_app_window.py`. The test app takes press, text in two scripts, select all, delete, a menu, a resize and a pinch; 8 of the ten apps show their words in a window, the two that fail are the two of M1.7.
+- **2026-12-31** Review fixes, M2.5: a picture waiting for its fence keeps its buffers; any fault while handling one app closes that app only; shared memory far larger than its picture is refused. M2.6: `Link` fails unanswered requests when the desktop goes; hiding tested and mended (T98).
+- **2026-12-31** Seen once: in a full `kd test`, `test_every_stage_is_logged_in_order` found no line for the `graphics` stage. It passed alone and in two further runs of `test_app.py`. Probably a log line dropped under load; not shown.

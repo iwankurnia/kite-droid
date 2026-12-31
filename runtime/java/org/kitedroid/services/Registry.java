@@ -102,6 +102,11 @@ public final class Registry {
         return registry;
     }
 
+    /** The window service's side; null where only some handlers were asked for. */
+    public WindowSession windows() {
+        return windows;
+    }
+
     static Registry install(List<Handler> handlers) {
         return install(new AppHolder(), handlers);
     }

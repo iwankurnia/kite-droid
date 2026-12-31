@@ -51,8 +51,13 @@ final class Focus {
         tell(next, true);
     }
 
+    /** The view root behind a window of this process, or null once it has gone. */
+    static ViewRootImpl root(IWindow window) {
+        return ROOT.get(window).get();
+    }
+
     private static void tell(IWindow window, boolean focused) {
-        ViewRootImpl root = window == null ? null : ROOT.get(window).get();
+        ViewRootImpl root = window == null ? null : root(window);
         if (root != null) {
             root.windowFocusChanged(focused);
         }
