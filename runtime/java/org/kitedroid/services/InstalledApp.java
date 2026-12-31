@@ -9,6 +9,7 @@ import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
+import android.os.Bundle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -32,7 +33,21 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
     private static final String TAG = "kite-droid";
 
     public static InstalledApp of(PackageInfo info, Map<String, List<IntentFilter>> filters) {
+        optOut(info.applicationInfo);
         return new InstalledApp(info, Map.copyOf(filters), Grants.of(info, new PlatformPermissions()));
+    }
+
+    /**
+     * The web view reads an app's wishes from its manifest: here no app has it report how it is used, nor
+     * ask a service whether an address is safe.
+     */
+    private static void optOut(ApplicationInfo application) {
+        if (application != null) {
+            Bundle wishes = application.metaData == null ? new Bundle() : new Bundle(application.metaData);
+            wishes.putBoolean("android.webkit.WebView.MetricsOptOut", true);
+            wishes.putBoolean("android.webkit.WebView.EnableSafeBrowsing", false);
+            application.metaData = wishes;
+        }
     }
 
     /** Whether the app has this permission now, as {@link Grants} decides. */

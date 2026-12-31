@@ -164,7 +164,18 @@ def test_the_root_holds_only_what_is_listed(boxes):
     expected = {"apex", "data", "dev", "kite", "linkerconfig", "proc", "sys", "system"}
     if Path("/host").is_dir():
         expected.add("host")
+    web = Path("/product/app/webview").is_dir()
+    if web:
+        expected.add("product")
     assert set(boxes.run("/system/bin/ls", "/").split()) == expected
+    # Of the product image, the web view and nothing else.
+    if web:
+        assert boxes.run("/system/bin/ls", "/product", "/product/app").split() == [
+            "/product:",
+            "app",
+            "/product/app:",
+            "webview",
+        ]
     # The real one is in the container that the tests run in.
     assert "/home" not in boxes.run("/system/bin/ls", "-d", "/home", "/tmp", "/run", "/etc").split()
     assert "tmp" in boxes.run("/system/bin/ls", "/", taken=(shown("--dir", "/tmp"),)).split()

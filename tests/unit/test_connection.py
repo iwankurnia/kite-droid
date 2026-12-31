@@ -206,3 +206,32 @@ def test_an_app_that_never_stops_talking_leaves_time_to_draw():
     theirs.close()
     talking.join()
     assert heard and len(drawn) > 50
+
+
+def test_a_socket_goes_with_its_own_message_even_behind_others():
+    ours, theirs = socket.socketpair()
+    theirs.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+    connection = Connection(theirs, lambda message: None, lambda why: None)
+    one, other = socket.socketpair()
+    # More than the kernel takes at once, so that the message with the socket waits its turn.
+    connection.send({"id": 1, "text": "x" * 100_000})
+    connection.send({"id": 2, "file": True}, one)
+    connection.send({"id": 3})
+    ours.setblocking(False)
+    got, files, first_with_file = b"", [], None
+    while b'"id": 3' not in got and b'"id":3' not in got:
+        GLib.MainContext.default().iteration(False)
+        try:
+            piece, data, _, _ = ours.recvmsg(1000, socket.CMSG_SPACE(64))
+        except BlockingIOError:
+            continue
+        if data:
+            first_with_file = len(got)
+            files += array.array("i", data[0][2])
+        got += piece
+    assert len(files) == 1 and got.index(b"\n") + 1 == first_with_file
+    with socket.socket(fileno=files[0]) as passed:
+        passed.send(b"through")
+        assert other.recv(7) == b"through"
+    other.close()
+    ours.close()

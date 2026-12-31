@@ -39,6 +39,7 @@ from gi.repository import GLib, Gtk
 from . import (
     box,
     certificates,
+    children,
     client,
     connectivity,
     hostlibs,
@@ -53,7 +54,15 @@ from . import (
 )
 from .connection import READ_LAST, Connection
 from .library import Library, package_files
-from .messages import BadMessage, Hello, Message, Pong, Present, UnknownRequest
+from .messages import (
+    BadMessage,
+    ChildRequest,
+    Hello,
+    Message,
+    Pong,
+    Present,
+    UnknownRequest,
+)
 from .paths import Problem, check_app_id
 from .theme import Theme
 from .toolbox import Parts
@@ -157,6 +166,8 @@ class App:
             self.window.about(lambda state: self._welcome(message, state))
         elif not self.greeted:
             raise BadMessage("something before hello")
+        elif isinstance(message, ChildRequest):
+            self.child(message.id)
         elif isinstance(message, UnknownRequest):
             self.connection.send({"id": message.id, "ok": False, "why": "unknown", "errno": 0})
         else:
@@ -166,6 +177,10 @@ class App:
 
     def drawn(self) -> None:
         """The app has sent a picture."""
+
+    def child(self, number: int) -> None:
+        """The app wants one more process: only an installed app's helper can make one."""
+        self.connection.send({"id": number, "ok": False, "why": "no second process here"})
 
     def _welcome(self, hello: Hello, state: dict) -> None:
         if not self.connection:
@@ -205,6 +220,7 @@ class Installed(App):
         self.running: box.Running | None = None
         self.log: logs.Log | None = None
         self.names: names.Server | None = None
+        self.children: children.Children | None = None
         self.networked = False
         # The folder of certificate authorities made for this start, and what the app was last told.
         self.authorities: Path | None = None
@@ -276,11 +292,19 @@ class Installed(App):
             prepared=parts.prepared,
             jar=parts.jar,
             libraries=parts.libraries,
+            web=parts.web,
             package=package_files(version),
             data=self.helper.library.folder(self.app) / "data",
             link=Path(self.path),
             **self.helper.drawing,
             **more,
+        )
+        self.children = children.Children(
+            # Its words are for the log alone: that it crashed says nothing of how the app ends.
+            description,
+            self._keep,
+            self._keep_datagram,
+            self.helper.change,
         )
         command = [*box.RUNTIME, "org.kitedroid.Main", "--app", description.package_folder]
         self.read, write = os.pipe()
@@ -357,10 +381,24 @@ class Installed(App):
             return True
         except OSError:
             return False
+        self._keep_datagram(message)
+        return bool(message)
+
+    def _keep_datagram(self, message: bytes) -> None:
         entry = logd.parse(message)
         if entry and logd.at_least(entry.level, "I"):
             self._keep(entry.lines().encode(errors="replace"))
-        return bool(message)
+
+    def child(self, number: int) -> None:
+        try:
+            if not self.children:
+                raise Problem("the app is ending")
+            end = self.children.start()
+        except (Problem, OSError) as problem:
+            self._note(f"no second process: {problem}")
+            self.connection.send({"id": number, "ok": False, "why": str(problem)})
+            return
+        self.connection.send({"id": number, "ok": True, "file": True}, end)
 
     # --- the start ---
 
@@ -513,7 +551,8 @@ class Installed(App):
         # What it printed last may still be on its way.
         self._take_output()
         said = life.report(bytes(self.output))
-        faulty = said is not None or (code != 0 and not self.killed)
+        # What an app that ended well has printed before, a mark of ours among it, is not a crash.
+        faulty = code != 0 and (said is not None or not self.killed)
         if self.closing or (self.shown and not faulty):
             self.helper.forget(self)
         else:
@@ -561,6 +600,9 @@ class Installed(App):
         if self.names:
             self.names.close()
             self.names = None
+        if self.children:
+            self.children.close()
+            self.children = None
         self._stop_listening()
         if self.connection:
             connection, self.connection = self.connection, None

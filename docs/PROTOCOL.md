@@ -59,6 +59,15 @@ Desktop to app:
 - Sizes are real screen pixels, and `density` is the screen's real density. Otherwise text is blurred (T16).
 - The desktop side checks every number (sizes 1 to 8192, strides, offsets inside the buffer) before using it.
 
+## A second process (M3.7)
+
+| Request | Fields | Answer |
+|---|---|---|
+| `child` | | one socket to a new drawing process for the web view (`file: true`), or `ok: false` and `why` |
+
+The request says nothing about the process: its box, command and limits are the helper's (`docs/security.md`). The app
+and the new process then speak over that socket, without the helper, with the frames of `link/Relay.java`.
+
 ## Files (M4)
 
 A picked file or folder is known to the app only as a random `key`; `rel` is a path inside a picked folder.

@@ -91,6 +91,13 @@ class Hello(Message):
 
 
 @dataclass
+class ChildRequest(Message):
+    """The app wants one more process of its own; it says nothing about it."""
+
+    id: int
+
+
+@dataclass
 class UnknownRequest(Message):
     id: int
     do: str
@@ -393,6 +400,8 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             raise BadMessage("do is not a text")
         if do == "hello":
             return Hello(number, _whole(about, "version", 1, NUMBER))
+        if do == "child":
+            return ChildRequest(number)
         return UnknownRequest(number, do[:64])
     kind = about.get("ev")
     if not isinstance(kind, str):

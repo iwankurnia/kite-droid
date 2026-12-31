@@ -1,13 +1,17 @@
 package org.kitedroid.start;
 
 import android.app.ActivityThread;
+import android.app.ActivityManager;
 import android.app.Application;
 import android.app.Instrumentation;
 import android.app.LoadedApk;
 import android.app.ResourcesManager;
+import android.app.Service;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.FeatureInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
 import android.content.pm.SystemFeaturesCache;
 import android.content.res.CompatibilityInfo;
@@ -15,7 +19,9 @@ import android.content.res.Configuration;
 import android.ddm.DdmHandleAppName;
 import android.graphics.Typeface;
 import android.hardware.display.DisplayManagerGlobal;
+import android.os.Binder;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.LocaleList;
 import android.os.Looper;
 import android.os.Process;
@@ -33,10 +39,12 @@ import java.nio.file.Files;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.ConnectivityHandler;
+import org.kitedroid.services.DrawingProcesses;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
 import org.kitedroid.window.FrameClock;
@@ -73,6 +81,9 @@ public final class AppStart {
     private static final Hidden.Field<Object, Boolean> ALLOCATOR_WARMED =
             Hidden.field(Hidden.type("android.view.ViewRootImpl"), "sPreInitializedBufferAllocator");
 
+    private static final Hidden.Method<Service, Void> ATTACH = Hidden.method(Service.class, "attach",
+            Context.class, ActivityThread.class, String.class, IBinder.class, Application.class,
+            Object.class);
     private static final Hidden.Type BIND_DATA = Hidden.type("android.app.ActivityThread$AppBindData");
     private static final Hidden.Constructor<Object> NEW_BIND_DATA = Hidden.constructor(BIND_DATA);
     private static final Hidden.Field<Object, String> PROCESS_NAME = Hidden.field(BIND_DATA, "processName");
@@ -166,6 +177,10 @@ public final class AppStart {
         return registry.connectivity();
     }
 
+    public DrawingProcesses drawingProcesses() {
+        return registry.drawingProcesses();
+    }
+
     public WindowSession windows() {
         return registry.windows();
     }
@@ -193,6 +208,38 @@ public final class AppStart {
             throw unreadable.why;
         } catch (RuntimeException | LinkageError error) {
             throw new StartFailed(stages.running(), error);
+        }
+    }
+
+    /**
+     * One service of a package, for a process that runs nothing else. The package's application is made
+     * first, as on a phone; its screens and providers are not.
+     *
+     * @return what the service's {@code onBind} answered
+     */
+    public IBinder serve(PackageInfo info, String service, Intent intent) throws StartFailed {
+        if (bound) {
+            throw new IllegalStateException("this process has its app already");
+        }
+        bound = true;
+        try {
+            InstalledApp app = InstalledApp.of(info, Map.of());
+            makeFolder(app.application().dataDir);
+            makeFolder(app.application().deviceProtectedDataDir);
+            registry.installed(app);
+            Object data = bindData(app);
+            LoadedApk loaded = load(app, data);
+            instrument();
+            Application application = makeApplication(loaded);
+            create(application);
+            Object instance = loaded.getClassLoader().loadClass(service).getConstructor().newInstance();
+            Service made = (Service) instance;
+            ATTACH.call(made, APP_CONTEXT.call(null, thread, loaded), thread, service, new Binder(),
+                    application, ActivityManager.getService());
+            made.onCreate();
+            return made.onBind(intent);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            throw new StartFailed("service " + service, error);
         }
     }
 

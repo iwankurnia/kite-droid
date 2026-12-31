@@ -32,6 +32,8 @@ LIBRARIES = "/data/kitedroid"
 JAR = "/kite/kite-droid.jar"
 LINK = "/kite/desktop"
 BOOT = "/data/boot"
+# The web view's package, where Android's own list of providers would look for it.
+WEB_VIEW = "/product/app/webview"
 # Where Android's C library asks for names (names.py).
 NAMES = "dnsproxyd"
 # Loaded before Android's own; platform/start.sh says what each is for, and has the same list.
@@ -55,7 +57,14 @@ RUNTIME = (
 
 # The app's own folder has these in it; the app sees them, and never the folder they lie in, so it cannot
 # replace one by a link.
-DATA = {"user": "/data/user/0", "user_de": "/data/user_de/0"}
+DATA = {
+    "user": "/data/user/0",
+    "user_de": "/data/user_de/0",
+    # Its own part of what Android calls external storage: big downloads usually go there.
+    "external": "/data/media/0/Android/data",
+    "obb": "/data/media/0/Android/obb",
+    "media": "/data/media/0/Android/media",
+}
 # The one folder outside its own that a box of ours may write, for installing (toolbox.py).
 OUTPUT = "/data/out"
 
@@ -120,8 +129,8 @@ class Box:
     libraries: Path
     # The package: names under /data/app/<app>, and their files or folders.
     package: Mapping[str, Path]
-    # The app's folder, with the subfolders of DATA.
-    data: Path
+    # The app's folder, with the subfolders of DATA; without it the box keeps nothing.
+    data: Path | None
     # The desktop's libraries: names under /host, and their files (hostlibs.py).
     desktop: Mapping[str, Path] = field(default_factory=dict)
     # The app's own socket of the desktop's side.
@@ -132,6 +141,8 @@ class Box:
     limits: Limits = Limits()
     # Whether the box gets a connection; without, it has only its own `lo`.
     network: bool = False
+    # The folder with the web view's package; without it there are no web pages.
+    web: Path | None = None
     # A folder of certificate authorities to be shown in place of Android's (certificates.py).
     certificates: Path | None = None
     settings: Mapping[str, str] = field(default_factory=dict)
@@ -192,7 +203,7 @@ def _data(box: Box) -> list[str]:
     words += ["--ro-bind", str(box.libraries), LIBRARIES]
     for name, file in box.package.items():
         words += ["--ro-bind", str(file), f"{box.package_folder}/{name}"]
-    for name, place in DATA.items():
+    for name, place in DATA.items() if box.data else ():
         words += ["--bind", str(box.data / name), f"{place}/{box.app}"]
     if box.output:
         words += ["--bind", str(box.output), OUTPUT]
@@ -221,6 +232,7 @@ def arguments(
     for source, place in (
         (box.system, "/system"),
         (box.apex, "/apex"),
+        *([(box.web, WEB_VIEW)] if box.web else []),
         (box.prepared / "linkerconfig", "/linkerconfig"),
         (box.jar, JAR),
     ):
@@ -343,15 +355,17 @@ def start(
     sockets: Path | None = None,
     prefix: Sequence[str] = (),
     change=lambda words: words,
+    keep: Sequence[int] = (),
     **streams,
 ) -> Running:
     """Starts a command in the box, usually RUNTIME and a class with its arguments.
 
     Call it from a thread that lives as long as the box: `--die-with-parent` goes by the thread. `sockets` is
     the folder for the log's socket while the box runs. `prefix` goes before bubblewrap's own words. `change`
-    is for the tests that take a protection away. `streams` are `stdout` and `stderr`: a pipe or a file,
-    never a terminal."""
-    make_data(box.data)
+    is for the tests that take a protection away. The command gets the descriptors in `keep`, under the same
+    numbers. `streams` are `stdout` and `stderr`: a pipe or a file, never a terminal."""
+    if box.data:
+        make_data(box.data)
     program = [*prefix, bubblewrap()]
     limits = ["0", "0"]
     outside: dict[str, str] = {}
@@ -392,7 +406,7 @@ def start(
             [*program, "--info-fd", str(tell), "--args", str(given[3]), "--", *command],
             stdin=subprocess.DEVNULL,
             env=outside,
-            pass_fds=given,
+            pass_fds=[*given, *keep],
             **streams,
         )
         while given:

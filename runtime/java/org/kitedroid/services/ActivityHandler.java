@@ -1,5 +1,9 @@
 package org.kitedroid.services;
 
+import android.content.Intent;
+import android.content.ComponentName;
+import android.app.IServiceConnection;
+import android.app.IApplicationThread;
 import android.app.IActivityManager;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -12,10 +16,25 @@ import java.util.List;
  */
 final class ActivityHandler extends Handler {
     private final AppHolder app;
+    private final DrawingProcesses drawing;
 
-    ActivityHandler(AppHolder app) {
+    ActivityHandler(AppHolder app, DrawingProcesses drawing) {
         super(IActivityManager.class);
         this.app = app;
+        this.drawing = drawing;
+    }
+
+    /** Services of the app's own come with M7; the web view's drawing process is the one there is. */
+    int bindServiceInstance(IApplicationThread caller, IBinder token, Intent intent, String type,
+            IServiceConnection connection, long flags, String instance) {
+        ComponentName asked = intent.getComponent();
+        boolean ofTheWebView = asked != null && asked.getPackageName().equals(WebViewHandler.PACKAGE)
+                && asked.getClassName().startsWith(WebViewHandler.DRAWING_SERVICE);
+        return ofTheWebView && drawing.bind(intent, instance, connection) ? 1 : 0;
+    }
+
+    boolean unbindService(IServiceConnection connection) {
+        return drawing.unbind(connection);
     }
 
     int checkPermission(String permission, int pid, int uid) {

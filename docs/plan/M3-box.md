@@ -144,7 +144,7 @@ Proof: Net.java, scripts/dns.py
 **Done when** tests with a local server in the container network: page loads by name over IPv4 and IPv6; `127.0.0.1` of the desktop is refused; cutting the connection reaches a callback within 2 s.
 
 ## M3.7 Web pages inside apps
-Status: open
+Status: done
 Needs: M3.6
 Model: Sonnet, then review
 Proof: Web.java, Answers.java (the `IWebViewUpdateService` line)

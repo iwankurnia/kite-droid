@@ -37,6 +37,8 @@ class Parts:
     jar: Path
     libraries: Path
     desktop: Mapping[str, Path] = field(default_factory=dict)
+    # The web view, where there is one.
+    web: Path | None = None
 
     @classmethod
     def find(cls, folder: Path) -> "Parts":
@@ -46,6 +48,7 @@ class Parts:
             folder / "prepared",
             folder / "kite-droid.jar",
             folder / "native",
+            web=folder / "product/app/webview" if (folder / "product/app/webview").is_dir() else None,
         )
         for needed in (parts.system, parts.apex, parts.prepared / "environment", parts.jar, parts.libraries):
             if not needed.exists():

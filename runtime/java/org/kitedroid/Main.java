@@ -29,6 +29,7 @@ import org.kitedroid.link.Message;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.Registry;
 import org.kitedroid.start.AppStart;
+import org.kitedroid.start.ChildProcess;
 import org.kitedroid.start.BadPackage;
 import org.kitedroid.start.Crash;
 import org.kitedroid.start.Features;
@@ -77,7 +78,9 @@ public final class Main {
             System.exit(NO_BOOT_IMAGE);
         }
         Log.i(TAG, "boot image in use: " + System.getProperty(BootImage.PROPERTY));
-        if (args.length > 1 && args[0].equals("--app")) {
+        if (args.length > 1 && args[0].equals("--child")) {
+            child(Integer.parseInt(args[1]));
+        } else if (args.length > 1 && args[0].equals("--app")) {
             boolean option = args.length > 3;
             File picture = option && args[2].equals("--picture") ? new File(args[3]) : null;
             start(new File(args[1]), option && args[2].equals("--until") ? args[3] : "", picture);
@@ -87,6 +90,16 @@ public final class Main {
         // Returning would not end the process: Android's binder threads wait for work for ever, and the
         // runtime waits for them.
         System.exit(0);
+    }
+
+    /** A second process of an app's, which asked the desktop's side for it. */
+    private static void child(int socket) {
+        Crash.install();
+        try {
+            ChildProcess.run(AppStart.prepare(features()), socket);
+        } catch (IOException | RuntimeException error) {
+            give(START_FAILED, "a second process of the app could not start: " + error, error);
+        }
     }
 
     /**
@@ -145,6 +158,7 @@ public final class Main {
         Presenter.join(link, start.windows(), start.screens());
         Life.join(link, start.screens());
         link.on("network", start.connectivity().changed);
+        start.drawingProcesses().join(link);
         InputEvents.join(link, start.windows());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))

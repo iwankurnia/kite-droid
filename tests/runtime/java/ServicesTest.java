@@ -8,6 +8,8 @@ import android.app.NotificationManager;
 import android.app.job.JobScheduler;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.ParceledListSlice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.display.DisplayManager;
@@ -15,6 +17,7 @@ import android.hardware.input.InputManager;
 import android.media.AudioManager;
 import android.media.metrics.MediaMetricsManager;
 import android.net.ConnectivityManager;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.os.LocaleList;
@@ -64,6 +67,18 @@ public final class ServicesTest {
 
     private static <T> T manager(Class<T> type) {
         return context().getSystemService(type);
+    }
+
+    public void testTheWebViewIsToldToKeepToItself() {
+        PackageInfo info = new PackageInfo();
+        info.packageName = "org.example";
+        info.applicationInfo = new ApplicationInfo();
+        info.applicationInfo.metaData = new Bundle();
+        info.applicationInfo.metaData.putBoolean("android.webkit.WebView.EnableSafeBrowsing", true);
+        Bundle wishes = InstalledApp.of(info, Map.of()).application().metaData;
+        // Whatever the app's manifest says.
+        assert !wishes.getBoolean("android.webkit.WebView.EnableSafeBrowsing", true);
+        assert wishes.getBoolean("android.webkit.WebView.MetricsOptOut", false);
     }
 
     public void testEveryServiceInTheListHasItsManager() {

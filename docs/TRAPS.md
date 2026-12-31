@@ -162,6 +162,11 @@ of their group with the next free number, and never reuse a number.
 - **T109 Android's package parsers ask services even to look at a file.** `ParseTypeImpl.forDefaultParsing` calls the service manager and ends in `ParcelFormatException: Not enough data` where no stand-in services are in place. `AppStart.prepare` first.
 - **T110 A file the box wrote may be anything.** A link, a pipe, a device name: take only regular files of expected names, open with `O_NOFOLLOW | O_NONBLOCK`, and remove a folder a box wrote with `library.erase`, which gives itself the rights the box took away.
 
+- **T116 `LocalSocket.writeInt` sends the files four times.** It writes four single bytes, and each write carries what was set to be sent: write the number in one piece. A `LocalSocket` made of a descriptor does not close it, and a `ParcelFileDescriptor` that nothing points to any more does.
+- **T117 A parcel reads an object as noughts.** `readInt` on a binder or file in a parcel gives 0 and an error line; ask `readStrongBinder` and `readFileDescriptor` there.
+- **T118 Android renames its processes:** the command line of an app's process is its package, not `app_process64 ... org.kitedroid.Main`. Tests find it by its parent, `bwrap`.
+- **T119 The web view calls home by itself.** Forms in a page are described to `content-autofill.googleapis.com`, whatever the autofill manager says. It also needs `FLAG_INSTALLED` on its package and a list in `DisplayInfo.frameRateVelocityMapping`, and it always wants its drawing process (`isMultiProcessEnabled` is `true`).
+
 ## Changes within Android 17
 
 Found when the proof was moved from the community build (first Android 17) to Google's build of December (API 37.2). The changes that made it run are in `proof/google-build.patch`.

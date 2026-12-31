@@ -5,10 +5,17 @@ import android.net.LocalSocketAddress;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.BufferedReader;
+import java.io.FileDescriptor;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.io.InputStream;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.concurrent.CompletionException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -32,6 +39,8 @@ public final class Link {
     /** Main thread. */
     private final Map<String, Consumer<JSONObject>> listeners = new HashMap<>();
     private final Runnable lost;
+    /** The reader's own. */
+    private final Deque<FileDescriptor> files = new ArrayDeque<>();
     private long lastRequest;
     /** Guarded by {@code waiting}: the reader has stopped, so no answer can come. */
     private boolean ended;
@@ -60,6 +69,17 @@ public final class Link {
     /** Who hears the events of this kind. */
     public void on(String kind, Consumer<JSONObject> listener) {
         listeners.put(kind, listener);
+    }
+
+    /** A request whose answer is a descriptor, which is the caller's to close. */
+    public CompletableFuture<FileDescriptor> requestFile(Message message) {
+        return request(message).thenApply(answer -> {
+            Object file = answer.opt("file");
+            if (!(file instanceof FileDescriptor descriptor)) {
+                throw new CompletionException(new IOException(answer.optString("why", "no file came")));
+            }
+            return descriptor;
+        });
     }
 
     public CompletableFuture<JSONObject> request(Message message) {
@@ -91,7 +111,7 @@ public final class Link {
 
     private void read() {
         try (BufferedReader lines = new BufferedReader(
-                new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
+                new InputStreamReader(keeping(socket.getInputStream()), StandardCharsets.UTF_8))) {
             for (String line = lines.readLine(); line != null; line = lines.readLine()) {
                 take(new JSONObject(line));
             }
@@ -100,6 +120,21 @@ public final class Link {
         }
         end();
         main.post(lost);
+    }
+
+    /** What files come with the bytes is kept, for the lines that say they have one. */
+    private InputStream keeping(InputStream bytes) {
+        return new FilterInputStream(bytes) {
+            @Override
+            public int read(byte[] into, int from, int length) throws IOException {
+                int got = super.read(into, from, length);
+                FileDescriptor[] came = socket.getAncillaryFileDescriptors();
+                if (came != null) {
+                    files.addAll(Arrays.asList(came));
+                }
+                return got;
+            }
+        };
     }
 
     private void end() {
@@ -117,6 +152,9 @@ public final class Link {
     }
 
     private void take(JSONObject about) throws JSONException {
+        if (about.optBoolean("file") && !files.isEmpty()) {
+            about.put("file", files.remove());
+        }
         if (about.has("id")) {
             CompletableFuture<JSONObject> answer;
             synchronized (waiting) {

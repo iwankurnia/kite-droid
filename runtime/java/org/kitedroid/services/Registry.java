@@ -1,5 +1,7 @@
 package org.kitedroid.services;
 
+import android.app.ActivityThread;
+import android.content.Context;
 import android.content.pm.FeatureInfo;
 import android.os.Binder;
 import android.os.IBinder;
@@ -23,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
+import org.kitedroid.start.Features;
 import org.kitedroid.window.WindowSession;
 
 /**
@@ -49,6 +52,7 @@ public final class Registry {
     /** Null where only some handlers were asked for, as tests do. */
     private WindowSession windows;
     private ConnectivityHandler connectivity;
+    private DrawingProcesses drawing;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -78,13 +82,20 @@ public final class Registry {
         WindowSession windows = new WindowSession(app::screens);
         AtomicReference<Registry> made = new AtomicReference<>();
         ConnectivityHandler connectivity = new ConnectivityHandler(System.getenv("KD_NETWORK"));
+        WebViewHandler web = new WebViewHandler(new File(Features.WEB_VIEW),
+                () -> {
+            Context system = ActivityThread.currentActivityThread().getSystemContext();
+            return system.getPackageManager();
+        });
+        DrawingProcesses drawing = new DrawingProcesses();
         Registry registry = install(app, List.of(
                 connectivity,
-                new PackageHandler(app, features),
+                web,
+                new PackageHandler(app, features, web),
                 new PermissionHandler(app),
                 new PermissionCheckerHandler(app),
                 new AppOpsHandler(app),
-                new ActivityHandler(app),
+                new ActivityHandler(app, drawing),
                 new TaskHandler(app),
                 new ClientHandler(app),
                 new DisplayHandler(app),
@@ -99,6 +110,7 @@ public final class Registry {
                 new InputMethodHandler(windows)));
         registry.windows = windows;
         registry.connectivity = connectivity;
+        registry.drawing = drawing;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
@@ -110,6 +122,11 @@ public final class Registry {
     /** The connection's side; null where only some handlers were asked for. */
     public ConnectivityHandler connectivity() {
         return connectivity;
+    }
+
+    /** The web view's drawing processes; null where only some handlers were asked for. */
+    public DrawingProcesses drawingProcesses() {
+        return drawing;
     }
 
     /** The window service's side; null where only some handlers were asked for. */

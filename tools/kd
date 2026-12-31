@@ -230,7 +230,9 @@ def drawing(root: Path, chip: bool = True) -> dict:
 
 def android_folders(root: Path) -> list[str]:
     android = root / "cache/android"
-    return ["--volume", f"{android}/system:/system:ro", "--volume", f"{android}/apex:/apex:ro"]
+    # What was unpacked before the web view was taken has no `product`; `kd fetch` makes it anew.
+    parts = ["system", "apex", *(["product"] if (android / "product").is_dir() else [])]
+    return [word for part in parts for word in ("--volume", f"{android}/{part}:/{part}:ro")]
 
 
 def rootless(name: str) -> bool:
@@ -592,7 +594,8 @@ def take_app_pictures() -> int:
 
 
 # These run in a container of their own, with Android in it.
-IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in ("app_window", "surfaces", "text", "launch", "crash")]
+WINDOW_TESTS = ("app_window", "surfaces", "text", "launch", "crash", "webview")
+IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]
 
 

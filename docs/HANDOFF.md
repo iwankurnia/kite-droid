@@ -14,7 +14,7 @@
 - Our test apps are `tests/apps/*/`, built by `tests/apps/build.py` into `build/tests/`, signed with a key that is thrown away. **Nothing an app writes is kept**: its folders are scratch ones inside the container (M3).
 - **D8 accepts the classes jar as `--lib`**, without a warning; `javac --release 17` takes it on the class path.
 - `tools/kd test` runs its eleven parts at the same time (four inside Android, as `kd run` is: sealed, no network, no capability) and prints each whole, in a fixed order; the real apps, if downloaded, draw their pictures before that. `tools/kd test java` runs the Java tests alone.
-- In `cache/downloads/`: `system.img`, `product.img` (not unpacked yet; M3.7), `manifest.xml`, `sbom.spdx.json`, `android-classes.jar`, `r8.jar`, `aapt2.jar`, `apksig.jar`.
+- In `cache/downloads/`: `system.img`, `product.img` (only its web view is unpacked), `manifest.xml`, `sbom.spdx.json`, `android-classes.jar`, `r8.jar`, `aapt2.jar`, `apksig.jar`.
 - **`tools/kd clean` deletes the downloads too** (1.7 GB). Google deletes old builds, so a checked copy of the first four files is in the owner's home folder, in `kite-droid-backup/android-17174557/`. Put them back into `cache/downloads/` and `tools/kd fetch` accepts them. The copy is on the same disk: it does not protect against a disk failure. Do not change or delete it.
 - A test that needs Android's files is marked `needs_android`, one that needs the graphics chip `needs_gpu` (`tests/conftest.py`). `ruff`'s rules are the pinned version's own defaults.
 
@@ -158,11 +158,20 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **Logs:** `<state>/logs/<id>.log` and `.log.1`, 1 MB each, 0600 in 0700, written in pieces (32 KiB or 5 s): Android's messages from level I, what the box printed, and lines of the helper's own. `kite-droid logs ID`; `remove` deletes them.
 - **Not seen:** a real desktop (the windows' looks, the launcher's grouping of them), a crash on a thread the app made itself in C, an app that fills its log for hours.
 
+## Web pages (M3.7)
+
+- **Apps show web pages,** drawn by a second process in a box of its own (`children.py`, [security.md](security.md)): the web view binds its service, `services/DrawingProcesses` asks the helper (`child`, PROTOCOL.md), and `start/ChildProcess` runs the service there. Binder is stood in for by `link/Relay`, which copies parcels word by word, with files and objects. So only `kite-droid run` shows pages; `kd run` has no helper and shows none.
+- The web view is in the product image; `kd fetch` unpacks `product/app/webview` alone (316 MB). `android/product` belongs to the Android parts, beside `system` and `apex`.
+- **Calls home:** a form in a page made it ask `content-autofill.googleapis.com`; `names.py` refuses that name. Nothing else was asked in the test's ten seconds. Metrics and safe browsing are switched off in every app's manifest data (`InstalledApp`), which no test sees.
+- **Measured** (test container, hidden desktop): page shown 2.6 s after the click, app start included; PSS 230 MB the app and 166 MB its drawing process; a still page takes no processor time (0 to 20 ms in 5 s).
+- **Not seen:** a real desktop or website, https, an app with two web views, a page's video or sound, typing into a page, AMD or NVIDIA, the memory limit (containers have no systemd), a computer under load where the 20 s wait for the process could run out.
+- **Follow-up:** the two processes share memory through unlinked files in the app's cache (there is no ashmem); a memfd would keep it off the disk.
+
 ## Next
 
 - Run `tools/plan.py next`
 - **What runs today:** `platform/start.sh` starts Android in the test container, `python3 -m kitedroid.daemon --app SOCKET ID TITLE` is the desktop's side, and `tools/boxed.py` starts an app in its box beside it (`tests/desk/test_app_window.py` `open_app`). `kite-droid run` has to do both, sealed off
-- **M2.7 stays "doing":** installed, Organic Maps loads its library and draws its first screen, "Download the world overview map". The map view is behind that download, which the box cannot make (no network until M3.6).
+- **Organic Maps' map (M2.7):** on 2027-01-01, with a real internet connection, it downloaded its 62 MB overview map and drew it right; moving and zooming worked, the map was there after a restart, a still map took no processor time, and the app 397 MB (PSS). It showed that an app's part of external storage lay in the box's memory (64 MB, lost at the end): it is on disk now, `external`, `obb` and `media` in the app's data folder.
 - **M8 (memory) is skipped for now**, on the owner's word; **M9 follows M7**
 
 ## Waiting for the owner
@@ -175,7 +184,7 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 
 - **Only first screens were seen**, of ten apps and our own; nothing was pressed
 - **Dialogs and popups** now get a window like any other and are drawn into the picture, but none was tried
-- **No surfaces:** `SurfaceView`, `TextureView`, web pages and video draw nothing into the picture (M2, M5, M9). Windows are placed on a screen without bars, and nothing is told of focus, so no cursor blinks and no keyboard is asked for
+- **No surfaces:** `SurfaceView`, `TextureView` and video draw nothing into the picture (M2, M5, M9). Windows are placed on a screen without bars, and nothing is told of focus, so no cursor blinks and no keyboard is asked for
 - **Nobody is asked for a permission** (M6): the request is refused at once. An app that asks again every time it comes to the front would then do so without end; none of the ten does
 - **No sensors** (`runtime/native/sensors.c`) until M6.5 makes them a service of ours
 - **A screen paused under a see-through one takes a new size only when it is on top again**; a phone makes it anew at once
@@ -231,3 +240,4 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** M3.1: `host/kite-droid`, `cli.py`, `paths.py`, `settings.py`, `doctor.py`, `doctor_check.py`. A portal without a desktop backend offers none of the interfaces we use, so `doctor` tells "no service" from "offers none".
 - **2027-01-01** M3.2: the box. 37 checks from inside. Each way out was also tried with its protection taken away, and then worked; only the lists of devices and `/sys` files, the empty network and the user, process, network and mount spaces' numbers were compared without that. Eleven real apps start in it; nothing had to be allowed for one app alone. The start grew by 46 ms, about a third of it from showing 88 files of the desktop's libraries one by one. Text recognition now gets one thread in tests (`tests/conftest.py`): its own threads had made a desktop test run out of time twice.
 - **2027-01-01** M3.3: installing. The ten real apps and our own install in boxes; a broken, changed, unsigned, foreign, older or ARM-only package, a full disk and a killed installer leave the old version starting. M2.7 stays open: the map view needs a download.
+- **2027-01-01** M3.7: web pages in apps, drawn in a second box; nine desktop tests on a computer of their own. The web view asked a Google server about a page's form; refused by name. Surprises: T116 to T119. Waits for review.

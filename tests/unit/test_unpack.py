@@ -79,16 +79,27 @@ class UnpackTest(unittest.TestCase):
             }
         )
 
+    def product(self) -> Path:
+        """A product image with the web view and an app that is not to be taken; made once in a test."""
+        image = self.folder / "product.img"
+        if not image.exists():
+            tree = self.tree("product-tree", {"app/webview/webview.apk": "web\n", "app/other/o.apk": "no\n"})
+            self.image("product.img", "erofs", tree)
+        return image
+
     def unpack(self, image: Path) -> tuple[int, str]:
         out, err = io.StringIO(), io.StringIO()
+        words = ["--image", str(image), "--product", str(self.product()), "--into", str(self.target)]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = unpack.main(["--image", str(image), "--into", str(self.target)])
+            code = unpack.main(words)
         return code, out.getvalue() + err.getvalue()
 
     def test_system_modules_list_and_manifest(self):
         code, said = self.unpack(self.good())
         self.assertEqual(code, 0, said)
-        self.assertEqual(sorted(os.listdir(self.target)), ["apex", "manifest.json", "system"])
+        self.assertEqual(sorted(os.listdir(self.target)), ["apex", "manifest.json", "product", "system"])
+        # Of the product image, the web view and nothing else.
+        self.assertEqual(os.listdir(self.target / "product/app"), ["webview"])
         self.assertEqual(
             sorted(os.listdir(self.target / "apex")),
             ["apex-info-list.xml", "com.android.one", "com.android.two"],

@@ -257,8 +257,9 @@ public final class AppTest {
         assert !packages.hasSystemFeature(PackageManager.FEATURE_TELEPHONY);
         assert !packages.hasSystemFeature(PackageManager.FEATURE_NFC);
         assert !packages.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
-        assert !packages.hasSystemFeature(PackageManager.FEATURE_WEBVIEW);
-        equal(5, packages.getSystemAvailableFeatures().length);
+        // The image's web view, which the box holds.
+        assert packages.hasSystemFeature(PackageManager.FEATURE_WEBVIEW);
+        equal(6, packages.getSystemAvailableFeatures().length);
     }
 
     public void testTheScreenAndBothLanguages() {

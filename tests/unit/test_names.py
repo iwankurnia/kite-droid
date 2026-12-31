@@ -71,6 +71,19 @@ def asking(tmp_path):
     one.close()
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "content-autofill.googleapis.com",
+        "Content-Autofill.GoogleAPIs.com",
+        "content-autofill.googleapis.com.",
+    ],
+)
+def test_the_web_views_form_server_is_refused(name):
+    assert names.refused(name, "mine")
+    assert not names.refused("fonts.googleapis.com", "mine")
+
+
 def failed(code: int) -> bytes:
     return b"401\0" + struct.pack(">II", 4, code)
 

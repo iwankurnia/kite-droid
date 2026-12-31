@@ -29,23 +29,39 @@ final class PackageHandler extends Handler {
     private static final int NO_UID = -1;
 
     private final AppHolder app;
+    private final WebViewHandler web;
     private final Map<String, FeatureInfo> features;
 
-    PackageHandler(AppHolder app, Map<String, FeatureInfo> features) {
+    PackageHandler(AppHolder app, Map<String, FeatureInfo> features, WebViewHandler web) {
         super(IPackageManager.class);
         this.app = app;
         // Not Map.copyOf: Android's ArrayMap cannot be turned into an array of its entries.
         this.features = new HashMap<>(features);
+        this.web = web;
+    }
+
+    /** The web view is seen beside the app, as a package of the system's is, once it was asked for. */
+    private PackageInfo webView(String packageName) {
+        PackageInfo found = web == null ? null : web.held.get();
+        return found != null && found.packageName.equals(packageName) ? found : null;
     }
 
     PackageInfo getPackageInfo(String packageName, long flags, int userId) {
         InstalledApp held = app.called(packageName);
-        return held == null ? null : Parcels.copy(held.info(), PackageInfo.CREATOR);
+        if (held != null) {
+            return Parcels.copy(held.info(), PackageInfo.CREATOR);
+        }
+        PackageInfo view = webView(packageName);
+        return view == null ? null : Parcels.copy(view, PackageInfo.CREATOR);
     }
 
     ApplicationInfo getApplicationInfo(String packageName, long flags, int userId) {
         InstalledApp held = app.called(packageName);
-        return held == null ? null : new ApplicationInfo(held.application());
+        if (held != null) {
+            return new ApplicationInfo(held.application());
+        }
+        PackageInfo view = webView(packageName);
+        return view == null ? null : new ApplicationInfo(view.applicationInfo);
     }
 
     boolean isPackageAvailable(String packageName, int userId) {
@@ -115,6 +131,11 @@ final class PackageHandler extends Handler {
     }
 
     ServiceInfo getServiceInfo(ComponentName component, long flags, int userId) {
+        PackageInfo view = webView(component.getPackageName());
+        if (view != null) {
+            ServiceInfo drawing = InstalledApp.named(view.services, component.getClassName());
+            return drawing == null ? null : new ServiceInfo(drawing);
+        }
         InstalledApp held = app.called(component.getPackageName());
         ServiceInfo found = held == null
                 ? null

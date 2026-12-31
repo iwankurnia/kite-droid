@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.content.res.ApkAssets;
 import android.content.res.XmlResourceParser;
 import android.os.Build;
@@ -71,6 +72,22 @@ public final class PackageReader {
             }
         }
         return InstalledApp.of(info, parsed.filters());
+    }
+
+    /**
+     * The web view's package, placed as a part of the system that loads its library from inside itself.
+     * Its parts are those of the provider only: it is not an app of ours.
+     */
+    public static PackageInfo webView(PackageManager packages, File apk) throws BadPackage {
+        PackageInfo info = checked(packages, apk, apk).info();
+        ApplicationInfo app = info.applicationInfo;
+        place(app, info.packageName, apk);
+        app.flags |= ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_INSTALLED;
+        app.nativeLibraryDir = app.nativeLibraryRootDir = apk.getPath() + "!/lib/" + app.primaryCpuAbi;
+        for (ComponentInfo part : info.services == null ? new ServiceInfo[0] : info.services) {
+            part.applicationInfo = app;
+        }
+        return info;
     }
 
     /** What Android's parser says of a package, with its signature verified. Nothing is placed. */

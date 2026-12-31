@@ -36,15 +36,22 @@ class Connection:
         self.line = bytearray()
         self.files: deque[int] = deque()
         self.unsent = bytearray()
+        # Sockets to go with what is unsent: where their message begins in it, and the socket.
+        self.sending: deque[tuple[int, socket.socket]] = deque()
         self.writing = 0
         link.setblocking(False)
         self.reading = GLib.unix_fd_add_full(
             READ_LAST, link.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read
         )
 
-    def send(self, message: dict) -> None:
+    def send(self, message: dict, carried: socket.socket | None = None) -> None:
+        """`carried` goes with the message and is closed once it is on its way, or given up."""
         if not self.link:
+            if carried:
+                carried.close()
             return
+        if carried:
+            self.sending.append((len(self.unsent), carried))
         self.unsent += json.dumps(message, separators=(",", ":")).encode() + b"\n"
         if len(self.unsent) > UNSENT_AT_MOST:
             self.close("the app does not read")
@@ -62,11 +69,27 @@ class Connection:
         self.link = None
         while self.files:
             os.close(self.files.popleft())
+        while self.sending:
+            self.sending.popleft()[1].close()
         self.closed(why)
+
+    def _send_some(self) -> int:
+        """A socket goes with the first byte of its message: a send ends before the next such byte."""
+        if not self.sending:
+            return self.link.send(self.unsent, socket.MSG_NOSIGNAL)
+        at, one = self.sending[0]
+        if at > 0:
+            return self.link.send(memoryview(self.unsent)[:at], socket.MSG_NOSIGNAL)
+        end = self.sending[1][0] if len(self.sending) > 1 else len(self.unsent)
+        rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [one.fileno()]))]
+        sent = self.link.sendmsg([memoryview(self.unsent)[:end]], rights, socket.MSG_NOSIGNAL)
+        self.sending.popleft()
+        one.close()
+        return sent
 
     def _write(self, *_: object) -> bool:
         try:
-            sent = self.link.send(self.unsent, socket.MSG_NOSIGNAL)
+            sent = self._send_some()
         except BlockingIOError:
             sent = 0
         except OSError as error:
@@ -74,6 +97,7 @@ class Connection:
             self.close(f"cannot send: {error.strerror}")
             return False
         del self.unsent[:sent]
+        self.sending = deque((at - sent, one) for at, one in self.sending)
         if not self.unsent:
             self.writing = 0
             return False

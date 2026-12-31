@@ -30,11 +30,18 @@ _LATE = GLib.PRIORITY_DEFAULT_IDLE
 Answer = Callable[[list[str] | int], None]
 
 
+# Where Android's web view describes a page's forms, to be told what each field is for. We found no setting
+# that stops it, so the name is not answered, to any app.
+CALLS_HOME = ("content-autofill.googleapis.com",)
+
+
 def refused(name: str, own: str) -> bool:
-    """Names that say something of this computer or of those next to it: single words (the hosts file, the
-    router's names), what mDNS answers, `_gateway` and its like, and the computer's own name."""
+    """CALLS_HOME, and names that say something of this computer or of those next to it: single words
+    (the hosts file, the router's names), what mDNS answers, `_gateway` and its like, and the computer's
+    own name."""
     return (
-        "." not in name
+        name.lower().rstrip(".") in CALLS_HOME
+        or "." not in name
         or name.startswith("_")
         or name.endswith((".local", ".localdomain"))
         or name in (own, f"{own}.lan", f"{own}.home")

@@ -61,6 +61,9 @@ def test_the_whole_command_line():
         --ro-bind /apps/base.apk /data/app/org.example.app/base.apk
         --bind /apps/data/user /data/user/0/org.example.app
         --bind /apps/data/user_de /data/user_de/0/org.example.app
+        --bind /apps/data/external /data/media/0/Android/data/org.example.app
+        --bind /apps/data/obb /data/media/0/Android/obb/org.example.app
+        --bind /apps/data/media /data/media/0/Android/media/org.example.app
         --ro-bind {cpu}/online {cpu}/online --ro-bind {cpu}/possible {cpu}/possible
         --ro-bind {cpu}/present {cpu}/present
         --ro-bind /sys/chip/vendor /sys/dev/char/226:128/device/vendor

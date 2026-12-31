@@ -103,6 +103,32 @@ used for longer may meet others: add a call here only with its app and its reaso
 To see what is refused while an app runs, there is a development mode that lists refused calls with their number of times:
 `tools/boxed.py --refused FILE`. It uses `strace`, so it is slow, and only for our own containers.
 
+## The web view's drawing process
+
+A web page is hostile input to a large program. The web view draws it in a second process, and here that is a second
+box (`host/kitedroid/children.py`): Android and the web view's package, read-only, and one socket to the app that
+asked. No network, no folder that lasts, not the app's package, no socket of the desktop's side, no desktop library,
+no graphics chip. `tests/desk/test_webview.py` looks at both boxes from outside.
+
+- The app says only that it wants one more. What runs there, with which files and within which limits, the helper
+  settles from what it checked. At most two run at once for one app, and ten are started in a minute.
+- It has limits of its own (1 GiB, 200 processes), not a share of the app's: a page that runs out ends its own box,
+  and the web view is told, as on a phone. So one app can take the memory of three boxes.
+- Its output and log lines go to the app's log, as lines of the app's.
+- The app hands it open files. Among them is memory the two share, which lies in a file without a name in
+  the app's cache: the drawing process can write to that file, and fill the disk with it, though it can open
+  nothing else.
+- Its limit on memory holds only with systemd (see Limits above): without, a page can take far more than 1 GiB.
+  Our containers have none, so no test fills memory.
+- **The app's process has no such box for its pages' traffic:** fetching them, their cookies and their store are
+  its own work, as on a phone.
+- **It never takes the drawing over.** Where no second process can be started (no helper, a limit, an error), the
+  page stays empty. Run by `kd run` there is no helper, so there is no page. Code of the app's own can of course
+  do anything in the app's process, a different web view's work included.
+- The two speak by a relay of ours (`link/Relay.java`) in place of binder. Each side takes what the other sends as
+  from a stranger: sizes and numbers of objects are bounded, and only objects handed over before can be called.
+  Neither side gets more through it than the other holds.
+
 ## The network
 
 An app gets one only if its checked manifest asks for `INTERNET`, the person has left `network` on (for all apps and
@@ -123,6 +149,11 @@ has no right in its own network space, so it cannot change or read the rules the
 | Each address of each of its interfaces (home, bridges, VPN), also written as IPv6 | rules in the box |
 | Link-local addresses (TCP, UDP, ping), also those a rented machine asks for its secrets | rules in the box |
 | Multicast and broadcast, which come back to the computer's own listeners | rules in the box |
+
+**Names no app is told.** Android's web view describes a page's forms to
+`content-autofill.googleapis.com`, and we found no setting that stops it; the helper does not answer that name. An app
+that asks for it itself gets no answer either. The web view is also told, for every app, to report no usage and to
+ask nobody whether an address is safe. So pages get no warning about known harmful sites.
 
 The rules are set anew when the computer's addresses change. Where that fails, the app's network is taken away.
 

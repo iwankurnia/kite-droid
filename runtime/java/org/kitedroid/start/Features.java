@@ -3,6 +3,7 @@ package org.kitedroid.start;
 import android.content.pm.FeatureInfo;
 import android.content.pm.PackageManager;
 import android.util.ArrayMap;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,6 +13,9 @@ import java.util.List;
  */
 public final class Features {
     private Features() {}
+
+    /** The web view's package, in the box where there is one (host/kitedroid/box.py). */
+    public static final String WEB_VIEW = "/product/app/webview/webview.apk";
 
     /**
      * The list, by name.
@@ -26,8 +30,10 @@ public final class Features {
                 PackageManager.FEATURE_SCREEN_LANDSCAPE,
                 PackageManager.FEATURE_RAM_NORMAL,
                 wireless ? PackageManager.FEATURE_WIFI : PackageManager.FEATURE_ETHERNET));
-        // Camera and microphone follow with the door, which knows whether there are any; web view follows
-        // with web pages (M3.7).
+        // Camera and microphone follow with the door, which knows whether there are any.
+        if (new File(WEB_VIEW).isFile()) {
+            names.add(PackageManager.FEATURE_WEBVIEW);
+        }
         ArrayMap<String, FeatureInfo> features = new ArrayMap<>();
         for (String name : names) {
             FeatureInfo feature = new FeatureInfo();

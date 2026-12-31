@@ -70,6 +70,7 @@ class Home:
         for name, place in (
             ("system", "/system"),
             ("apex", "/apex"),
+            ("product", "/product"),
             ("prepared", os.environ["KD_PREPARED"]),
             ("kite-droid.jar", os.environ["CLASSPATH"]),
             ("native", os.environ["KD_NATIVE"]),
@@ -314,3 +315,21 @@ def test_the_log_says_why_the_desktop_closed_an_app():
     app._closed("more than the desktop could map")
     daemon.GLib.source_remove(app.timers["end"])
     assert "more than the desktop could map" in noted[0]
+
+
+@pytest.mark.parametrize(
+    "code, printed, killed, told",
+    [
+        (0, b"\nKD-CRASH native\nSIGSEGV", False, False),
+        (139, b"\nKD-CRASH native\nSIGSEGV", False, True),
+        (1, b"", False, True),
+        (137, b"", True, False),
+    ],
+    ids=["ended well", "crashed", "failed", "ended by us"],
+)
+def test_only_an_app_that_ends_by_a_fault_is_said_to_have_stopped(code, printed, killed, told):
+    app = running_app(killed=killed, output=bytearray(printed), running=mock.Mock())
+    app.running.process.wait.return_value = code
+    app._take_output, app._tell = mock.Mock(), mock.Mock()
+    app._exited()
+    assert app._tell.called == told and app.helper.forget.called != told

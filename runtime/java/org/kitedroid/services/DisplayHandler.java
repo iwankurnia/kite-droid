@@ -4,6 +4,7 @@ import android.content.res.Configuration;
 import android.hardware.display.IDisplayManager;
 import android.view.Display;
 import android.view.DisplayInfo;
+import java.util.List;
 import org.kitedroid.screens.ScreenStack;
 
 /** One screen, at its real density in real pixels (T16). Without it there is no window, or one of no size. */
@@ -59,6 +60,8 @@ final class DisplayHandler extends Handler {
         info.modeId = info.defaultModeId = mode.getModeId();
         info.renderFrameRate = REFRESH;
         info.supportedColorModes = new int[] {Display.COLOR_MODE_DEFAULT};
+        // No rates by the speed of scrolling; the web view reads the list without looking for it.
+        info.frameRateVelocityMapping = List.of();
         info.presentationDeadlineNanos = DEADLINE;
         return info;
     }

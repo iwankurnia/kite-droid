@@ -50,6 +50,8 @@ def in_the_container(app: str, data: Path, **more) -> box.Box:
         "package": {},
         "data": data,
     }
+    if Path(box.WEB_VIEW).is_dir():
+        parts["web"] = Path(box.WEB_VIEW)
     if HOST.is_dir() and RENDER_NODE.exists():
         files = [path for path in HOST.rglob("*") if path.is_file()]
         parts["desktop"] = {str(path.relative_to(HOST)): path for path in files}

@@ -14,7 +14,9 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 # Raise it when what is written changes, so that what is there already is made again.
-LAYOUT = 1
+LAYOUT = 2
+# All that is taken of the product image: the web view. Its other apps are not ours to run.
+WEB_VIEW = "app/webview"
 MANIFEST = "manifest.json"
 EROFS_MAGIC = b"\xe2\xe1\xf5\xe0"  # at byte 1024
 EXT4_MAGIC = b"\x53\xef"  # at byte 1080
@@ -134,18 +136,27 @@ def describe(folder: Path) -> dict[str, dict]:
     return dict(sorted(found.items()))
 
 
-def source_of(image: Path) -> dict:
+def source_of(*images: Path) -> dict:
     """Tells one image from another without reading all of it: `fetch.py` has checked what is in it."""
-    status = image.stat()
-    return {"layout": LAYOUT, "size": status.st_size, "changed": status.st_mtime_ns}
+    found = [image.stat() for image in images]
+    return {"layout": LAYOUT, "images": [[status.st_size, status.st_mtime_ns] for status in found]}
 
 
-def already(image: Path, target: Path) -> bool:
+def take_web_view(image: Path, raw: Path, into: Path) -> None:
+    extract_image(image, raw)
+    if not (raw / WEB_VIEW).is_dir():
+        raise Problem(f"{image.name} has no folder `{WEB_VIEW}`")
+    (into / WEB_VIEW).parent.mkdir(parents=True)
+    (raw / WEB_VIEW).rename(into / WEB_VIEW)
+    remove(raw)
+
+
+def already(images: list[Path], target: Path) -> bool:
     try:
         written = json.loads((target / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return written.get("source") == source_of(image)
+    return written.get("source") == source_of(*images)
 
 
 def remove(folder: Path) -> None:
@@ -153,8 +164,8 @@ def remove(folder: Path) -> None:
         shutil.rmtree(folder)
 
 
-def unpack(image: Path, target: Path) -> None:
-    """Makes `target` hold `system/`, `apex/` and the manifest, all of it or nothing."""
+def unpack(image: Path, product: Path, target: Path) -> None:
+    """Makes `target` hold `system/`, `apex/`, `product/` and the manifest, all of it or nothing."""
     staging = target.with_name(target.name + ".new")
     old = target.with_name(target.name + ".old")
     remove(staging)
@@ -167,6 +178,7 @@ def unpack(image: Path, target: Path) -> None:
             raise Problem(f"{image.name} has no folder `system`")
         (raw / "system").rename(staging / "system")
         remove(raw)
+        take_web_view(product, staging / "raw-product", staging / "product")
         work.mkdir()
         modules.mkdir()
         apex = staging / "system/apex"
@@ -180,7 +192,7 @@ def unpack(image: Path, target: Path) -> None:
         remove(work)
         (modules / "apex-info-list.xml").write_text(module_list(packages), encoding="utf-8")
         files = describe(staging)
-        written = {"source": source_of(image), "files": files}
+        written = {"source": source_of(image, product), "files": files}
         (staging / MANIFEST).write_text(json.dumps(written, indent=1) + "\n", encoding="utf-8")
         if target.exists():
             target.rename(old)
@@ -194,14 +206,15 @@ def unpack(image: Path, target: Path) -> None:
 def main(words: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", type=Path, default=ROOT / "cache/downloads/system.img")
+    parser.add_argument("--product", type=Path, default=ROOT / "cache/downloads/product.img")
     parser.add_argument("--into", type=Path, default=ROOT / "cache/android")
     arguments = parser.parse_args(words)
     try:
-        if already(arguments.image, arguments.into):
+        if already([arguments.image, arguments.product], arguments.into):
             print("unpack: Android is unpacked already")
             return 0
         print("unpack: taking Android apart (about a minute)", flush=True)
-        unpack(arguments.image, arguments.into)
+        unpack(arguments.image, arguments.product, arguments.into)
     except (Problem, OSError, zipfile.BadZipFile) as problem:
         print(f"unpack: {problem}", file=sys.stderr)
         return 1
