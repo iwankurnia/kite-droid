@@ -96,8 +96,9 @@ static uint64_t *lay_out(uint64_t *stack, const struct program *loader, const ch
         "GBM_BACKENDS_PATH=/host/gbm",
         "LIBGL_DRIVERS_PATH=/host/dri",
         "LIBVA_DRIVERS_PATH=/host/dri",
-        // Compiled shaders, for the app's next start. M3 puts this into the app's own folder.
+        // Compiled shaders, for the app's next start: the box keeps this folder in the app's own.
         "MESA_SHADER_CACHE_DIR=/data/mesa",
+        "MESA_SHADER_CACHE_MAX_SIZE=64M",
         "PIPEWIRE_MODULE_DIR=/host/pipewire",
         "SPA_PLUGIN_DIR=/host/spa",
     };

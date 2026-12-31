@@ -41,11 +41,12 @@ class Parts:
     web: Path | None = None
 
     @classmethod
-    def find(cls, folder: Path) -> "Parts":
+    def find(cls, folder: Path, prepared: Path | None = None) -> "Parts":
+        """In `folder`; `prepared` is where what was made on this computer lies (setup.py)."""
         parts = cls(
             folder / "system",
             folder / "apex",
-            folder / "prepared",
+            prepared or folder / "prepared",
             folder / "kite-droid.jar",
             folder / "native",
             web=folder / "product/app/webview" if (folder / "product/app/webview").is_dir() else None,
@@ -61,7 +62,9 @@ class Parts:
         return self.prepared.resolve().name
 
 
-def _box(parts: Parts, app: str, data: Path, package: Mapping[str, Path], output: Path, **more) -> box.Box:
+def described(
+    parts: Parts, app: str, data: Path, package: Mapping[str, Path], output: Path, **more
+) -> box.Box:
     return box.Box(
         app,
         system=parts.system,
@@ -78,7 +81,7 @@ def _box(parts: Parts, app: str, data: Path, package: Mapping[str, Path], output
 
 
 @contextlib.contextmanager
-def _scratch(beside: Path) -> Iterator[Path]:
+def scratch(beside: Path) -> Iterator[Path]:
     """A folder for a box's data, removed afterwards whatever the box made of it."""
     folder = Path(tempfile.mkdtemp(prefix="tool-", dir=beside))
     try:
@@ -94,9 +97,42 @@ def _drain(log: socket.socket) -> None:
             pass
 
 
-def _run(description: box.Box, command: list[str], seconds: float, change=lambda words: words) -> tuple:
-    """The exit code and the output of a command in its own box; ends it when it takes too long or says too
-    much."""
+class Cancelled(Problem):
+    """The person has called it off."""
+
+
+class Cancel:
+    """A call to stop, from any thread. `fd` is readable from then on, so it can be waited for."""
+
+    def __init__(self) -> None:
+        self.fd, self._write = os.pipe()
+        self.called = False
+
+    def __call__(self) -> None:
+        if not self.called:
+            self.called = True
+            os.write(self._write, b"x")
+
+    def check(self) -> None:
+        if self.called:
+            raise Cancelled("cancelled")
+
+    def wait(self, seconds: float) -> None:
+        select.select([self.fd], [], [], seconds)
+        self.check()
+
+
+def run(
+    description: box.Box,
+    command: list[str],
+    seconds: float,
+    change=lambda words: words,
+    cancel: Cancel | None = None,
+) -> tuple:
+    """The exit code and the output of a command in its own box; ends it when it takes too long, says too much
+    or is called off."""
+    if cancel:
+        cancel.check()
     read, write = os.pipe()
     try:
         with open(write, "wb") as given:
@@ -110,7 +146,10 @@ def _run(description: box.Box, command: list[str], seconds: float, change=lambda
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise Problem("checking the package took too long")
-                if not _readable(read, left):
+                ready = select.select([read, *([cancel.fd] if cancel else [])], [], [], left)[0]
+                if cancel:
+                    cancel.check()
+                if read not in ready:
                     continue
                 piece = os.read(read, 65536)
                 if not piece:
@@ -131,15 +170,13 @@ def _run(description: box.Box, command: list[str], seconds: float, change=lambda
         os.close(read)
 
 
-def _readable(fd: int, seconds: float) -> bool:
-    return bool(select.select([fd], [], [], seconds)[0])
-
-
 class Toolbox:
     """Inspects and compiles packages. `change` is for the tests (`for_a_container` of tools/boxed.py)."""
 
-    def __init__(self, parts: Parts, language: str = "en", change=lambda words: words) -> None:
-        self.parts, self.language, self.change = parts, language, change
+    def __init__(
+        self, parts: Parts, language: str = "en", change=lambda words: words, cancel: Cancel | None = None
+    ) -> None:
+        self.parts, self.language, self.change, self.cancel = parts, language, change, cancel
 
     def inspect(self, apks: list[Path], out: Path) -> inspected.Said:
         """Verifies each file and describes the app; draws the base's icon into out/icon.png."""
@@ -155,8 +192,8 @@ class Toolbox:
         files = [f"/data/app/{INSPECTOR}/{name}" for name in names]
         flags = ["--unpack"] if mode == ["--unpack"] else []
         command = [*box.RUNTIME, INSPECT, *flags, box.OUTPUT, *files]
-        with _scratch(out.parent) as data:
-            description = _box(
+        with scratch(out.parent) as data:
+            description = described(
                 self.parts,
                 INSPECTOR,
                 data,
@@ -164,7 +201,7 @@ class Toolbox:
                 out,
                 settings={"KD_LOCALE": self.language},
             )
-            code, output = _run(description, command, INSPECT_SECONDS, self.change)
+            code, output = run(description, command, INSPECT_SECONDS, self.change, self.cancel)
         if code and inspected.MARK not in output:
             raise Problem(f"the package could not be checked (the check ended with {code})")
         return code, output
@@ -189,9 +226,9 @@ class Toolbox:
             "--class-loader-context=PCL[]",
             f"-j{min(os.cpu_count() or 1, 4)}",
         ]
-        with _scratch(out.parent) as data:
-            description = _box(self.parts, app, data, {"base.apk": apk}, out)
-            code, output = _run(description, command, COMPILE_SECONDS, self.change)
+        with scratch(out.parent) as data:
+            description = described(self.parts, app, data, {"base.apk": apk}, out)
+            code, output = run(description, command, COMPILE_SECONDS, self.change, self.cancel)
         if code or not (out / "base.odex").is_file():
             tail = inspected.printable(output[-400:].decode(errors="replace"), 400)
             raise Problem(f"the app's code could not be prepared (dex2oat ended with {code}). {tail}")

@@ -1,17 +1,20 @@
 """The `kite-droid` command."""
 
 import argparse
+import contextlib
 import dataclasses
+import fcntl
 import json
 import os
 import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import client, doctor, install, logs, paths, settings
+from . import client, doctor, icons, install, logs, paths, progress, settings, setup
 from .desktop_entry import Menu
 from .library import Library, StillRunning
 from .paths import Problem, check_app_id
-from .toolbox import Parts, Toolbox
+from .toolbox import Cancelled, Toolbox
 
 
 class Parser(argparse.ArgumentParser):
@@ -114,7 +117,12 @@ def run_install(file: Path, yes: bool, as_json: bool) -> int:
         print(describe(summary))
         return yes or input("Install it? [y/N] ").strip().lower() in ("y", "yes")
 
-    toolbox = Toolbox(Parts.find(where.android), language())
+    def said(step: int, total: int, what: str) -> None:
+        print(f"kite-droid: {what} ({step + 1} of {total})", file=sys.stderr, flush=True)
+
+    parts = setup.ensure(where, said)
+    setup.hold(parts)
+    toolbox = Toolbox(parts, language())
     app = install.install(file, Library(where.apps), toolbox, confirm, menu_of(where))
     if as_json:
         print(json.dumps({"installed": app, "summary": dataclasses.asdict(shown[0])}))
@@ -148,15 +156,72 @@ def menu_of(where: paths.Paths) -> Menu:
     return Menu(where.data.parent)
 
 
+@contextlib.contextmanager
+def only_one(file: Path) -> Iterator[bool]:
+    """Whether this is the one start of the app that may prepare for it; a second click is not."""
+    with open(file, "a") as held:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
+def make_ready(
+    where: paths.Paths, library: Library, app: str, change: Callable = lambda words: words
+) -> bool:
+    """Makes what the app needs before it can start: Android's parts, and its own prepared code after they
+    have changed. False where the person cancelled.
+
+    `change` is for the tests, which run in a container."""
+    info = library.info(app)
+    name = info["label"]
+    stale = info.get("android") != setup.version(where)
+
+    def job(tell, cancel) -> None:
+        def said(step: int, total: int, what: str) -> None:
+            tell(step, total + stale, what)
+
+        parts = setup.ensure(where, said, cancel, change)
+        # Kept until this command ends, whatever an update makes meanwhile.
+        setup.hold(parts)
+        if stale:
+            tell(len(setup.STEPS), len(setup.STEPS) + 1, f"Preparing {name}")
+            tools = Toolbox(parts, language(), change, cancel)
+            try:
+                install.prepare_again(app, library, tools)
+            except Cancelled:
+                raise
+            except Problem as problem:
+                raise Problem(
+                    f"{name} could not be prepared for Android's new parts: {problem} Its data is as it was."
+                ) from None
+
+    try:
+        progress.run(job, f"Getting {name} ready", icons.name_of(app))
+    except Cancelled:
+        print("kite-droid: cancelled; nothing was changed", file=sys.stderr)
+        return False
+    except Problem as problem:
+        if not sys.stderr.isatty():
+            progress.tell(f"{name} did not start", str(problem), icons.name_of(app))
+        raise
+    return True
+
+
 def run_run(app: str, as_json: bool) -> int:
     where = paths.find()
     library = Library(where.apps)
     info = library.info(check_app_id(app))
-    # Android's parts have changed since the app was prepared: done before the helper is asked, which must
-    # not be held up.
-    parts = Parts.find(where.android)
-    if info.get("android") != parts.version:
-        install.prepare_again(app, library, Toolbox(parts, language()))
+    # Done before the helper is asked, which must not be held up.
+    parts = setup.ready(where)
+    if parts is None or info.get("android") != parts.version:
+        with only_one(library.folder(app) / "starting") as mine:
+            if not mine:
+                return 0
+            if not make_ready(where, library, app):
+                return 1
     token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID", "")
     client.ask(where, {"do": "run", "app": app, "token": token[: client.TOKEN_AT_MOST]})
     if as_json:

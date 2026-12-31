@@ -65,6 +65,7 @@ DATA = {
     "obb": "/data/media/0/Android/obb",
     "media": "/data/media/0/Android/media",
 }
+SHADERS = "shaders"
 # The one folder outside its own that a box of ours may write, for installing (toolbox.py).
 OUTPUT = "/data/out"
 
@@ -205,6 +206,9 @@ def _data(box: Box) -> list[str]:
         words += ["--ro-bind", str(file), f"{box.package_folder}/{name}"]
     for name, place in DATA.items() if box.data else ():
         words += ["--bind", str(box.data / name), f"{place}/{box.app}"]
+    if box.data and box.chip:
+        # Mesa's compiled shaders, kept for the app's next start.
+        words += ["--bind", str(box.data / SHADERS), "/data/mesa"]
     if box.output:
         words += ["--bind", str(box.output), OUTPUT]
     return words
@@ -345,7 +349,7 @@ def make_data(folder: Path) -> None:
     # set-user-ID program there, but not this one, which it never sees.
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
-    for name in DATA:
+    for name in (*DATA, SHADERS):
         Path(folder, name).mkdir(parents=True, exist_ok=True, mode=0o700)
 
 

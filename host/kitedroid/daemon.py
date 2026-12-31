@@ -51,6 +51,7 @@ from . import (
     network,
     paths,
     settings,
+    setup,
 )
 from .connection import READ_LAST, Connection
 from .library import Library, package_files
@@ -226,6 +227,8 @@ class Installed(App):
         self.authorities: Path | None = None
         self.told: dict = {}
         self.held = -1
+        # The lock on what was made of Android's parts.
+        self.using = -1
         self.pidfd = -1
         self.read = -1
         self.watches: list[int] = []
@@ -277,13 +280,15 @@ class Installed(App):
         self.timers["start"] = GLib.timeout_add_seconds(START_SECONDS, self._slow)
 
     def _start(self, version: Path) -> None:
-        parts = self.helper.parts
+        # Looked for at each start: an update may have come. A running app keeps what it began with.
+        parts = self.helper.find_parts()
+        self.using = setup.hold(parts)
         more = {}
         if self.networked:
             self.told = self.helper.connection_state()
             more["network"] = True
             more["settings"] = {"KD_NETWORK": json.dumps(self.told)}
-            self.authorities = self.helper.authorities()
+            self.authorities = self.helper.authorities(parts)
             more["certificates"] = self.authorities
         description = box.Box(
             self.app,
@@ -628,6 +633,9 @@ class Installed(App):
         if self.held >= 0:
             os.close(self.held)
             self.held = -1
+        if self.using >= 0:
+            os.close(self.using)
+            self.using = -1
         if self.authorities:
             shutil.rmtree(self.authorities, ignore_errors=True)
             self.authorities = None
@@ -645,10 +653,10 @@ class Installed(App):
             answer({"ok": True})
 
 
-def _drawing(parts: Parts) -> dict:
+def _drawing(libraries: Path) -> dict:
     """What a box needs to draw with this computer's graphics chip. Nothing where there is none or its
     libraries are missing: Android then draws on the processor."""
-    program = parts.libraries.parent / "bridge/kd_host"
+    program = libraries.parent / "bridge/kd_host"
     if not program.is_file() or not os.access(RENDER_NODE, os.R_OK | os.W_OK):
         return {}
     found = hostlibs.find()
@@ -665,7 +673,7 @@ class Helper:
         self,
         folder: Path,
         library: Library,
-        parts: Parts,
+        find_parts: Callable[[], Parts],
         listening: socket.socket,
         loop: GLib.MainLoop,
         change: Callable,
@@ -673,7 +681,7 @@ class Helper:
         log_folder: Path,
         settings_file: Path,
     ) -> None:
-        self.folder, self.library, self.parts, self.loop = folder, library, parts, loop
+        self.folder, self.library, self.find_parts, self.loop = folder, library, find_parts, loop
         self.change, self.drawing, self.logs = change, drawing, log_folder
         # Made for the first app with a network.
         self.settings_file = settings_file
@@ -727,13 +735,13 @@ class Helper:
         for app in running:
             app.connection_changed(state)
 
-    def authorities(self) -> Path | None:
+    def authorities(self, parts: Parts) -> Path | None:
         """The certificate authorities for one app, where the person wants the computer's own trusted too."""
         if not settings.load(self.settings_file)["certificates"]:
             return None
         parent = self.folder / "certificates"
         parent.mkdir(exist_ok=True, mode=0o700)
-        return certificates.merged(self.parts.apex, parent / secrets.token_hex(8))
+        return certificates.merged(parts.apex, parent / secrets.token_hex(8))
 
     def forget(self, app: Installed) -> None:
         if self.apps.get(app.app) is app:
@@ -876,10 +884,16 @@ def serve(change: Callable = lambda words: words, parts: Parts | None = None) ->
         listening.listen()
     Gtk.init()
     loop = GLib.MainLoop()
-    parts = parts or Parts.find(where.android)
+
+    def find_parts() -> Parts:
+        found = parts or setup.ready(where)
+        if not found:
+            raise Problem("Android is not prepared. Start the app from the menu or with `kite-droid run`.")
+        return found
+
     library = Library(where.apps)
-    drawing = _drawing(parts)
-    helper = Helper(folder, library, parts, listening, loop, change, drawing, where.logs, where.settings)
+    drawing = _drawing(where.android / "native")
+    helper = Helper(folder, library, find_parts, listening, loop, change, drawing, where.logs, where.settings)
     for number in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda: loop.quit() or False)
     print(client.READY, flush=True)

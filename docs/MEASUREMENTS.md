@@ -1,5 +1,19 @@
 # Measurements from the proof
 
+## Preparing on the person's computer (M3.8, 2027-01-01)
+
+`setup.py` in the test container, the same laptop (`avx2`, `avx512f`). "Made here" is dex2oat told `--instruction-set-features=runtime`, "for all" is `default`, which a build could ship.
+
+| | for all processors | made here |
+|---|---|---|
+| `boot.oat`, `boot.art` | | **identical, byte for byte** |
+| size of `boot/` | 38.9 MB | 38.9 MB |
+| start of the test app to its first screen, middle of 20 | 405 ms (384 to 428) | 399 ms (383 to 433) |
+| own memory (private dirty), 8 starts | 56.6 MB (56.4 to 56.7) | 56.5 MB (56.4 to 83.9) |
+
+So it is built for all processors and their features are not part of what is compared. The preparation is still made on the computer where the package carries no `android/prepared`: that takes 3 to 3.6 s once, nearly all of it dex2oat, and 40 MB; carried in the package it takes nothing (M10's choice). A start that finds nothing to do adds about 6 ms (10 to 15 the first time in a process).
+
+
 Taken on 30 December 2026 on one laptop: Intel Tiger Lake, 8 threads, 8 GB of memory, Debian 13. The proof ran in a rootless container.
 **PSS** divides shared memory by its users. **Own** is private dirty memory: what nobody else can use.
 

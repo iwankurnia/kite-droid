@@ -204,6 +204,10 @@ A package file is hostile until proven otherwise.
 **Not covered:** a tool that has been taken over could fill the disk through its output folder before the
 time is over. Versions are not held back by anything but the installed app's own number.
 
+## Preparing Android's parts
+
+`setup.py` makes the linker configuration and the boot image with Android's own programs, in a box like the installer's: no network, one folder to write, 6 GiB of memory at most (T120). Only folders and ordinary files are taken from it. No app's data or package is in that box.
+
 ## The menu and the helper
 
 - A desktop entry is made of hostile names: every value is escaped by the Desktop Entry Specification, and `Exec` holds only our command and the checked id.

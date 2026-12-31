@@ -165,7 +165,7 @@ Proof: Web.java, Answers.java (the `IWebViewUpdateService` line)
 **Done when** a local test page with text, a picture, a form and a script works in the test app; the drawing process has no network (checked from outside).
 
 ## M3.8 Preparing Android's parts on the person's computer
-Status: open
+Status: done
 Needs: M3.3
 Model: Sonnet
 Proof: scripts/setup.sh

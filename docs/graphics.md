@@ -45,4 +45,4 @@ ViewRootImpl -> hwui -> Android's libEGL -> libGLES_kitedroid.so -> egl_driver.c
 - **YUV buffers** cannot be allocated, which video and the camera will need (M4, M5).
 - **Where Mesa is not the driver** (NVIDIA's own), nothing here was tried.
 - The render thread's timer (T17) goes on until the desktop's frames reach it (M2.6). It runs only while something moves.
-- Mesa keeps compiled shaders in `/data/mesa`, which ends with the container until M3.
+- Mesa keeps compiled shaders in `/data/mesa`, at most 64 MB. In a box this is `data/shaders` in the app's own folder, so they are there at its next start; under `kd run` it ends with the container.

@@ -180,3 +180,4 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T113 A program started from within a box's user space has lost the rights there.** Entering the space gives all of them, `exec` takes them away, as the number inside is not 0: nftables' `nft` then says "Operation not permitted". Use the library (`libnftables`) in the process that entered.
 - **T114 What is sent to many comes back.** An app's UDP to `224.0.0.x`, sent on by `pasta`, reaches the computer's own listeners (mDNS among them). Closing the computer's addresses is not enough.
 - **T115 `pasta` needs `/dev/net/tun`** and, as user 0 in our containers, `--runas 0:0`. Its `--help` ends in the middle in Debian 13's build: read the manual.
+- **T120 `dex2oat` in a box without systemd spins for ever:** it reserves more than the 2 GiB that `RLIMIT_DATA` allows there, and asks again and again, at full processor load and with no word. The preparing box has 6 GiB (`setup.LIMITS`).

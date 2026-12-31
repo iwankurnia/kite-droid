@@ -294,12 +294,14 @@ class TestCommandTest(unittest.TestCase):
         launch = "tests/desk/test_launch.py"
         crash = "tests/desk/test_crash.py"
         web = "tests/desk/test_webview.py"
+        start = "tests/desk/test_first_start.py"
         self.assertTrue(
-            asked[7][2].endswith(f"{windows} {surfaces} {text} {launch} {crash} {web} -s"), asked[7][2]
+            asked[7][2].endswith(f"{windows} {surfaces} {text} {launch} {crash} {web} {start} -s"),
+            asked[7][2],
         )
         self.assertTrue(all((ROOT / file).is_file() for file in (windows, surfaces, text)))
         self.assertTrue(asked[8][2].endswith("tests/apps -s"), asked[8][2])
-        ignored = (windows, surfaces, text, launch, crash, web)
+        ignored = (windows, surfaces, text, launch, crash, web, start)
         others = " ".join(["tests/desk", *(f"--ignore={file}" for file in ignored), "-m"])
         self.assertTrue(asked[9][2].endswith(f"{others} not needs_gpu"), asked[9][2])
         self.assertTrue(asked[10][2].endswith(f"{others} needs_gpu"), asked[10][2])
