@@ -97,7 +97,24 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - T18's fixed place is not used: `layers.c` asks for the field `Surface.mNativeObject` by name, and the start stops when it is gone.
 - **Shattered Pixel Dungeon and Organic Maps** compress their libraries, and nothing unpacks them before M3.3. With the libraries stored (repackaged for a trial, not kept), both opened: the game's title and its introduction are drawn right, without sound or music (M5). Organic Maps stops at its request for the world map, so **its map view was not seen**. That is why M2.7 says "doing"; look again once M3.3 installs apps and there is a network.
 - **For M3.2:** the box has a network namespace of its own too. Raise `net.unix.max_dgram_qlen` in it, or log lines get lost (T6).
-- **For M8:** an app that goes on animating while hidden wakes the computer up to ten times a second (`FrameClock`'s timer for windows that are not seen). On a phone it would be stopped after a while.
+- An app that goes on animating while hidden is woken ten times a second for the first minute and once a second after it, until it is seen (M2.8; `FrameClock`)
+
+## Text, cursor, title and theme (M2.8)
+
+- **Text:** `InputMethodHandler` hears which field has the focus, `TextInput` tells the desktop (`text-input`), and `host/kitedroid/entry.py` turns GTK's input method on only while there is one. What is typed comes back through `InputEvents`. Nothing logs it; for a password the desktop is told so (no suggestions)
+- **Dark and text size** come from the settings portal and GTK (`theme.py`) and reach the app as a new configuration: activities that do not handle it are made anew, as on a phone
+- **Title and colour** are the front activity's task description. **Back at the first screen** sends `background`; a click or the focus brings the app back
+- **Tried only on the hidden desktop:** no on-screen keyboard was seen to come up; sway does not minimise, so `background` was tried only as "closes nothing"; the title bar's colour and the mouse's back button were not looked at; the cursor's shape and the field's kind were read once from the helper (not in a test)
+- **Limits:** where the cursor is is known only in Android's own text fields (else the whole view's corner); a pointer that is a picture of the app's own shows as the arrow
+
+- **A test failed once** in M2.8's first full run: `test_pictures_follow_the_size_and_old_buffers_go` counted 22 files open where 13 were after 20 sizes. It passed six times side by side and in the next full run; the cause was not looked for
+
+## Starting M3
+
+- Read this file, run `tools/plan.py next`, then M3 in [docs/plan/M3-box.md](plan/M3-box.md). M3.1 is Sonnet's and needs only M2.6; M3.2 (the box) is Opus's
+- **What runs today:** `platform/start.sh` starts Android in the test container, `python3 -m kitedroid.daemon --app SOCKET ID TITLE` is the desktop's side, and `KD_SOCKET` joins them (`tests/desk/test_app_window.py` `open_app`). `kite-droid run` (M3) has to do both, sealed off
+- **For M3.2:** see the notes above on `getuid`, the log socket (T6) and compressed native libraries. **For M3.3:** unpack those libraries, then look at Organic Maps' map view, which keeps M2.7 "doing"
+- **M8 (memory) is skipped for now**, on the owner's word; **M9 follows M7**
 
 ## Waiting for the owner
 
@@ -163,3 +180,4 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** Review fixes, M2.5: a picture waiting for its fence keeps its buffers; any fault while handling one app closes that app only; shared memory far larger than its picture is refused. M2.6: `Link` fails unanswered requests when the desktop goes; hiding tested and mended (T98).
 - **2026-12-31** The start-up test that once missed the `graphics` line: only 10 log messages could wait in a container without a network, and `liblog` drops the rest. `kd` now allows 512 (T6).
 - **2026-12-31** M2.7: `InnerSurfaces.java`, `Layers`, `native_window.c`, `crop` in the protocol, buffers given back by the desktop alone; T99 to T103. The full run found the last of them, in M2.4's driver: an old picture that came back in a `TextureView` after a change of size. Shattered Pixel Dungeon pinned as the eleventh app.
+- **2026-12-31** M2.8: `TextInput.java`, `Pointer.java`, `InputMethodHandler`, `entry.py`, `theme.py`, `test_text.py`; title, cursor, field and `background` messages with their checks; hover; the slower clock for a long-hidden app. An unfinished composed letter stayed beside the finished one (`´é`): GTK empties the composing before it commits, so an empty one now removes it.

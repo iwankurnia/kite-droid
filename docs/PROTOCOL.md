@@ -17,7 +17,7 @@ pictures through a shared file and input through a named pipe.
 - every file received beside a line that turns out wrong is closed at once
 
 First message from the app: `{"id":1,"do":"hello","version":1}`. Answer: `{"id":1,"ok":true,"version":1,"features":["files","camera"],
-"density":200,"size":[600,1000],"dark":false,"locale":"en-GB"}`. Both sides use the lower version.
+"density":200,"size":[600,1000],"dark":false,"font":1.0,"locale":"en-GB"}`. Both sides use the lower version.
 
 ## Windows (M2)
 
@@ -29,9 +29,10 @@ App to desktop:
 | `shm` | `layer`, `buf`, `w`, `h`, `fourcc`, `stride` | 1 (memfd with `F_SEAL_SHRINK`) | the same for plain memory, when buffers cannot be shared |
 | `present` | `layers:[{layer,buf,x,y,w,h,dim,crop}]`, `seq`, `fences` (how many files come) | up to 16 fences, all to be passed first | what the window shows now, bottom to top; a picture of another size is stretched to `w` x `h`; `dim` 0 to 255 darkens what is behind; `crop`, `[x,y,w,h]` in the window and often left out, cuts off what lies outside |
 | `unbuffer` | `layer`, `buf` | | the desktop side may forget it |
-| `title` | `text`, `colour` | | window title and accent |
+| `title` | `text`, `colour` | | window title, one line of at most 256 characters (empty: the app's name), and accent as red, green and blue in one number, left out where there is none |
 | `cursor` | `name` | | cursor shape, by its CSS name |
-| `text-input` | `on`, `x`, `y`, `h`, `kind` | | a text field has the focus; where the cursor is |
+| `text-input` | `on`, `x`, `y`, `h`, `kind` | | a text field has the focus, or none has; where its cursor is, and `kind` text, number, phone, uri, email, password or pin. `x` to `kind` only with `on` true |
+| `background` | | | back at the first screen: put the window out of the way, close nothing |
 
 Desktop to app:
 
@@ -39,8 +40,8 @@ Desktop to app:
 |---|---|---|
 | `released` | `layer`, `buf`, `seq` | the buffer is free to draw into again, as of the present `seq`; one sent once more in a later present is not (also one the app has sent `unbuffer` for) |
 | `frame` | `time`, `interval` | draw the next picture now; sent only after a `present` and only while visible |
-| `configure` | `w`, `h`, `density`, `dark`, `visible`, `focused` | the window changed |
-| `touch` | `action`, `changed` (index in `points`), `points:[{id,x,y,pressure}]`, `time`, `source` "touch" or "mouse", `button` 1 or 3 for a mouse | Android's action numbers |
+| `configure` | `w`, `h`, `density`, `dark`, `font` (the desktop's text scale, 0.5 to 2), `visible`, `focused` | the window changed |
+| `touch` | `action`, `changed` (index in `points`), `points:[{id,x,y,pressure}]`, `time`, `source` "touch" or "mouse", `button` 1 or 3 for a mouse | Android's action numbers; 7 and 10 are the mouse moving over the window and leaving it, with no button down |
 | `scroll` | `x`, `y`, `dx`, `dy`, `smooth` | wheel (notches, down and right positive) or touchpad (`smooth`, real pixels) |
 | `text` | `text` | finished text from the input method |
 | `compose` | `text`, `cursor` | unfinished text |

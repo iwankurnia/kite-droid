@@ -24,13 +24,15 @@ from gi.repository import GLib, Gtk
 from . import messages
 from .connection import Connection
 from .messages import BadMessage, Hello, Message, UnknownRequest
+from .theme import Theme
 from .window import AppWindow
 
 
 class App:
     """One app's socket, connection and window."""
 
-    def __init__(self, path: str, app_id: str, title: str, gone) -> None:
+    def __init__(self, path: str, app_id: str, title: str, theme: Theme, gone) -> None:
+        self.theme = theme
         self.path, self.app_id, self.title, self.gone = path, app_id, title, gone
         self.connection: Connection | None = None
         self.window: AppWindow | None = None
@@ -54,7 +56,12 @@ class App:
             if self.window:
                 raise BadMessage("hello twice")
             self.window = AppWindow(
-                self.app_id, self.title, self.connection.send, self._shut, self.connection.close
+                self.app_id,
+                self.title,
+                self.connection.send,
+                self._shut,
+                self.connection.close,
+                self.theme,
             )
             self.window.about(lambda state: self._welcome(message, state))
         elif not self.window:
@@ -75,6 +82,7 @@ class App:
                 "density": state["density"],
                 "size": [state["w"], state["h"]],
                 "dark": state["dark"],
+                "font": state["font"],
                 "locale": name,
             }
         )
@@ -104,7 +112,8 @@ def main() -> int:
         if not apps:
             loop.quit()
 
-    apps.update(App(*given, gone) for given in arguments.app)
+    theme = Theme()
+    apps.update(App(*given, theme, gone) for given in arguments.app)
     print("kite-droidd: listening", flush=True)
     loop.run()
     return 0

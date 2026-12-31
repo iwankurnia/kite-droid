@@ -144,7 +144,8 @@ public final class Main {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))
                     .get(10, TimeUnit.SECONDS);
             JSONArray size = welcome.getJSONArray("size");
-            start.screens().resize(size.getInt(0), size.getInt(1), welcome.getInt("density"));
+            start.screens().resize(size.getInt(0), size.getInt(1), welcome.getInt("density"),
+                    welcome.optBoolean("dark"), (float) welcome.optDouble("font", 1));
         } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {
             give(NO_DESKTOP, "the desktop's side did not answer: " + error, error);
         }

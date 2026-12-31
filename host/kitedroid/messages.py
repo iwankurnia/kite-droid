@@ -7,6 +7,7 @@ that came with it; `close` gives them up. Anything wrong is a `BadMessage`, and 
 import fcntl
 import json
 import os
+import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -21,6 +22,44 @@ PLACE_AT_MOST = 2 * SIDE_AT_MOST
 LAYERS_AT_MOST = 64
 PLANES_AT_MOST = 4
 NUMBER = 2**31 - 1
+TITLE_AT_MOST = 256
+# Control and format characters, half a character, and breaks. Not str.isprintable: Android may know letters
+# that this Python's Unicode does not have yet.
+NOT_IN_A_TITLE = frozenset(["Cc", "Cf", "Cs", "Zl", "Zp"])
+COLOUR_AT_MOST = 0xFFFFFF
+# CSS names, those that Android's pointer shapes turn into (runtime/java/org/kitedroid/window/Pointer.java).
+CURSORS = frozenset(
+    [
+        "default",
+        "context-menu",
+        "help",
+        "pointer",
+        "progress",
+        "wait",
+        "cell",
+        "crosshair",
+        "text",
+        "vertical-text",
+        "alias",
+        "copy",
+        "none",
+        "not-allowed",
+        "grab",
+        "grabbing",
+        "all-scroll",
+        "col-resize",
+        "row-resize",
+        "n-resize",
+        "e-resize",
+        "ns-resize",
+        "ew-resize",
+        "nesw-resize",
+        "nwse-resize",
+        "zoom-in",
+        "zoom-out",
+    ]
+)
+FIELDS = ("text", "number", "phone", "uri", "email", "password", "pin")
 SERIAL = 2**63 - 1
 
 F_GET_SEALS = 1034  # linux/fcntl.h
@@ -112,6 +151,35 @@ class Present(Message):
 class Unbuffer(Message):
     layer: int
     buf: int
+
+
+@dataclass
+class Title(Message):
+    """The front screen's name and accent colour, as red, green and blue in one number."""
+
+    text: str
+    colour: int | None = None
+
+
+@dataclass
+class Cursor(Message):
+    name: str
+
+
+@dataclass
+class TextInput(Message):
+    """Whether a text field has the focus; if so where its cursor is, in the app's pixels."""
+
+    on: bool
+    x: int = 0
+    y: int = 0
+    h: int = 1
+    kind: str = "text"
+
+
+@dataclass
+class Background(Message):
+    """The person went back from the first screen: the window goes out of the way."""
 
 
 def _whole(about: dict, name: str, low: int, high: int) -> int:
@@ -232,6 +300,47 @@ def _unbuffer(about: dict, files: list[int]) -> Unbuffer:
     return Unbuffer(_whole(about, "layer", 0, NUMBER), _whole(about, "buf", 0, NUMBER))
 
 
+def _title(about: dict, files: list[int]) -> Title:
+    text = about.get("text")
+    if (
+        not isinstance(text, str)
+        or len(text) > TITLE_AT_MOST
+        or any(unicodedata.category(one) in NOT_IN_A_TITLE for one in text)
+    ):
+        raise BadMessage(f"text is not a line of up to {TITLE_AT_MOST} characters")
+    colour = _whole(about, "colour", 0, COLOUR_AT_MOST) if "colour" in about else None
+    return Title(text, colour)
+
+
+def _cursor(about: dict, files: list[int]) -> Cursor:
+    name = about.get("name")
+    if not isinstance(name, str) or name not in CURSORS:
+        raise BadMessage("name is no cursor's")
+    return Cursor(name)
+
+
+def _text_input(about: dict, files: list[int]) -> TextInput:
+    on = about.get("on")
+    if not isinstance(on, bool):
+        raise BadMessage("on is not true or false")
+    if not on:
+        return TextInput(False)
+    kind = about.get("kind")
+    if not isinstance(kind, str) or kind not in FIELDS:
+        raise BadMessage("kind is no kind of field")
+    return TextInput(
+        True,
+        _whole(about, "x", -PLACE_AT_MOST, PLACE_AT_MOST),
+        _whole(about, "y", -PLACE_AT_MOST, PLACE_AT_MOST),
+        _whole(about, "h", 1, SIDE_AT_MOST),
+        kind,
+    )
+
+
+def _background(about: dict, files: list[int]) -> Background:
+    return Background()
+
+
 def _file_count(kind: str, about: dict) -> int:
     """Each line says by its fields how many files are its own."""
     if kind == "buffer":
@@ -243,7 +352,16 @@ def _file_count(kind: str, about: dict) -> int:
     return 0
 
 
-EVENTS = {"buffer": _buffer, "shm": _shm, "present": _present, "unbuffer": _unbuffer}
+EVENTS = {
+    "buffer": _buffer,
+    "shm": _shm,
+    "present": _present,
+    "unbuffer": _unbuffer,
+    "title": _title,
+    "cursor": _cursor,
+    "text-input": _text_input,
+    "background": _background,
+}
 
 
 def parse(line: bytes, waiting: deque[int]) -> Message | None:

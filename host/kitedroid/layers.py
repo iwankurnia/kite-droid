@@ -278,6 +278,14 @@ class Layers(Gtk.Widget):
         scale, left, top = self.place()
         return x * scale - next_pixel(left * scale), y * scale - next_pixel(top * scale)
 
+    def widget_point(self, x: float, y: float) -> tuple[float, float]:
+        """A point of the app's, in the widget's units: `app_point` the other way."""
+        place = self.place()
+        if not place:
+            return 0.0, 0.0
+        scale, left, top = place
+        return (x + next_pixel(left * scale)) / scale - left, (y + next_pixel(top * scale)) / scale - top
+
     def do_snapshot(self, snapshot: Gtk.Snapshot) -> None:
         place = self.place()
         if not place:

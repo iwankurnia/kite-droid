@@ -3,6 +3,7 @@ package org.kitedroid.window;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.MessageQueue;
+import android.os.SystemClock;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.view.Choreographer;
@@ -20,6 +21,9 @@ public final class FrameClock {
     private static final long TIMER_MILLIS = 10;
     /** For a window nobody sees: nothing is drawn, so this only lets the main thread's messages through. */
     private static final long UNSEEN_MILLIS = 100;
+    /** One that goes on animating out of sight for this long is woken once a second only: the battery. */
+    private static final long LONG_UNSEEN_AFTER_MILLIS = 60_000;
+    private static final long LONG_UNSEEN_MILLIS = 1000;
 
     private static final Hidden.Field<Choreographer, DisplayEventReceiver> RECEIVER =
             Hidden.field(Choreographer.class, "mDisplayEventReceiver");
@@ -34,6 +38,7 @@ public final class FrameClock {
     private static Presenter presenter;
     private static boolean wanted;
     private static boolean unseen;
+    private static long unseenSince;
     private static final Runnable TIMED = FrameClock::dispatch;
     private static int frames;
 
@@ -55,11 +60,20 @@ public final class FrameClock {
 
     /** While nobody sees the windows, a wanted frame comes from the timer. */
     static void unseen(boolean now) {
+        if (now && !unseen) {
+            unseenSince = SystemClock.uptimeMillis();
+        }
         unseen = now;
         timer.removeCallbacks(TIMED);
         if (now && wanted) {
-            timer.postDelayed(TIMED, UNSEEN_MILLIS);
+            timer.postDelayed(TIMED, unseenMillis());
         }
+    }
+
+    private static long unseenMillis() {
+        return SystemClock.uptimeMillis() - unseenSince < LONG_UNSEEN_AFTER_MILLIS
+                ? UNSEEN_MILLIS
+                : LONG_UNSEEN_MILLIS;
     }
 
     /** The desktop has painted: the next picture may be drawn. */
@@ -86,7 +100,7 @@ public final class FrameClock {
         if (vsync && !wanted) {
             wanted = true;
             if (presenter == null || unseen) {
-                timer.postDelayed(TIMED, unseen ? UNSEEN_MILLIS : TIMER_MILLIS);
+                timer.postDelayed(TIMED, unseen ? unseenMillis() : TIMER_MILLIS);
             }
         }
         if (presenter != null && picture) {

@@ -22,4 +22,13 @@ public final class AppConfiguration {
                 width > height ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
         return sized;
     }
+
+    /** The same as before, dark or light and with text this much larger than usual. */
+    public static Configuration looking(Configuration before, boolean dark, float font) {
+        Configuration looking = new Configuration(before);
+        looking.uiMode = looking.uiMode & ~Configuration.UI_MODE_NIGHT_MASK
+                | (dark ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO);
+        looking.fontScale = font;
+        return looking;
+    }
 }

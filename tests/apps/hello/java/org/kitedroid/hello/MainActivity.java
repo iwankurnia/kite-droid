@@ -1,5 +1,7 @@
 package org.kitedroid.hello;
 
+import android.app.ActivityManager;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -32,6 +34,24 @@ public class MainActivity extends Recording {
         setContentView(R.layout.main);
         super.onCreate(saved);
         TextView greeting = findViewById(R.id.greeting);
+        Configuration now = getResources().getConfiguration();
+        boolean night = (now.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        Log.i("hello", "looks: night " + night + " text " + now.fontScale);
+        greeting.setOnClickListener(text -> setTaskDescription(new ActivityManager.TaskDescription.Builder()
+                .setLabel("Named by the app").setPrimaryColor(0xff006000).build()));
+        // Only its length: nothing of a password is written anywhere, here neither.
+        this.<TextView>findViewById(R.id.secret).addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                Log.i("hello", "secret of " + text.length());
+            }
+        });
         findViewById(R.id.press).setOnClickListener(button -> greeting.setText(R.string.pressed));
         findViewById(R.id.menu).setOnClickListener(button -> {
             PopupMenu menu = new PopupMenu(this, button);

@@ -34,7 +34,7 @@ def test_hello_and_an_unknown_request():
 
 
 def test_an_unknown_event_is_nothing():
-    assert parse({"ev": "title", "text": "x"}) is None
+    assert parse({"ev": "not-yet-known", "text": "x"}) is None
 
 
 def test_shared_memory_keeps_its_file_until_closed():
@@ -53,6 +53,13 @@ def test_shared_memory_may_hold_the_picture_in_16_bits_too():
     parse(shm, [memfd(6 * 256 * 256)]).close()
     with pytest.raises(messages.BadMessage):
         parse(shm, [memfd(16 * 256 * 256)])
+
+
+def test_a_title_may_hold_letters_newer_than_this_python():
+    assert parse({"ev": "title", "text": "a\u0378\u00a0b"}).text == "a\u0378\u00a0b"
+    for wrong in ("a\u202eb", "a\ud800b", "a\u2028b"):
+        with pytest.raises(messages.BadMessage):
+            parse({"ev": "title", "text": wrong})
 
 
 def test_a_layer_may_be_cut_off():

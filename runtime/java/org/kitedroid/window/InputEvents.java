@@ -45,6 +45,8 @@ public final class InputEvents {
 
     public static void join(Link link, WindowSession windows) {
         InputEvents input = new InputEvents(windows);
+        TextInput.join(link, windows);
+        Pointer.join(link, windows);
         link.on("touch", input::touch);
         link.on("scroll", input::scroll);
         link.on("key", input::key);
@@ -59,6 +61,13 @@ public final class InputEvents {
         int changed = event.optInt("changed");
         if (points == null || points.length() == 0) {
             return;
+        }
+        if (action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_EXIT) {
+            hover(action, points);
+            return;
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
+            windows.comeBack();
         }
         boolean right = event.optInt("button") == 3;
         if (held && right) {
@@ -83,6 +92,16 @@ public final class InputEvents {
                 send(on, motion(MotionEvent.ACTION_UP, points, InputDevice.SOURCE_TOUCHSCREEN,
                         MotionEvent.TOOL_TYPE_FINGER, 0, 0));
             }, ViewConfiguration.getLongPressTimeout() + 100);
+        }
+    }
+
+    /** The mouse moving with no button down: what it is over lights up, and may change its shape. */
+    private void hover(int action, JSONArray points) {
+        JSONObject point = points.optJSONObject(0);
+        WindowSession.Shown window = target((float) point.optDouble("x"), (float) point.optDouble("y"));
+        if (window != null) {
+            downAt = SystemClock.uptimeMillis();
+            send(window, motion(action, points, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, 0, 0));
         }
     }
 
@@ -221,6 +240,8 @@ public final class InputEvents {
         if (finished) {
             connection.commitText(text, 1);
         } else if (text.isEmpty()) {
+            // Given up, or about to be committed: the unfinished letters go, they do not stay.
+            connection.setComposingText("", 1);
             connection.finishComposingText();
         } else {
             connection.setComposingText(text, 1);

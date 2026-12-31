@@ -49,6 +49,9 @@ final class Screen implements LaunchRules.Placed {
     /** Which sizes its resources tell apart, so a resize that changes none of them restarts nothing. */
     SizeConfigurationBuckets sizes;
     int orientation;
+    /** What the activity calls itself and its accent; null and 0 where it says nothing. */
+    String title;
+    int colour;
 
     Screen(int ident, ActivityInfo info, Intent intent) {
         this.ident = ident;

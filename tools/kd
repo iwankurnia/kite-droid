@@ -549,7 +549,7 @@ def take_app_pictures() -> int:
 
 
 # These run in a container of their own, with Android in it.
-IN_WINDOWS = ["tests/desk/test_app_window.py", "tests/desk/test_surfaces.py"]
+IN_WINDOWS = ["tests/desk/test_app_window.py", "tests/desk/test_surfaces.py", "tests/desk/test_text.py"]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]
 
 

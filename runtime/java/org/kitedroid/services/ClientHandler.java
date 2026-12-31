@@ -1,5 +1,6 @@
 package org.kitedroid.services;
 
+import android.app.ActivityManager;
 import android.app.IActivityClientController;
 import android.app.IRequestFinishCallback;
 import android.content.ComponentName;
@@ -24,6 +25,13 @@ final class ClientHandler extends Handler {
     ClientHandler(AppHolder app) {
         super(IActivityClientController.class);
         this.app = app;
+    }
+
+    void setTaskDescription(IBinder token, ActivityManager.TaskDescription description) {
+        ScreenStack screens = app.screens();
+        if (screens != null && description != null) {
+            screens.describe(token, description.getLabel(), description.getPrimaryColor());
+        }
     }
 
     boolean finishActivity(IBinder token, int resultCode, Intent data, int finishTask) {
@@ -55,7 +63,10 @@ final class ClientHandler extends Handler {
 
     /** Back that nothing in the app took: the screen closes. */
     void onBackPressed(IBinder token, IRequestFinishCallback callback) throws RemoteException {
-        callback.requestFinish();
+        ScreenStack screens = app.screens();
+        if (screens == null || !screens.backAtFirst(token)) {
+            callback.requestFinish();
+        }
     }
 
     /**

@@ -6,8 +6,21 @@ from collections.abc import Callable
 from gi.repository import Gdk, GdkWayland, GLib, Gtk
 
 from . import keys
+from .entry import Entry
 from .layers import Layers
-from .messages import BadMessage, Buffer, Message, Present, Shm, Unbuffer
+from .messages import (
+    Background,
+    BadMessage,
+    Buffer,
+    Cursor,
+    Message,
+    Present,
+    Shm,
+    TextInput,
+    Title,
+    Unbuffer,
+)
+from .theme import Theme
 
 # A phone's shape, in the desktop's own units. The desktop may give another.
 FIRST_SIZE = (360, 640)
@@ -22,10 +35,14 @@ class AppWindow:
         send: Callable[[dict], None],
         shut: Callable[[], None],
         failed: Callable[[str], None],
+        theme: Theme,
     ):
         """`send` takes what the app is to hear; `shut` is called when the person closes the window."""
         self.send = send
         self.app_id = app_id
+        self.name = title
+        self.theme = theme
+        self.colour_css: Gtk.CssProvider | None = None
         self.fingers = keys.Fingers()
         self.pointer = (0.0, 0.0)
         self.button = 1
@@ -41,6 +58,7 @@ class AppWindow:
         self.window.connect("close-request", lambda _: shut() or True)
         self.window.connect("notify::is-active", lambda *_: self._changed())
         self._listen()
+        theme.listeners.append(self._themed)
         self.window.present()
         self.layers.grab_focus()
 
@@ -53,6 +71,15 @@ class AppWindow:
             self.layers.present(message)
             self.draw_wanted = True
             self.layers.queue_draw()
+        elif isinstance(message, TextInput):
+            self.entry.field(message)
+        elif isinstance(message, Cursor):
+            self.layers.set_cursor_from_name(message.name)
+        elif isinstance(message, Title):
+            self.window.set_title(message.text or self.name)
+            self._colour(message.colour)
+        elif isinstance(message, Background):
+            self.window.minimize()
         else:
             raise BadMessage(f"{type(message).__name__} is not for a window")
 
@@ -65,8 +92,33 @@ class AppWindow:
 
     def destroy(self) -> None:
         self.send = lambda _: None
+        self.theme.listeners.remove(self._themed)
+        self._colour(None)
         self.layers.clear()
         self.window.destroy()
+
+    def _themed(self) -> None:
+        self._changed()
+
+    def _colour(self, colour: int | None) -> None:
+        """The title bar in the app's accent, where GTK draws the bar."""
+        display = self.window.get_display()
+        if self.colour_css:
+            Gtk.StyleContext.remove_provider_for_display(display, self.colour_css)
+            self.colour_css = None
+        self.window.remove_css_class(f"kd-{id(self)}")
+        if colour is None:
+            return
+        red, green, blue = colour >> 16, colour >> 8 & 255, colour & 255
+        ink = "#000000" if 299 * red + 587 * green + 114 * blue > 150000 else "#ffffff"
+        self.window.add_css_class(f"kd-{id(self)}")
+        self.colour_css = Gtk.CssProvider()
+        self.colour_css.load_from_string(
+            f"window.kd-{id(self)} headerbar {{ background: #{colour:06x}; color: {ink}; }}"
+        )
+        Gtk.StyleContext.add_provider_for_display(
+            display, self.colour_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
 
     # --- size and state ---
 
@@ -88,7 +140,8 @@ class AppWindow:
             "w": across,
             "h": down,
             "density": round(160 * scale),
-            "dark": bool(Gtk.Settings.get_default().props.gtk_application_prefer_dark_theme),
+            "dark": self.theme.dark,
+            "font": self.theme.font,
             "visible": not state & Gdk.ToplevelState.SUSPENDED,
             "focused": self.window.is_active(),
         }
@@ -133,23 +186,12 @@ class AppWindow:
         scroll = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
         scroll.connect("scroll", self._scrolled)
         self.layers.add_controller(scroll)
-        self.input = Gtk.IMMulticontext()
-        self.input.set_client_widget(self.layers)
-        self.input.connect("commit", lambda _, text: self.send({"ev": "text", "text": text}))
-        self.input.connect("preedit-changed", self._composing)
+        self.entry = Entry(self.layers, self.layers.widget_point, lambda said: self.send(said))
         keyboard = Gtk.EventControllerKey()
-        keyboard.set_im_context(self.input)
+        keyboard.set_im_context(self.entry.context)
         keyboard.connect("key-pressed", self._key, True)
         keyboard.connect("key-released", self._key, False)
         self.layers.add_controller(keyboard)
-        focus = Gtk.EventControllerFocus()
-        focus.connect("enter", lambda _: self.input.focus_in())
-        focus.connect("leave", lambda _: self.input.focus_out())
-        self.layers.add_controller(focus)
-
-    def _composing(self, context: Gtk.IMContext) -> None:
-        text, _, cursor = context.get_preedit_string()
-        self.send({"ev": "compose", "text": text, "cursor": cursor})
 
     def _key(self, _: object, value: int, __: int, state: Gdk.ModifierType, down: bool) -> bool:
         meta = (
@@ -185,6 +227,11 @@ class AppWindow:
         if kind == Gdk.EventType.TOUCH_CANCEL or kind == Gdk.EventType.GRAB_BROKEN:
             self._touch(self.fingers.cancel(), "touch", event)
             return False
+        if kind == Gdk.EventType.LEAVE_NOTIFY:
+            # A press that leaves the window goes on until the button is up.
+            if MOUSE not in self.fingers.down:
+                self._touch(keys.hover(*self.pointer, keys.HOVER_EXIT), MOUSE, event)
+            return False
         if not found:
             return False
         x, y = self.layers.app_point(x, y)
@@ -198,6 +245,10 @@ class AppWindow:
             }[kind]
             self._touch(act(finger, x, y), "touch", event)
         elif kind in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE):
+            if event.get_button() == 8:  # the mouse's back button
+                if kind == Gdk.EventType.BUTTON_PRESS:
+                    self.send({"ev": "back"})
+                return True
             if event.get_button() not in (1, 3):
                 return False
             if kind == Gdk.EventType.BUTTON_PRESS:
@@ -208,7 +259,10 @@ class AppWindow:
                 self._touch(self.fingers.lift(MOUSE, x, y), MOUSE, event)
         elif kind == Gdk.EventType.MOTION_NOTIFY:
             self.pointer = (x, y)
-            self._touch(self.fingers.move(MOUSE, x, y), MOUSE, event)
+            if MOUSE in self.fingers.down:
+                self._touch(self.fingers.move(MOUSE, x, y), MOUSE, event)
+            else:
+                self._touch(keys.hover(x, y), MOUSE, event)
             return False
         else:
             return False

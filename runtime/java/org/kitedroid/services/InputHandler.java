@@ -1,6 +1,9 @@
 package org.kitedroid.services;
 
 import android.hardware.input.IInputManager;
+import android.os.IBinder;
+import android.view.PointerIcon;
+import org.kitedroid.window.WindowSession;
 import android.os.Parcel;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
@@ -25,8 +28,19 @@ final class InputHandler extends Handler {
     /** Made at the first question: it reads a file, and an app may never ask. */
     private InputDevice keyboard;
 
-    InputHandler() {
+    private final WindowSession windows;
+
+    InputHandler(WindowSession windows) {
         super(IInputManager.class);
+        this.windows = windows;
+    }
+
+    /** A view asks for another shape of the mouse's pointer, which is the desktop's to draw. */
+    boolean setPointerIcon(PointerIcon icon, int display, int device, int pointer, IBinder window) {
+        if (windows != null && icon != null) {
+            windows.pointing(icon.getType());
+        }
+        return true;
     }
 
     int[] getInputDeviceIds() {

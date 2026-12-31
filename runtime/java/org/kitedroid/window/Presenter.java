@@ -58,6 +58,7 @@ public final class Presenter {
     private final Link link;
     private final WindowSession windows;
     private final ScreenStack screens;
+    private boolean focused = true;
     private final Handler main = Handler.createAsync(Looper.getMainLooper());
     /** By layer's number, the buffers the desktop knows with their sizes. */
     private final Map<Long, Map<Long, Long>> announced = new HashMap<>();
@@ -82,6 +83,11 @@ public final class Presenter {
     /** From now on the windows are shown through this link. */
     public static void join(Link link, WindowSession windows, ScreenStack screens) {
         Presenter presenter = new Presenter(link, windows, screens);
+        screens.whenDescribed((title, colour) -> {
+            Message message = Message.event("title").with("text", line(title));
+            link.send(colour == 0 ? message : message.with("colour", colour & 0xffffff));
+        });
+        screens.whenAway(() -> link.send(Message.event("background")));
         link.on("frame", event -> presenter.painted());
         link.on("released", presenter::released);
         link.on("configure", presenter::configured);
@@ -396,8 +402,21 @@ public final class Presenter {
         Layers.released(event.optLong("layer"), event.optLong("buf"), event.optLong("seq"));
     }
 
+    /** As the desktop takes a title: one line, and not a long one (host/kitedroid/messages.py). */
+    private static String line(String title) {
+        String line = title.replaceAll("\\p{C}+|\\s+", " ").trim();
+        int points = Math.min(128, line.codePointCount(0, line.length()));
+        return line.substring(0, line.offsetByCodePoints(0, points));
+    }
+
     private void configured(JSONObject event) {
-        screens.resize(event.optInt("w"), event.optInt("h"), event.optInt("density"));
-        windows.active(event.optBoolean("focused"));
+        screens.resize(event.optInt("w"), event.optInt("h"), event.optInt("density"),
+                event.optBoolean("dark"), (float) event.optDouble("font", 1));
+        boolean now = event.optBoolean("focused");
+        if (now && !focused) {
+            screens.comeBack();
+        }
+        focused = now;
+        windows.active(now);
     }
 }

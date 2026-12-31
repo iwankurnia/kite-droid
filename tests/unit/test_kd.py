@@ -282,10 +282,11 @@ class TestCommandTest(unittest.TestCase):
         self.assertTrue((ROOT / apps).is_file())
         windows = "tests/desk/test_app_window.py"
         surfaces = "tests/desk/test_surfaces.py"
-        self.assertTrue(asked[5][2].endswith(f"{windows} {surfaces} -s"), asked[5][2])
-        self.assertTrue((ROOT / windows).is_file() and (ROOT / surfaces).is_file())
+        text = "tests/desk/test_text.py"
+        self.assertTrue(asked[5][2].endswith(f"{windows} {surfaces} {text} -s"), asked[5][2])
+        self.assertTrue(all((ROOT / file).is_file() for file in (windows, surfaces, text)))
         self.assertTrue(asked[6][2].endswith("tests/apps -s"), asked[6][2])
-        others = f"tests/desk --ignore={windows} --ignore={surfaces} -m"
+        others = f"tests/desk --ignore={windows} --ignore={surfaces} --ignore={text} -m"
         self.assertTrue(asked[7][2].endswith(f"{others} not needs_gpu"), asked[7][2])
         self.assertTrue(asked[8][2].endswith(f"{others} needs_gpu"), asked[8][2])
         self.assertEqual(asked[9][2], "python3 tools/java_test.py")

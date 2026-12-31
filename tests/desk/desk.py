@@ -102,6 +102,12 @@ class Desk:
         """Runs a program on the desktop to its end and gives what it printed."""
         return self.programs.run(command)
 
+    def set_looks(self, dark: bool, text_scale: float) -> None:
+        """What the desktop's settings say of dark and of the text's size; GSettings watches the file."""
+        extra = f"color-scheme='{'prefer-dark' if dark else 'default'}'\ntext-scaling-factor={text_scale}\n"
+        keyfile = self.folder / "home/.config/glib-2.0/settings/keyfile"
+        keyfile.write_text(DESKTOP_SETTINGS + extra)
+
     def log(self, name: str) -> str:
         return self.programs.log(name)
 

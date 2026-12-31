@@ -180,7 +180,7 @@ Proof: Gl.java (`Inner`, `queue`, `house`, `sized`), gl_driver.c (the part for r
 **Done when** test screens for each kind show moving colour in the right place while resizing; Shattered Pixel Dungeon and Organic Maps (map view) are drawn right.
 
 ## M2.8 Text, cursor, title and theme
-Status: open
+Status: done
 Needs: M2.6
 Model: Sonnet
 Proof: Win.java (`text`, `key`)

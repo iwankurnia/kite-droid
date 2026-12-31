@@ -85,14 +85,15 @@ public final class Registry {
                 new TaskHandler(app),
                 new ClientHandler(app),
                 new DisplayHandler(app),
-                new InputHandler(),
+                new InputHandler(windows),
                 new LocaleHandler(LocaleList.getDefault()),
                 new UsersHandler(),
                 new StorageHandler(new File("/data/media/0")),
                 new ThermalHandler(),
                 new AutofillHandler(),
                 new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),
-                new WindowHandler(windows)));
+                new WindowHandler(windows),
+                new InputMethodHandler(windows)));
         registry.windows = windows;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {

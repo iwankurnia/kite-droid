@@ -77,6 +77,17 @@ BAD = {
     "layers not a list": ({**PRESENT, "layers": 3}, []),
     "a file for nothing": ({"ev": "unbuffer", "layer": 1, "buf": 0}, ["sealed"]),
     "seventeen files": (GOOD_SHM, ["sealed"] * 17),
+    "title not a text": ({"ev": "title", "text": 5}, []),
+    "title too long": ({"ev": "title", "text": "x" * 257}, []),
+    "title of two lines": ({"ev": "title", "text": "a\nb"}, []),
+    "title colour": ({"ev": "title", "text": "a", "colour": 1 << 24}, []),
+    "cursor unknown": ({"ev": "cursor", "name": "url(x)"}, []),
+    "cursor not a text": ({"ev": "cursor", "name": ["text"]}, []),
+    "field on not a bool": ({"ev": "text-input", "on": 1}, []),
+    "field kind": ({"ev": "text-input", "on": True, "x": 0, "y": 0, "h": 1, "kind": "secret"}, []),
+    "field kind not a text": ({"ev": "text-input", "on": True, "x": 0, "y": 0, "h": 1, "kind": []}, []),
+    "field place": ({"ev": "text-input", "on": True, "x": 1 << 20, "y": 0, "h": 1, "kind": "text"}, []),
+    "field height": ({"ev": "text-input", "on": True, "x": 0, "y": 0, "h": 0, "kind": "text"}, []),
 }
 
 
@@ -162,7 +173,7 @@ def test_good_messages_keep_it_open():
         message.close()
 
     why = talk(
-        line({"id": 1, "do": "hello", "version": 1}) + line({"ev": "title"}) + line(GOOD_SHM),
+        line({"id": 1, "do": "hello", "version": 1}) + line({"ev": "not-yet-known"}) + line(GOOD_SHM),
         ["sealed"],
         take,
     )

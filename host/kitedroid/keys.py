@@ -27,6 +27,7 @@ SHIFT, ALT, CTRL, META = 0x1, 0x2, 0x1000, 0x10000
 
 # Android's MotionEvent actions.
 DOWN, UP, MOVE, CANCEL, POINTER_DOWN, POINTER_UP, HOVER = 0, 1, 2, 3, 5, 6, 7
+HOVER_EXIT = 10
 
 
 def code_of(name: str, meta: int) -> int | None:
@@ -40,6 +41,16 @@ def code_of(name: str, meta: int) -> int | None:
         if name.isdigit():
             return 7 + int(name)
     return None
+
+
+def hover(x: float, y: float, action: int = HOVER) -> dict:
+    """The mouse over the window with no button down."""
+    return {
+        "ev": "touch",
+        "action": action,
+        "changed": 0,
+        "points": [{"id": 0, "x": x, "y": y, "pressure": 0.0}],
+    }
 
 
 @dataclass

@@ -13,6 +13,7 @@ import android.view.WindowRelayoutResult;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import org.kitedroid.screens.ScreenStack;
 
@@ -29,6 +30,8 @@ public final class WindowSession {
     /** Whether the desktop's window has the keyboard. */
     private boolean active = true;
     private Runnable changed = () -> {};
+    private IntConsumer typing = type -> {};
+    private IntConsumer pointing = type -> {};
 
     /** A window that is to be seen, as the desktop's side needs to know it. */
     record Shown(IWindow window, Rect frame, int flags, float dim) {}
@@ -85,6 +88,33 @@ public final class WindowSession {
         }
         focus.look();
         changed.run();
+    }
+
+    /** A field of the app's takes text, of this {@code InputType}; 0 when none does. From any thread. */
+    public synchronized void typing(int inputType) {
+        typing.accept(inputType);
+    }
+
+    /** The mouse is to look like this, by {@code PointerIcon}'s number. From any thread. */
+    public synchronized void pointing(int type) {
+        pointing.accept(type);
+    }
+
+    /** Who hears of the two. They must not call back. */
+    synchronized void whenTyping(IntConsumer then) {
+        typing = then;
+    }
+
+    synchronized void whenPointing(IntConsumer then) {
+        pointing = then;
+    }
+
+    /** The desktop's window is used again after the app had left it. */
+    void comeBack() {
+        ScreenStack stack = screens.get();
+        if (stack != null) {
+            stack.comeBack();
+        }
     }
 
     /** The screens changed: another is in front, or they have a new size. On the main thread. */
@@ -151,6 +181,13 @@ public final class WindowSession {
             }
         }
         return null;
+    }
+
+    /** Where the window that has the keyboard lies; empty at the corner if none does. */
+    synchronized Rect frameOfFocused() {
+        IWindow window = focused();
+        AppWindow found = window == null ? null : find(window.asBinder());
+        return found == null ? new Rect() : new Rect(found.frame);
     }
 
     private static void resize(IWindow window, WindowRelayoutResult result) {

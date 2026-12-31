@@ -85,8 +85,14 @@ def test_the_app_hears_what_is_done_to_its_window(desk):
 
     heard.new()
     you.press(600, 400)
-    touches = wait_for(lambda: [one for one in heard.all() if one.get("ev") == "touch"][1:], "a press")
-    down, up = [one for one in heard.all() if one.get("ev") == "touch"][:2]
+
+    # Without a button down it is a hover, and the mouse gets to its place that way first.
+    def pressed() -> list[dict]:
+        return [one for one in heard.all() if one.get("ev") == "touch" and one["action"] not in (7, 10)]
+
+    touches = wait_for(lambda: pressed()[1:], "a press")
+    assert any(one.get("action") == 7 for one in heard.all() if one.get("ev") == "touch")
+    down, up = pressed()[:2]
     assert (down["action"], up["action"], down["source"], down["button"]) == (0, 1, "mouse", 1), touches
     assert abs(down["points"][0]["x"] - 600) <= 1 and abs(down["points"][0]["y"] - (400 - bar)) <= 1
 

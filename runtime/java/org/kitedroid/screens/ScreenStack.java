@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BiConsumer;
 import org.kitedroid.Parcels;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.window.AppConfiguration;
@@ -81,6 +82,10 @@ public final class ScreenStack {
     private Runnable whenEmpty = () -> {};
     private Runnable whenShown = () -> {};
     private Runnable whenChanged = () -> {};
+    private BiConsumer<String, Integer> whenDescribed = (title, colour) -> {};
+    private Runnable whenAway = () -> {};
+    private String toldTitle = "";
+    private int toldColour;
 
     public ScreenStack(ActivityThread thread, InstalledApp app, Configuration configuration) {
         this.thread = thread;
@@ -102,6 +107,65 @@ public final class ScreenStack {
     /** Runs on the main thread each time the screens have come to rest. */
     public synchronized void whenChanged(Runnable then) {
         whenChanged = then;
+    }
+
+    /** Runs when the front screen's name or accent is another; "" and 0 where it has none. */
+    public synchronized void whenDescribed(BiConsumer<String, Integer> then) {
+        whenDescribed = then;
+    }
+
+    /** Runs when the person went back from the first screen. */
+    public synchronized void whenAway(Runnable then) {
+        whenAway = then;
+    }
+
+    /** {@code Activity.setTaskDescription}. */
+    public synchronized void describe(IBinder token, CharSequence title, int colour) {
+        Screen screen = screen(token);
+        if (screen != null) {
+            screen.title = title == null ? null : title.toString();
+            screen.colour = colour;
+            tellDescription();
+        }
+    }
+
+    /**
+     * Back at a screen that nothing took. At the first screen of all it closes nothing: the app goes behind
+     * the desktop's other windows, as on Android.
+     *
+     * @return false if the screen is to close
+     */
+    public synchronized boolean backAtFirst(IBinder token) {
+        Screen screen = screen(token);
+        LaunchRules.Task<Screen> task = screen == null ? null : taskOf(screen);
+        if (task == null || tasks.size() != 1 || task.root() != screen) {
+            return false;
+        }
+        away = true;
+        move();
+        whenAway.run();
+        return true;
+    }
+
+    /** The desktop's window is used again. */
+    public synchronized void comeBack() {
+        if (away && !tasks.isEmpty()) {
+            away = false;
+            move();
+        }
+    }
+
+    private void tellDescription() {
+        Screen front = front();
+        if (front == null) {
+            return;
+        }
+        String title = front.title == null ? "" : front.title;
+        if (!title.equals(toldTitle) || front.colour != toldColour) {
+            toldTitle = title;
+            toldColour = front.colour;
+            whenDescribed.accept(title, front.colour);
+        }
     }
 
     /* What the app and the desktop ask for. */
@@ -380,7 +444,16 @@ public final class ScreenStack {
 
     /** The window has another size, in pixels, or another number of them to the inch. */
     public synchronized void resize(int width, int height, int density) {
-        Configuration next = AppConfiguration.sized(wanted, width, height, density);
+        take(AppConfiguration.sized(wanted, width, height, density));
+    }
+
+    /** And dark or light, with text this much larger than usual. */
+    public synchronized void resize(int width, int height, int density, boolean dark, float font) {
+        take(AppConfiguration.looking(
+                AppConfiguration.sized(wanted, width, height, density), dark, font));
+    }
+
+    private void take(Configuration next) {
         if (wanted.diff(next) == 0) {
             return;
         }
@@ -516,6 +589,7 @@ public final class ScreenStack {
             }
             moving = false;
             changed = whenChanged;
+            tellDescription();
             Screen front = front();
             if (front != null && front.state == Screen.State.RESUMED && !opened) {
                 opened = true;

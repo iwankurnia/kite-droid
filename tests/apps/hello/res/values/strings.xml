@@ -8,4 +8,5 @@
     <string name="pressed">You pressed it</string>
     <string name="item">A menu item</string>
     <string name="count">Start counting</string>
+    <string name="secret">Password here</string>
 </resources>
