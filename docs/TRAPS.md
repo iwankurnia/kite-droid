@@ -171,3 +171,4 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T46 Never use fixed distances inside a library.** The proof's `hurry()` looked for a table at a measured distance and crashed on the next build. Use names of functions, or check first what is there.
 - **T47 Ask Android why it does not draw.** `ViewRootImpl` keeps the reason in `mLastPerformTraversalsSkipDrawReason` and `mLastPerformDrawSkippedReason`.
 - **T111 GTK takes a low descriptor at import.** Its connection to the desktop is made when `Gtk` is imported, and may get number 3: put a socket there (systemd's way) before that, or the window system's link is overwritten.
+- **T112 The tests' reader of text finds nothing in bars across the screen.** A column of full-width buttons reads as nothing, or in part, light or dark. Make a test app's buttons as wide as their words.

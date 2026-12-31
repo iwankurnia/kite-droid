@@ -16,13 +16,14 @@ fi
 : "${CLASSPATH:?the jar to run}" "${KD_PREPARED:?the folder that platform/prepare.py made}"
 : "${KD_NATIVE:?the folder with our libraries for Android}"
 boot=${KD_BOOT:-/data/boot}
-# Ours, loaded before Android's own. Without a binder driver the runtime ends before our first class
-# (ProcessState): the first stands in for one. The second keeps the kernel from handing out huge pages (T58).
-# The third keeps Android's window code going where there is no SurfaceFlinger to give it surfaces, and
-# the fourth answers for the sensor service, without which an app that asks for a sensor stands still.
+# Ours, loaded before Android's own. libkd_crash says where native code crashed. Without a binder driver
+# the runtime ends before our first class (ProcessState): libkd_binder stands in for one. libkd_memory keeps
+# the kernel from handing out huge pages (T58).
+# libkd_window keeps Android's window code going where there is no SurfaceFlinger to give it surfaces, and
+# libkd_sensors answers for the sensor service, without which an app that asks for a sensor stands still.
 # The last two are the way to the desktop's libraries, and the memory, driver and windows for drawing.
 preload=
-for library in libkd_binder.so libkd_memory.so libkd_window.so libkd_sensors.so \
+for library in libkd_crash.so libkd_binder.so libkd_memory.so libkd_window.so libkd_sensors.so \
     libkd_bridge.so libkd_graphics.so; do
     if [ ! -f "$KD_NATIVE/$library" ]; then
         echo "start.sh: $KD_NATIVE/$library is not there: run tools/kd build" >&2

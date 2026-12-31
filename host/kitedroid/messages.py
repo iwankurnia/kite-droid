@@ -178,6 +178,13 @@ class TextInput(Message):
 
 
 @dataclass
+class Pong(Message):
+    """The app's main thread has come to the `ping` of this number."""
+
+    n: int
+
+
+@dataclass
 class Background(Message):
     """The person went back from the first screen: the window goes out of the way."""
 
@@ -337,6 +344,10 @@ def _text_input(about: dict, files: list[int]) -> TextInput:
     )
 
 
+def _pong(about: dict, files: list[int]) -> Pong:
+    return Pong(_whole(about, "n", 0, NUMBER))
+
+
 def _background(about: dict, files: list[int]) -> Background:
     return Background()
 
@@ -361,6 +372,7 @@ EVENTS = {
     "cursor": _cursor,
     "text-input": _text_input,
     "background": _background,
+    "pong": _pong,
 }
 
 

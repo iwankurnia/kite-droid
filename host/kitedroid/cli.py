@@ -7,16 +7,11 @@ import os
 import sys
 from pathlib import Path
 
-from . import client, doctor, install, paths, settings
+from . import client, doctor, install, logs, paths, settings
 from .desktop_entry import Menu
 from .library import Library, StillRunning
 from .paths import Problem, check_app_id
 from .toolbox import Parts, Toolbox
-
-# Commands that are named already and do nothing yet: what each takes, and what it is for.
-NOT_YET = {
-    "logs": ("ID", "show an app's messages"),
-}
 
 
 class Parser(argparse.ArgumentParser):
@@ -34,12 +29,11 @@ def parser() -> Parser:
     def add(name: str, text: str) -> argparse.ArgumentParser:
         return commands.add_parser(name, help=text, description=text.capitalize() + ".", parents=[common])
 
-    for name, (takes, text) in NOT_YET.items():
-        command = add(name, text)
-        if takes:
-            command.add_argument("app", metavar=takes)
     add("run", "start an app, or bring it forward").add_argument("app", metavar="ID")
-    add("stop", "end an app").add_argument("app", metavar="ID")
+    command = add("stop", "end an app")
+    command.add_argument("app", metavar="ID")
+    command.add_argument("--now", action="store_true", help="do not wait for it to save")
+    add("logs", "show an app's messages").add_argument("app", metavar="ID")
     command = add("install", "install an app from a package file")
     command.add_argument("file", metavar="FILE", type=Path)
     command.add_argument("--yes", action="store_true", help="do not ask before installing")
@@ -160,11 +154,29 @@ def run_run(app: str, as_json: bool) -> int:
     return 0
 
 
-def run_stop(app: str, as_json: bool) -> int:
+def run_stop(app: str, now: bool, as_json: bool) -> int:
     where = paths.find()
     Library(where.apps).info(check_app_id(app))
-    client.ask(where, {"do": "stop", "app": app}, start=False)
+    client.ask(where, {"do": "stop", "app": app, "now": now}, start=False)
     print(json.dumps({"stopped": app}) if as_json else f"{app} is not running now.")
+    return 0
+
+
+def run_logs(app: str, as_json: bool) -> int:
+    where = paths.find()
+    Library(where.apps).info(check_app_id(app))
+    text = logs.read(where.logs, app)
+    if as_json:
+        print(json.dumps({"log": text}))
+        return 0
+    print(
+        "These lines are private: they may hold anything that the app knows. Look before you pass them on.",
+        file=sys.stderr,
+    )
+    if sys.stdout.isatty():
+        # An app must not be able to write to the person's terminal.
+        text = "".join(c for c in text if c.isprintable() or c in "\n\t")
+    sys.stdout.write(text)
     return 0
 
 
@@ -175,8 +187,9 @@ def run_remove(app: str, as_json: bool) -> int:
     try:
         library.remove(app, lambda: menu.remove(app))
     except StillRunning:
-        client.ask(where, {"do": "stop", "app": app}, start=False)
+        client.ask(where, {"do": "stop", "app": app, "now": True}, start=False)
         library.remove(app, lambda: menu.remove(app))
+    logs.remove(where.logs, app)
     print(json.dumps({"removed": app}) if as_json else f"Removed {app} and its data.")
     return 0
 
@@ -199,12 +212,10 @@ def main(words: list[str]) -> int:
         if arguments.command == "run":
             return run_run(arguments.app, as_json)
         if arguments.command == "stop":
-            return run_stop(arguments.app, as_json)
-        if arguments.command == "remove":
-            return run_remove(arguments.app, as_json)
-        if "app" in arguments:
-            check_app_id(arguments.app)
-        raise Problem(f"`kite-droid {arguments.command}` is not made yet.")
+            return run_stop(arguments.app, arguments.now, as_json)
+        if arguments.command == "logs":
+            return run_logs(arguments.app, as_json)
+        return run_remove(arguments.app, as_json)
     except Problem as problem:
         if as_json:
             print(json.dumps({"error": str(problem)}))

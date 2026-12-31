@@ -77,7 +77,7 @@ def test_the_whole_command_line():
     assert rest[:-2:3] == ["--setenv"] * (len(rest) // 3)
     preloaded = ":".join(
         f"/data/kitedroid/libkd_{name}.so"
-        for name in ("binder", "memory", "window", "sensors", "bridge", "graphics")
+        for name in ("crash", "binder", "memory", "window", "sensors", "bridge", "graphics")
     )
     assert dict(zip(rest[1::3], rest[2::3], strict=False)) == {
         "ANDROID_ROOT": "/system",

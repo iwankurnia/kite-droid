@@ -111,7 +111,7 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 
 ## The command (M3.1)
 
-- `host/kite-droid` runs `host/kitedroid/cli.py`. `doctor` and `settings` work; `install`, `remove`, `list`, `run`, `stop`, `info` and `logs` say they are not made yet. `--json` works on every one.
+- `host/kite-droid` runs `host/kitedroid/cli.py`. `--json` works on every command.
 - `paths.py` has the XDG folders and `check_app_id`, which every id passes before it is part of a path. The one setting so far is `chip`; nothing reads it until `run` exists.
 - `doctor.py`: `gather` looks, `judge` says. MISSING: kernel 5.9, x86-64, user namespaces, `bwrap`, GTK 4.14 for Python. The rest only limits.
 - `kd test distros` now also runs `tests/distros/doctor_check.py` in the four systems (with everything, with parts deleted, with namespaces refused by a filter of its own). Its images hold GTK, bwrap, pasta and the portal too.
@@ -139,6 +139,14 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - A running app holds a lock on `apps/<id>/running`, so `remove` cannot take it away: the command ends it first. `install` holds no lock while it asks the person.
 - Code prepared for other Android parts is made again by `run`, before the helper is asked, so that start's window comes late.
 - Not seen: a real desktop's menu, systemd's own socket, an activation token raising a window (the test desktop does not show it), the drawing path outside a container.
+
+## Stopping, crashes and logs (M3.5)
+
+- **Closing:** the window goes at once, the app gets `close` (its screens pause and stop, `window/Life`), and the box is killed two seconds later. It does not end by itself before that. `stop ID` answers when nothing is left, `--now` skips the wait; a `run` while an app is closing starts it anew afterwards.
+- **A crash** is described by the app's own side: `start/Crash` (Java) and `runtime/native/crash.c` (signals, on real faults, stack overflows and `abort`; program counters and offsets, no names of functions) print after `KD-CRASH`. All of it is the app's text: `life.clean` cuts and clears it, the window has our title and buttons and no markup, and nothing starts again without a click. An end with code 0 is a normal one.
+- **Not answering:** only after input (`ping`/`pong`, PROTOCOL.md), 5 s, never in a window out of sight. The app's main thread answers behind what it was given.
+- **Logs:** `<state>/logs/<id>.log` and `.log.1`, 1 MB each, 0600 in 0700, written in pieces (32 KiB or 5 s): Android's messages from level I, what the box printed, and lines of the helper's own. `kite-droid logs ID`; `remove` deletes them.
+- **Not seen:** a real desktop (the windows' looks, the launcher's grouping of them), a crash on a thread the app made itself in C, an app that fills its log for hours.
 
 ## Next
 

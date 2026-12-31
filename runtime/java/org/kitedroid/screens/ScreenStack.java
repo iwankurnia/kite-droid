@@ -77,6 +77,7 @@ public final class ScreenStack {
     private int lastTask;
     /** The front task was moved behind everything else: nothing is shown until something is started. */
     private boolean away;
+    private boolean leaving;
     private boolean moving;
     private boolean opened;
     private Runnable whenEmpty = () -> {};
@@ -145,6 +146,12 @@ public final class ScreenStack {
         move();
         whenAway.run();
         return true;
+    }
+
+    /** The window is being closed: every screen pauses and stops, so that the app saves what it has. */
+    public synchronized void leave() {
+        leaving = true;
+        move();
     }
 
     /** The desktop's window is used again. */
@@ -565,7 +572,7 @@ public final class ScreenStack {
     }
 
     private Screen front() {
-        return away || tasks.isEmpty() ? null : tasks.get(tasks.size() - 1).top();
+        return away || leaving || tasks.isEmpty() ? null : tasks.get(tasks.size() - 1).top();
     }
 
     /* The moves. */

@@ -101,16 +101,6 @@ class AppWindow:
             Gtk.StyleContext.remove_provider_for_display(self.window.get_display(), self.cover_css)
             self.cover_css = None
 
-    def say(self, text: str) -> None:
-        """A sentence for the person, on the cover."""
-        if not self.cover:
-            self.splash(None, 0)
-        label = Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER)
-        label.set_margin_start(24)
-        label.set_margin_end(24)
-        label.set_margin_bottom(24)
-        self.cover.append(label)
-
     def take(self, message: Message) -> None:
         if isinstance(message, (Buffer, Shm)):
             self.layers.announce(message)

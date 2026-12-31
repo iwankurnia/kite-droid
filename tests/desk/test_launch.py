@@ -217,7 +217,7 @@ def test_an_app_that_cannot_start_says_so_and_keeps_the_one_before(home, desk):
     assert done.returncode == 1 and "did not start" in done.stderr, done.stderr
     assert "version before it is still kept" in done.stderr
     assert (home.library.folder(APP) / "previous").resolve() == version.resolve()
-    assert desk.windows(), "the window stays, to say so"
+    wait_for(desk.windows, "the notice that says so")
 
 
 def broken(home: Home, version: Path) -> Path:
@@ -255,3 +255,29 @@ def test_a_window_closed_before_the_first_picture_goes_at_once(home, desk):
     app.helper = mock.Mock(forget=forgotten.append)
     app._shut()
     assert forgotten == [app] and "was closed" in answers[0]["why"]
+
+
+def running_app(**parts) -> daemon.Installed:
+    app = daemon.Installed.__new__(daemon.Installed)
+    app.app, app.title, app.version_name = APP, "App", "1.0"
+    app.shown, app.closing, app.failed, app.timers = True, False, False, {}
+    app.helper, app.connection, app.answering = mock.Mock(), mock.Mock(), mock.Mock()
+    app.window, app.after, app.stoppers = None, [], []
+    vars(app).update(parts)
+    return app
+
+
+def test_a_stop_calls_off_the_start_that_waits_for_the_end():
+    started, answers = mock.Mock(), []
+    app = running_app(closing=True, after=[(started, answers.append)])
+    app.stop(False, lambda said: None)
+    assert not app.after and not started.called and "was stopped" in answers[0]["why"]
+
+
+def test_the_log_says_why_the_desktop_closed_an_app():
+    noted = []
+    app = running_app()
+    app._note = noted.append
+    app._closed("more than the desktop could map")
+    daemon.GLib.source_remove(app.timers["end"])
+    assert "more than the desktop could map" in noted[0]

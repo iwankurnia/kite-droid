@@ -119,6 +119,31 @@ class SensorsTest(unittest.TestCase):
         self.assertEqual(called - symbols(folder / "libkd_sensors.so", undefined=False), set())
 
 
+@pytest.mark.needs_android
+@unittest.skipUnless(HAS_TOOLS, NO_TOOLS)
+class CrashTest(unittest.TestCase):
+    """What libkd_crash.so says of real faults, on the thread that has them."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = temporary(cls)
+        cls.library = folder / "libkd_crash.so"
+        cls.program = folder / "test/crash_test"
+        make("runtime/native", folder, cls.library, cls.program)
+
+    def test_a_fault_a_stack_overflow_and_an_abort_are_told_and_still_kill(self):
+        environment = {"LD_LIBRARY_PATH": str(RUNTIME_APEX / "lib64/bionic"), "LD_PRELOAD": str(self.library)}
+        faults = (("null", "SIGSEGV", 11), ("deep", "SIGSEGV", 11), ("abort", "SIGABRT", 6))
+        # The last one faults again while it is described: it still ends, and does not wait for itself.
+        for how, name, number in (*faults, ("frames", "SIGSEGV", 7)):
+            with self.subTest(how):
+                done = run(RUNTIME_APEX / "bin/linker64", self.program, how, env=environment)
+                self.assertEqual(done.returncode, -number, done.stdout + done.stderr)
+                self.assertEqual(done.stderr.count("KD-CRASH native"), 1, done.stderr)
+                self.assertIn(name, done.stderr)
+                self.assertRegex(done.stderr, r"  at 0x[0-9a-f]+ \S+\+0x[0-9a-f]+")
+
+
 @unittest.skipUnless(HAS_TOOLS, NO_TOOLS)
 class DesktopSideTest(unittest.TestCase):
     """Built here with this container's compiler; `kd build` compiles the one we use in its own container."""

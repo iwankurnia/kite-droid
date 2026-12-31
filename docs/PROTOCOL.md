@@ -33,6 +33,7 @@ App to desktop:
 | `cursor` | `name` | | cursor shape, by its CSS name |
 | `text-input` | `on`, `x`, `y`, `h`, `kind` | | a text field has the focus, or none has; where its cursor is, and `kind` text, number, phone, uri, email, password or pin. `x` to `kind` only with `on` true |
 | `background` | | | back at the first screen: put the window out of the way, close nothing |
+| `pong` | `n` | | the main thread has come to the `ping` with this number |
 
 Desktop to app:
 
@@ -47,6 +48,8 @@ Desktop to app:
 | `compose` | `text`, `cursor` | unfinished text |
 | `key` | `down`, `code`, `meta`, `repeat` | keys that are not text, in Android's codes |
 | `back` | | the back button or gesture |
+| `ping` | `n` | answer with `pong` once the main thread is through the input before; sent after input only |
+| `close` | | the window is closed: pause and stop every screen; the box ends two seconds later |
 
 **Rules that keep it correct**
 - `fourcc` is the DRM number of `AR24`, `XR24`, `AB24` or `XB24`. Every file of a line arrives with it, and each line says by its fields how many are its own; a file left over closes the connection.

@@ -32,7 +32,7 @@ JAR = "/kite/kite-droid.jar"
 LINK = "/kite/desktop"
 BOOT = "/data/boot"
 # Loaded before Android's own; platform/start.sh says what each is for, and has the same list.
-PRELOADED = ("binder", "memory", "window", "sensors", "bridge", "graphics")
+PRELOADED = ("crash", "binder", "memory", "window", "sensors", "bridge", "graphics")
 ENVIRONMENT = {
     "ANDROID_ROOT": "/system",
     "ANDROID_DATA": "/data",

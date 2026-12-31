@@ -42,6 +42,7 @@ def _start(where: Paths, command: Sequence[str]) -> None:
     for name in ("XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"):
         environment.pop(name, None)
     with open(where.logs / "helper.log", "wb") as log:
+        os.fchmod(log.fileno(), 0o600)
         helper = subprocess.Popen(
             list(command),
             env=environment,

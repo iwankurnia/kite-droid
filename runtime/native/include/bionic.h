@@ -36,6 +36,7 @@ int access(const char *path, int wanted);
 int faccessat(int folder, const char *path, int wanted, int flags);
 int fcntl(int fd, int command, ...);
 int close(int fd);
+long read(int fd, void *into, unsigned long length);
 long write(int fd, const void *from, unsigned long length);
 int memfd_create(const char *name, unsigned flags);
 int ftruncate(int fd, long size);

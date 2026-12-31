@@ -30,9 +30,11 @@ import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.Registry;
 import org.kitedroid.start.AppStart;
 import org.kitedroid.start.BadPackage;
+import org.kitedroid.start.Crash;
 import org.kitedroid.start.Features;
 import org.kitedroid.start.StartFailed;
 import org.kitedroid.window.InputEvents;
+import org.kitedroid.window.Life;
 import org.kitedroid.window.PictureWindow;
 import org.kitedroid.window.Presenter;
 
@@ -111,6 +113,8 @@ public final class Main {
      */
     private static void start(File apk, String until, File picture) {
         long begun = System.nanoTime();
+        // Before the app's first code. An app may set a handler of its own, which calls this one.
+        Crash.install();
         try {
             AppStart start = AppStart.prepare(features());
             Application application = start.bind(apk);
@@ -139,6 +143,7 @@ public final class Main {
     private static void join(String socket, AppStart start) {
         Link link = Link.to(socket, () -> System.exit(0));
         Presenter.join(link, start.windows(), start.screens());
+        Life.join(link, start.screens());
         InputEvents.join(link, start.windows());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))

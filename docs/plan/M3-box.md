@@ -99,7 +99,7 @@ Proof: -
 **Done when** `desktop-file-validate` accepts the entries of all test apps; a desk test starts one through its entry, twice, and has one window.
 
 ## M3.5 Stopping, crashes and logs
-Status: open
+Status: done
 Needs: M3.4
 Model: Sonnet
 Proof: scripts/logd.py, scripts/ap.sh

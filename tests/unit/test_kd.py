@@ -291,10 +291,12 @@ class TestCommandTest(unittest.TestCase):
         surfaces = "tests/desk/test_surfaces.py"
         text = "tests/desk/test_text.py"
         launch = "tests/desk/test_launch.py"
-        self.assertTrue(asked[7][2].endswith(f"{windows} {surfaces} {text} {launch} -s"), asked[7][2])
+        crash = "tests/desk/test_crash.py"
+        self.assertTrue(asked[7][2].endswith(f"{windows} {surfaces} {text} {launch} {crash} -s"), asked[7][2])
         self.assertTrue(all((ROOT / file).is_file() for file in (windows, surfaces, text)))
         self.assertTrue(asked[8][2].endswith("tests/apps -s"), asked[8][2])
-        others = f"tests/desk --ignore={windows} --ignore={surfaces} --ignore={text} --ignore={launch} -m"
+        ignored = (windows, surfaces, text, launch, crash)
+        others = " ".join(["tests/desk", *(f"--ignore={file}" for file in ignored), "-m"])
         self.assertTrue(asked[9][2].endswith(f"{others} not needs_gpu"), asked[9][2])
         self.assertTrue(asked[10][2].endswith(f"{others} needs_gpu"), asked[10][2])
         self.assertEqual(asked[11][2], "python3 tools/java_test.py")

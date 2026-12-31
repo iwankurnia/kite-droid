@@ -13,6 +13,7 @@ the main one, which lives as long as any box (`--die-with-parent`, box.start).
 import argparse
 import contextlib
 import fcntl
+import importlib.util
 import json
 import locale
 import os
@@ -21,6 +22,7 @@ import signal
 import socket
 import struct
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -33,10 +35,10 @@ gi.require_version("GdkWayland", "4.0")
 gi.require_version("Graphene", "1.0")
 from gi.repository import GLib, Gtk
 
-from . import box, client, hostlibs, icons, messages, paths
+from . import box, client, hostlibs, icons, life, logs, messages, paths
 from .connection import READ_LAST, Connection
 from .library import Library, package_files
-from .messages import BadMessage, Hello, Message, Present, UnknownRequest
+from .messages import BadMessage, Hello, Message, Pong, Present, UnknownRequest
 from .paths import Problem, check_app_id
 from .theme import Theme
 from .toolbox import Parts
@@ -47,9 +49,41 @@ IDLE_SECONDS = 10
 START_SECONDS = 60
 # How long an app has to end by itself, once its link is closed.
 END_SECONDS = 5
-# How much of what an app's box printed is kept, to say why it did not start.
-TAIL = 4096
+# How long an app has to save what it has, once its window is closed.
+CLOSE_SECONDS = 2
+# How long the lines of a log may wait in memory.
+LOG_SECONDS = 5
+# How much of what an app's box printed is kept: the words of a crash are at its end.
+TAIL = 16 * 1024
+# What the person does that the app has to come to. Not a pointer that only moves.
+TOUCHES = frozenset((0, 1, 5, 6))
 RENDER_NODE = Path("/dev/dri/renderD128")
+
+
+def _logd():
+    """platform/logd.py, by its path (T49): it knows the form of Android's log messages."""
+    path = Path(__file__).resolve().parents[2] / "platform/logd.py"
+    spec = importlib.util.spec_from_file_location("kd_logd", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["kd_logd"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+logd = _logd()
+
+
+def _after(seconds: int, then: Callable[[], None]) -> Callable[[], None]:
+    """A one-shot timer; what is given back ends it."""
+    timer = [0]
+
+    def fire() -> bool:
+        timer[0] = 0
+        then()
+        return False
+
+    timer[0] = GLib.timeout_add_seconds(seconds, fire)
+    return lambda: timer[0] and GLib.source_remove(timer[0])
 
 
 class App:
@@ -147,20 +181,33 @@ class App:
 
 
 class Installed(App):
-    """An installed app that is being started or runs: its box too."""
+    """An installed app that is being started or runs: its box too. When it has stopped by a fault, the notice
+    that says so."""
 
     def __init__(self, helper: "Helper", app: str, token: str) -> None:
         self.helper, self.app = helper, app
         self.running: box.Running | None = None
+        self.log: logs.Log | None = None
         self.held = -1
         self.pidfd = -1
+        self.read = -1
         self.watches: list[int] = []
         self.timers: dict[str, int] = {}
         self.output = bytearray()
         self.shown = False
         self.failed = False
-        # Those who asked for a start and wait to hear how it went.
+        self.closing = False
+        # We have ended it, so how it ended says nothing.
+        self.killed = False
+        self.notice: life.Notice | None = None
+        self.unanswering: life.Notice | None = None
+        self.answering = life.Answering(self._ping, self._late, self._on_time, _after)
+        # Those who asked for a start, or for its end, and wait to hear how it went.
         self.waiting: list[Callable[[dict], None]] = []
+        self.stoppers: list[Callable[[dict], None]] = []
+        # Starts that were asked for while it was closing: what starts it once it has gone, and whom to
+        # answer if it is stopped instead.
+        self.after: list[tuple[Callable[[], None], Callable[[dict], None]]] = []
         library = helper.library
         sockets = helper.folder / "apps"
         sockets.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -168,6 +215,7 @@ class Installed(App):
             info = library.info(app)
             version = library.current(app)
             self.version = version
+            self.version_name = life.clean(str(info.get("version_name", "")), 1)
             super().__init__(
                 str(sockets / secrets.token_hex(8)),
                 icons.name_of(app),
@@ -180,6 +228,8 @@ class Installed(App):
                 icon = version / "icons/128.png"
                 self.window.splash(str(icon) if icon.is_file() else None, info.get("splash", 0))
                 self.held = library.hold(app)
+                self.log = logs.Log(helper.logs, app)
+                self._note("started")
                 self._start(version)
             except BaseException:
                 self.end()
@@ -201,25 +251,22 @@ class Installed(App):
             **self.helper.drawing,
         )
         command = [*box.RUNTIME, "org.kitedroid.Main", "--app", description.package_folder]
-        read, write = os.pipe()
-        self.read = read
+        self.read, write = os.pipe()
+        os.set_blocking(self.read, False)
         try:
             self.running = box.start(
                 description, command, change=self.helper.change, stdout=write, stderr=write
             )
         except BaseException:
+            # What bubblewrap itself said of it.
             os.close(write)
             write = -1
-            # What bubblewrap itself said of it.
-            with contextlib.suppress(OSError):
-                os.set_blocking(read, False)
-                sys.stderr.buffer.write(os.read(read, TAIL))
-            os.close(read)
+            self._take_output()
             raise
         finally:
             if write >= 0:
                 os.close(write)
-        self._watch(read, self._printed)
+        self._watch(self.read, self._printed)
         self.running.log.setblocking(False)
         self._watch(self.running.log.fileno(), self._logged)
         self.pidfd = os.pidfd_open(self.running.process.pid)
@@ -229,19 +276,59 @@ class Installed(App):
         when = GLib.IOCondition.IN | GLib.IOCondition.HUP
         self.watches.append(GLib.unix_fd_add_full(priority, fd, when, then))
 
-    def _printed(self, fd: int, _: object) -> bool:
-        piece = os.read(fd, 65536)
+    # --- the log ---
+
+    def _keep(self, data: bytes) -> None:
+        if not self.log:
+            return
+        self.log.write(data)
+        if self.log.waiting and "log" not in self.timers:
+            self.timers["log"] = GLib.timeout_add_seconds(LOG_SECONDS, self._written)
+
+    def _written(self) -> bool:
+        del self.timers["log"]
+        self.log.flush()
+        return False
+
+    def _note(self, what: str) -> None:
+        when = time.strftime("%Y-%m-%d %H:%M:%S")
+        self._keep(f"=== {when} {self.title} {self.version_name}: {what} ===\n".encode())
+
+    def _take_printed(self, piece: bytes) -> None:
         self.output = (self.output + piece)[-TAIL:]
+        self._keep(piece)
+
+    def _take_output(self) -> None:
+        """All that is there of what was printed."""
+        with contextlib.suppress(OSError):
+            # An app that prints without end is not waited for.
+            for _ in range(64):
+                if not (piece := os.read(self.read, 65536)):
+                    break
+                self._take_printed(piece)
+
+    def _printed(self, fd: int, _: object) -> bool:
+        try:
+            piece = os.read(fd, 65536)
+        except BlockingIOError:
+            return True
+        self._take_printed(piece)
         return bool(piece)
 
     def _logged(self, *_: object) -> bool:
-        # Android stops when nobody takes its log. Showing it is for later (M3.5).
+        """One message of Android's log; it stops when nobody takes them."""
         try:
-            return bool(self.running.log.recv(8192))
+            message = self.running.log.recv(logd.LARGEST_MESSAGE)
         except BlockingIOError:
             return True
         except OSError:
             return False
+        entry = logd.parse(message)
+        if entry and logd.at_least(entry.level, "I"):
+            self._keep(entry.lines().encode(errors="replace"))
+        return bool(message)
+
+    # --- the start ---
 
     def ask(self, answer: Callable[[dict], None]) -> None:
         """`answer` hears how the start went, at once where that is known."""
@@ -273,51 +360,153 @@ class Installed(App):
         if timer := self.timers.pop(name, 0):
             GLib.source_remove(timer)
 
+    # --- what the app says, and what it is told ---
+
+    def _take(self, message: Message) -> None:
+        if self.closing:
+            # Nobody sees it any more; it has only to save and go.
+            message.close()
+        elif isinstance(message, Pong):
+            self.answering.answered(message.n)
+        else:
+            super()._take(message)
+
+    def _send(self, message: dict) -> None:
+        super()._send(message)
+        if not (self.shown and self.welcomed and self.connection):
+            return
+        kind = message.get("ev")
+        if kind == "configure" and not message["visible"]:
+            # A window out of sight gets no input and may rest as long as it likes.
+            self.answering.quiet()
+        elif kind in ("key", "text", "back", "scroll") or (kind == "touch" and message["action"] in TOUCHES):
+            self.answering.input()
+
+    def _ping(self, number: int) -> None:
+        super()._send({"ev": "ping", "n": number})
+
+    def _late(self) -> None:
+        if self.unanswering or self.closing or not self.window:
+            return
+        self.unanswering = life.Notice(
+            self.app_id,
+            f"{self.title} isn't responding",
+            "",
+            [("Wait", self._wait), ("Close", self._give_up)],
+            self._wait,
+        )
+
+    def _on_time(self) -> None:
+        if self.unanswering:
+            self.unanswering.destroy()
+            self.unanswering = None
+
+    def _wait(self) -> None:
+        self._on_time()
+        self.answering.wait()
+
+    def _give_up(self) -> None:
+        self._note("closed because it did not respond")
+        self.helper.forget(self)
+
+    # --- the end ---
+
     def _shut(self) -> None:
         """The person closed the window."""
         if not self.shown or not self.connection:
             self._answer({"ok": False, "why": f"{self.title} was closed before it had started."})
             self.helper.forget(self)
         else:
-            self._drop("the window was closed")
+            self.close()
+
+    def close(self) -> None:
+        """Takes the window away, has the app pause and stop, and ends the box after two seconds."""
+        if self.closing:
+            return
+        self.closing = True
+        self.answering.quiet()
+        self.connection.send({"ev": "close"})
+        self._drop_window()
+        self.timers["end"] = GLib.timeout_add_seconds(CLOSE_SECONDS, self._kill)
+
+    def stop(self, now: bool, answer: Callable[[dict], None]) -> None:
+        """`answer` hears when nothing of the app is left."""
+        self.stoppers.append(answer)
+        # A start that waits for the end of it is off: it is to stop.
+        after, self.after = self.after, []
+        for _, refuse in after:
+            refuse({"ok": False, "why": f"{self.title} was stopped."})
+        if now or self.failed or not (self.shown and self.connection):
+            self.helper.forget(self)
+        else:
+            self.close()
 
     def _closed(self, why: str) -> None:
         print(f"kite-droidd: {self.app}: {why}", file=sys.stderr, flush=True)
         self.connection = None
+        if self.closing:
+            return
+        self._note(f"the link to it was closed: {life.clean(why, 1)}")
         if not self.shown:
             # The box's end says what happened; make sure that it comes.
             self.running.process.kill()
             return
+        self.answering.quiet()
+        self._drop_window()
+        self.timers["end"] = GLib.timeout_add_seconds(END_SECONDS, self._kill)
+
+    def _drop_window(self) -> None:
         if self.window:
             self.window.destroy()
             self.window = None
-        self.timers["end"] = GLib.timeout_add_seconds(END_SECONDS, self._kill)
 
     def _kill(self) -> bool:
         del self.timers["end"]
+        self.killed = True
         self.running.process.kill()
         return False
 
     def _exited(self, *_: object) -> bool:
         code = self.running.process.wait()
-        if self.shown or not self.window:
-            self.helper.forget(self)
-            return False
         # What it printed last may still be on its way.
-        os.set_blocking(self.read, False)
-        with contextlib.suppress(OSError):
-            while piece := os.read(self.read, TAIL):
-                self.output = (self.output + piece)[-TAIL:]
-        sys.stderr.buffer.write(bytes(self.output))
-        why = f"{self.title} did not start (it ended with code {code})."
-        if (self.helper.library.folder(self.app) / "previous").is_symlink():
-            why += " The version before it is still kept, and its data is as it is."
-        print(f"kite-droidd: {self.app}: {why}", file=sys.stderr, flush=True)
-        self._release()
-        self.failed = True
-        self.window.say(why)
-        self._answer({"ok": False, "why": why})
+        self._take_output()
+        said = life.report(bytes(self.output))
+        faulty = said is not None or (code != 0 and not self.killed)
+        if self.closing or (self.shown and not faulty):
+            self.helper.forget(self)
+        else:
+            self._tell(code, said)
         return False
+
+    def _tell(self, code: int, said: str | None) -> None:
+        """Lets go of the box and tells the person, who alone can start it again."""
+        if self.shown:
+            headline, why = f"{self.title} stopped", ""
+        else:
+            headline = f"{self.title} did not start"
+            why = ""
+            if (self.helper.library.folder(self.app) / "previous").is_symlink():
+                why = "The version before it is still kept, and its data is as it is."
+        details = f"{self.title} {self.version_name}, ended with code {code}\n\n"
+        details += said or life.clean(bytes(self.output).decode(errors="replace"))
+        self._note(f"stopped with code {code}")
+        sentence = f"{headline} (it ended with code {code}). {why}".strip()
+        print(f"kite-droidd: {self.app}: {sentence}", file=sys.stderr, flush=True)
+        self._release()
+        self._drop_window()
+        self.failed = True
+        self.notice = life.Notice(
+            self.app_id,
+            headline,
+            why,
+            [("Open again", self._again)],
+            lambda: self.helper.forget(self),
+            details,
+        )
+        self._answer({"ok": False, "why": sentence})
+
+    def _again(self) -> None:
+        self.helper.take({"do": "run", "app": self.app}, lambda _: None)
 
     def _release(self) -> None:
         """Lets go of the box and all that belongs to it. Safe to call twice."""
@@ -326,17 +515,26 @@ class Installed(App):
             if GLib.main_context_default().find_source_by_id(watch):
                 GLib.source_remove(watch)
         self.watches.clear()
-        for name in list(self.timers):
-            self._cancel(name)
+        self.answering.quiet()
         self._stop_listening()
         if self.connection:
             connection, self.connection = self.connection, None
             connection.closed = lambda _: None
             connection.close("ended")
         if self.running:
+            self.running.process.kill()
+            self.running.process.wait()
+            self._take_output()
             self.running.close()
             self.running = None
+        if self.read >= 0:
             os.close(self.read)
+            self.read = -1
+        for name in list(self.timers):
+            self._cancel(name)
+        if self.log:
+            self.log.close()
+            self.log = None
         if self.pidfd >= 0:
             os.close(self.pidfd)
             self.pidfd = -1
@@ -345,12 +543,16 @@ class Installed(App):
             self.held = -1
 
     def end(self) -> None:
-        """Ends the app, whatever state it is in."""
+        """Ends the app, whatever state it is in, and takes its windows away."""
         self._release()
-        if self.window:
-            self.window.destroy()
-            self.window = None
+        self._drop_window()
+        if self.notice:
+            self.notice.destroy()
+            self.notice = None
         self._answer({"ok": False, "why": f"{self.title} was ended."})
+        stoppers, self.stoppers = self.stoppers, []
+        for answer in stoppers:
+            answer({"ok": True})
 
 
 def _drawing(parts: Parts) -> dict:
@@ -378,9 +580,10 @@ class Helper:
         loop: GLib.MainLoop,
         change: Callable,
         drawing: dict,
+        log_folder: Path,
     ) -> None:
         self.folder, self.library, self.parts, self.loop = folder, library, parts, loop
-        self.change, self.drawing = change, drawing
+        self.change, self.drawing, self.logs = change, drawing, log_folder
         self.theme = Theme()
         self.apps: dict[str, Installed] = {}
         self.idle = 0
@@ -397,9 +600,12 @@ class Helper:
             self.idle = GLib.timeout_add_seconds(IDLE_SECONDS, lambda: self.loop.quit() or False)
 
     def forget(self, app: Installed) -> None:
-        app.end()
         if self.apps.get(app.app) is app:
             del self.apps[app.app]
+        app.end()
+        after, app.after = app.after, []
+        for then, _ in after:
+            then()
         self._rest()
 
     def _accept(self, *_: object) -> bool:
@@ -417,8 +623,9 @@ class Helper:
             name = check_app_id(str(request.get("app", "")))
             if what == "stop":
                 if app := self.apps.get(name):
-                    self.forget(app)
-                answer({"ok": True})
+                    app.stop(request.get("now") is True, answer)
+                else:
+                    answer({"ok": True})
             elif what == "run":
                 token = request.get("token")
                 token = token if isinstance(token, str) and token.isprintable() else ""
@@ -436,6 +643,11 @@ class Helper:
 
     def run(self, name: str, token: str, answer: Callable[[dict], None]) -> None:
         app = self.apps.get(name)
+        if app and app.closing:
+            # It is saving what it has: started anew once it has gone.
+            again = {"do": "run", "app": name, "token": token}
+            app.after.append((lambda: self.take(again, answer), answer))
+            return
         if app and not app.failed and app.window:
             app.window.activate(token)
         else:
@@ -527,7 +739,8 @@ def serve(change: Callable = lambda words: words, parts: Parts | None = None) ->
     Gtk.init()
     loop = GLib.MainLoop()
     parts = parts or Parts.find(where.android)
-    helper = Helper(folder, Library(where.apps), parts, listening, loop, change, _drawing(parts))
+    library = Library(where.apps)
+    helper = Helper(folder, library, parts, listening, loop, change, _drawing(parts), where.logs)
     for number in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda: loop.quit() or False)
     print(client.READY, flush=True)
