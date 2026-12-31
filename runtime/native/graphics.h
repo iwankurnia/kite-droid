@@ -66,7 +66,8 @@ enum { WINDOW_DEFAULT_WIDTH = 6, WINDOW_DEFAULT_HEIGHT = 7, WINDOW_BUFFER_AGE = 
 enum { WINDOW_SET_TIME = 7, WINDOW_SET_USAGE = 30, WINDOW_SET_DEQUEUE_TIMEOUT = 37 };
 
 // android_pixel_format_t
-enum { RGBA_8888 = 1, RGBX_8888 = 2, RGB_565 = 4, BGRA_8888 = 5, RGBA_FP16 = 22, BLOB = 33, RGBA_1010102 = 43 };
+enum { RGBA_8888 = 1, RGBX_8888 = 2, RGB_565 = 4, BGRA_8888 = 5, RGBA_FP16 = 22, BLOB = 33,
+       RGBA_1010102 = 43 };
 
 // AHardwareBuffer_UsageFlags. The processor's are two fields of four bits, for reading and for writing.
 enum { USED_BY_PROCESSOR = 0xff, USED_AS_TEXTURE = 0x100, USED_AS_TARGET = 0x200 };

@@ -127,12 +127,27 @@ static const struct native_method methods[] = {
     METHOD("nativeAidlGetSurfaceForPixelCopy", "(J)Landroid/view/Surface;", nothing),
 };
 
+// android.graphics.HardwareRenderer hands the window's queue and its SurfaceControl to the render thread. It
+// would take our layer for a C++ object of libgui's and count its references. Without the two it also does
+// not wait for SurfaceFlinger's word on when each picture was shown.
+static const struct native_method renderer_methods[] = {
+    METHOD("nSetBLASTBufferQueue", "(JJ)V", nothing),
+    METHOD("nSetSurfaceControl", "(JJ)V", nothing),
+};
+
 // --- org.kitedroid.window.Layers ---
 
+static int register_all(java env, void *class, const struct native_method *all, int count) {
+    return JNI(env, JNI_REGISTER_NATIVES, int, void *, const struct native_method *, int)(env, class, all,
+                                                                                          count);
+}
+
 // 0, or JNI's error: Java has the exception then.
-KD_EXPORT int Java_org_kitedroid_window_Layers_replace(java env, UNUSED void *class, void *queue) {
-    return JNI(env, JNI_REGISTER_NATIVES, int, void *, const struct native_method *, int)(
-        env, queue, methods, sizeof methods / sizeof *methods);
+KD_EXPORT int Java_org_kitedroid_window_Layers_replace(java env, UNUSED void *class, void *queue,
+                                                       void *renderer) {
+    int error = register_all(env, queue, methods, sizeof methods / sizeof *methods);
+    if (error != 0) return error;
+    return register_all(env, renderer, renderer_methods, sizeof renderer_methods / sizeof *renderer_methods);
 }
 
 KD_EXPORT unsigned char Java_org_kitedroid_window_Layers_hasChip(UNUSED java env, UNUSED void *class) {

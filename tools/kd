@@ -54,6 +54,7 @@ PICTURE_LIMIT = 64 * 1024 * 1024
 # some 200 MB) and how long one may take before it is ended.
 APP_RUNS = "build/apps"
 APPS_AT_ONCE = 3
+PROCESSOR = "-processor"  # ends the name of an app's run without the graphics chip
 APP_TIME = 120
 # The program that `kd test distros` starts inside Android.
 BRIDGE_TEST = "test/bridge_test"
@@ -460,21 +461,31 @@ def fetched_apps(root: Path = ROOT) -> list[tuple[dict, Path]]:
     return apps if all(fetch.is_pinned_file(path, app) for app, path in apps) else []
 
 
-def draw_app(engine: Engine, running: list[Running], image: str, app: dict, apk: Path, into: Path) -> dict:
+def draw_app(engine: Engine, running: list[Running], image: str, run_id: str, apk: Path, into: Path) -> dict:
     """One app draws its first screen, as `kd run APP.apk --picture` has it: a container of its own, with no
-    network, no capability and that one file, read-only. What it said is kept beside the picture."""
+    network, no capability and that one file, read-only. What it said is kept beside the picture. A run whose
+    name ends in PROCESSOR gets no graphics chip."""
     prepared = prepared_folder(engine, ROOT)
-    written = into / f"{app['id']}.partial"
+    written = into / f"{run_id}.partial"
     written.touch()
-    name = f"{PREFIX}app-{os.getpid()}-{app['id']}"
+    name = f"{PREFIX}app-{os.getpid()}-{run_id}"
     inside = ["python3", "platform/logd.py", "--level", "W", "--", "platform/start.sh"]
     start = ["org.kitedroid.Main", "--app", APP_PACKAGE, "--picture", APP_PICTURE]
     shown = ("platform", "build", str(prepared.relative_to(ROOT)))
     line = engine.android_command(
-        image, [*inside, *start], ROOT, prepared, shown, name, apk, ("KD_CALLS=1",), written
+        image,
+        [*inside, *start],
+        ROOT,
+        prepared,
+        shown,
+        name,
+        apk,
+        ("KD_CALLS=1",),
+        written,
+        **drawing(ROOT, not run_id.endswith(PROCESSOR)),
     )
     began = time.monotonic()
-    with (into / f"{app['id']}.out").open("wb") as out, (into / f"{app['id']}.log").open("wb") as log:
+    with (into / f"{run_id}.out").open("wb") as out, (into / f"{run_id}.log").open("wb") as log:
         client = subprocess.Popen(
             line, stdin=subprocess.DEVNULL, stdout=out, stderr=log, start_new_session=True
         )
@@ -488,12 +499,12 @@ def draw_app(engine: Engine, running: list[Running], image: str, app: dict, apk:
     run = {"exit": code, "seconds": round(time.monotonic() - began, 1), "picture": False}
     if code == 0:
         try:
-            keep_picture(written, into / f"{app['id']}.png")
+            keep_picture(written, into / f"{run_id}.png")
             run["picture"] = True
         except Problem as problem:
             run["problem"] = str(problem)
     written.unlink()
-    print(f"apps: {app['name']} ran for {run['seconds']} s", flush=True)
+    print(f"apps: {run_id} ran for {run['seconds']} s", flush=True)
     return run
 
 
@@ -503,12 +514,15 @@ def draw_apps(apps: list[tuple[dict, Path]]) -> None:
     engine = find_engine()
     image = build_image(engine, ROOT, "build")
     prepared_folder(engine, ROOT)
+    # With a graphics chip here, each is drawn without it too, to be compared.
+    ways = ("", PROCESSOR) if drawing(ROOT) else ("",)
     with tempfile.TemporaryDirectory(prefix=PREFIX) as scratch:
         into = Path(scratch)
         with outliving_none(engine) as running, ThreadPoolExecutor(APPS_AT_ONCE) as threads:
             runs = {
-                app["id"]: threads.submit(draw_app, engine, running, image, app, apk, into)
+                app["id"] + way: threads.submit(draw_app, engine, running, image, app["id"] + way, apk, into)
                 for app, apk in apps
+                for way in ways
             }
             results = {name: run.result() for name, run in runs.items()}
         (into / "results.json").write_text(json.dumps(results, indent=2) + "\n")
@@ -808,7 +822,9 @@ def parser() -> argparse.ArgumentParser:
         help="draw what the first screen looks like into this file, a second after it is resumed, and end",
     )
     starting.add_argument(
-        "--no-chip", action="store_true", help="draw on the processor, as on a computer without a graphics chip"
+        "--no-chip",
+        action="store_true",
+        help="draw on the processor, as on a computer without a graphics chip",
     )
     starting.add_argument(
         "--calls",

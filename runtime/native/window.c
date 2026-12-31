@@ -46,9 +46,9 @@ static void *new_token(void) {
  * passes the token on, so a token that nobody else knows will do. What is drawn goes the way of layers.c. */
 KD_EXPORT int create_surface(void *client, const void *name, uint32_t width, uint32_t height, int format,
                              struct strong *into, int flags, const void *parent, const void *metadata,
-                             uint32_t *hint) __asm__("_ZN7android21SurfaceComposerClient20createSurfaceChecked"
-                                                     "ERKNS_7String8EjjiPNS_2spINS_14SurfaceControlEEEiRKNS4_"
-                                                     "INS_7IBinderEEERKNS_3gui13LayerMetadataEPj");
+                             uint32_t *hint)
+    __asm__("_ZN7android21SurfaceComposerClient20createSurfaceCheckedERKNS_7String8Ejji"
+            "PNS_2spINS_14SurfaceControlEEEiRKNS4_INS_7IBinderEEERKNS_3gui13LayerMetadataEPj");
 
 int create_surface(void *client, const void *name, uint32_t width, uint32_t height, int format,
                    struct strong *into, int flags, const void *parent, const void *metadata, uint32_t *hint) {
@@ -65,9 +65,10 @@ int create_surface(void *client, const void *name, uint32_t width, uint32_t heig
     void *control = new_object(MORE_THAN_A_SURFACE_CONTROL);
     ((start *)androids(&start_control,
                        "_ZN7android14SurfaceControlC1ERKNS_2spINS_21SurfaceComposerClientEEERKNS1_INS_"
-                       "7IBinderEEEiRKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEEjjijj"))(
-        control, &ours, &token, __atomic_add_fetch(&last_number, 1, __ATOMIC_RELAXED), &no_name, width, height,
-        format, 0, (uint32_t)flags);
+                       "7IBinderEEEiRKNSt3__112basic_stringIcNSA_11char_traitsIcEENSA_9allocatorIcEEEE"
+                       "jjijj"))(
+        control, &ours, &token, __atomic_add_fetch(&last_number, 1, __ATOMIC_RELAXED), &no_name, width,
+        height, format, 0, (uint32_t)flags);
     ((hold *)androids(&hold_control, "_ZNK7android7RefBase9incStrongEPKv"))(control, into);
     into->to = control;  /* it was empty */
     if (hint != NULL) *hint = 0;
@@ -77,7 +78,8 @@ int create_surface(void *client, const void *name, uint32_t width, uint32_t heig
 /* SurfaceComposerClient::Transaction::apply: hands changes of surfaces to SurfaceFlinger, and crashes
  * where there is none. Where a window lies is the window service's to say (org.kitedroid.window), so the
  * changes are dropped; and forgotten, as after a real apply, for one transaction is used over and over. */
-KD_EXPORT int apply_transaction(void *self) __asm__("_ZN7android21SurfaceComposerClient11Transaction5applyEbb");
+KD_EXPORT int apply_transaction(void *self)
+    __asm__("_ZN7android21SurfaceComposerClient11Transaction5applyEbb");
 
 int apply_transaction(void *self) {
     static void *clear;

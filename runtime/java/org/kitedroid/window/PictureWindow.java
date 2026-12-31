@@ -30,6 +30,8 @@ public final class PictureWindow {
             Hidden.field(WindowManagerGlobal.class, "mParams");
     private static final Hidden.Field<WindowManagerGlobal, ArrayList<ViewRootImpl>> ROOTS =
             Hidden.field(WindowManagerGlobal.class, "mRoots");
+    private static final Hidden.Field<ViewRootImpl, WindowManager.LayoutParams> ATTRIBUTES =
+            Hidden.field(ViewRootImpl.class, "mWindowAttributes");
 
     private final Bitmap picture;
     private final Canvas canvas;
@@ -78,8 +80,9 @@ public final class PictureWindow {
                 canvas.drawColor(Color.argb((int) (255 * window.dimAmount), 0, 0, 0));
             }
             view.getLocationOnScreen(at);
-            // A window that throws a shadow draws into a larger layer, with room for it all round.
-            Rect room = window.surfaceInsets;
+            // A window that throws a shadow draws into a larger layer, with room for it all round. Only the
+            // view root's own attributes say how much; those the app gave say none.
+            Rect room = ATTRIBUTES.get(roots.get(i)).surfaceInsets;
             drawn.setDensity(Bitmap.DENSITY_NONE);
             canvas.drawBitmap(drawn, at[0] - room.left, at[1] - room.top, null);
         }

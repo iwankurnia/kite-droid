@@ -68,6 +68,10 @@ def test_a_closed_window_frees_who_waits(program):
     assert "ended" in ask(program, "close")
 
 
+def test_a_window_closes_while_pictures_arrive(program):
+    assert "2000 closed" in ask(program, "close-early", 2000)
+
+
 def test_the_display_says_what_it_can(program):
     colours, names = ask(program, "extensions").splitlines()
     assert colours == "1"  # RGBA, eight bits each

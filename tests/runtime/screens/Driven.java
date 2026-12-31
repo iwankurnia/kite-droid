@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.File;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -71,7 +72,8 @@ public abstract class Driven {
             });
         });
         try {
-            assert done.await(10, TimeUnit.SECONDS) : "the main thread did not come to rest";
+            assert done.await(10, TimeUnit.SECONDS) : "the main thread did not come to rest; it is at "
+                    + Arrays.toString(Looper.getMainLooper().getThread().getStackTrace());
         } catch (InterruptedException error) {
             throw new IllegalStateException(error);
         }

@@ -11,7 +11,11 @@ import re
 import subprocess
 from pathlib import Path
 
+import gi
 import pytest
+
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "build/apps"
@@ -90,6 +94,30 @@ def test_the_first_screen_shows_its_words(app):
         assert result != "ok", f"{app['name']} shows its words now: take `fails` out of known.toml"
     else:
         assert result == "ok", f"{app['name']}: {result}. See build/apps/{app['id']}.png and .log"
+
+
+def alike(one: Path, other: Path) -> float:
+    """How much of two pictures is the same but for the rounding of colours: within 8 of 255."""
+    pictures = []
+    for path in (one, other):
+        picture = GdkPixbuf.Pixbuf.new_from_file(str(path))
+        lines, wide = picture.get_pixels(), picture.get_width() * picture.get_n_channels()
+        rows = [lines[y * picture.get_rowstride() :][:wide] for y in range(picture.get_height())]
+        pictures.append((picture.get_width(), picture.get_n_channels(), b"".join(rows)))
+    (width, channels, first), (other_width, other_channels, second) = pictures
+    assert (width, channels, len(first)) == (other_width, other_channels, len(second))
+    far = {place // channels for place, (a, b) in enumerate(zip(first, second)) if abs(a - b) > 8}
+    return 1 - len(far) * channels / len(first)
+
+
+@pytest.mark.parametrize("app", [app for app in APPS if "fails" not in app], ids=lambda app: app["id"])
+def test_the_chip_draws_what_the_processor_draws(app):
+    without = f"{app['id']}-processor"
+    if without not in runs():
+        pytest.skip("there is no graphics chip here, or its libraries were not found")
+    assert runs()[without]["picture"], f"no picture without the chip. See build/apps/{without}.log"
+    same = alike(RUNS / f"{app['id']}.png", RUNS / f"{without}.png")
+    assert same > 0.99, f"{app['name']}: only {same:.1%} is alike. See build/apps/{app['id']}*.png"
 
 
 def test_the_table():

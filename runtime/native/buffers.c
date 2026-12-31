@@ -1,8 +1,8 @@
 // The memory pictures live in: what Android calls gralloc. A phone's maker supplies it as a service and a
-// library that only Android's vendor side can load; there is none here. libui asks for it through two classes,
-// GraphicBufferAllocator and GraphicBufferMapper. This library is loaded before libui, so the methods below
-// are found instead of libui's. The names are those the C++ compiler gave them; a std::string that is passed
-// by value arrives as a pointer, and nobody here looks at it.
+// library that only Android's vendor side can load; there is none here. libui asks for it through two
+// classes, GraphicBufferAllocator and GraphicBufferMapper. This library is loaded before libui, so the
+// methods below are found instead of libui's. The names are those the C++ compiler gave them; a std::string
+// that is passed by value arrives as a pointer, and nobody here looks at it.
 #include "bridge.h"
 #include "graphics.h"
 
@@ -308,19 +308,22 @@ METHOD(void, allocator_start_2, ALLOCATOR "C2Ev", struct allocator *self) {
     start_allocator(self);
 }
 
-METHOD(int, allocator_allocate, ALLOCATOR "8allocateEjjijmPPK13native_handlePj" STRING "6_11char_traitsIcEENS6_9allocatorIcEEEE",
+METHOD(int, allocator_allocate, ALLOCATOR "8allocateEjjijmPPK13native_handlePj"
+       STRING "6_11char_traitsIcEENS6_9allocatorIcEEEE",
        UNUSED void *self, uint32_t width, uint32_t height, int format, uint32_t layers, uint64_t usage,
        const struct native_handle **into, uint32_t *stride) {
     return allocate(width, height, format, layers, usage, into, stride);
 }
 
-METHOD(int, allocator_allocate_named, ALLOCATOR "8allocateEjjijmPPK13native_handlePjm" STRING "6_11char_traitsIcEENS6_9allocatorIcEEEE",
+METHOD(int, allocator_allocate_named, ALLOCATOR "8allocateEjjijmPPK13native_handlePjm"
+       STRING "6_11char_traitsIcEENS6_9allocatorIcEEEE",
        UNUSED void *self, uint32_t width, uint32_t height, int format, uint32_t layers, uint64_t usage,
        const struct native_handle **into, uint32_t *stride) {
     return allocate(width, height, format, layers, usage, into, stride);
 }
 
-METHOD(int, allocator_allocate_raw, ALLOCATOR "17allocateRawHandleEjjijmPPK13native_handlePj" STRING "6_11char_traitsIcEENS6_9allocatorIcEEEE",
+METHOD(int, allocator_allocate_raw, ALLOCATOR "17allocateRawHandleEjjijmPPK13native_handlePj"
+       STRING "6_11char_traitsIcEENS6_9allocatorIcEEEE",
        UNUSED void *self, uint32_t width, uint32_t height, int format, uint32_t layers, uint64_t usage,
        const struct native_handle **into, uint32_t *stride) {
     return allocate(width, height, format, layers, usage, into, stride);
@@ -411,7 +414,8 @@ METHOD(int, mapper_import_unchecked, MAPPER "22importBufferNoValidateEPK13native
     return import(handle, into);
 }
 
-METHOD(int, mapper_free, MAPPER "10freeBuffer" HANDLE, UNUSED void *self, const struct native_handle *handle) {
+METHOD(int, mapper_free, MAPPER "10freeBuffer" HANDLE,
+       UNUSED void *self, const struct native_handle *handle) {
     return allocator_free(NULL, handle);
 }
 
@@ -506,12 +510,13 @@ ANSWER(mapper_protected, "19getProtectedContent" HANDLE "Pm", uint64_t, 0)
 ANSWER(mapper_fourcc, "20getPixelFormatFourCC" HANDLE "Pj", uint32_t, buffer->fourcc)
 ANSWER(mapper_modifier, "22getPixelFormatModifier" HANDLE "Pm", uint64_t,
        buffer->plain ? no_modifier : kd_whole(buffer->modifier))
-ANSWER(mapper_format, "23getPixelFormatRequested" HANDLE "PNS_8hardware8graphics6common4V1_211PixelFormatE", int,
-       buffer->format)
+ANSWER(mapper_format, "23getPixelFormatRequested" HANDLE "PNS_8hardware8graphics6common4V1_211PixelFormatE",
+       int, buffer->format)
 ANSWER(mapper_dataspace, "12getDataspace" HANDLE "PNS_8hardware8graphics6common4V1_29DataspaceE", int, 0)
 
 // The colours' meaning travels with each picture; nobody here reads it from the buffer.
-METHOD(int, mapper_set_dataspace, MAPPER "12setDataspace" HANDLE "NS_8hardware8graphics6common4V1_29DataspaceE",
+METHOD(int, mapper_set_dataspace,
+       MAPPER "12setDataspace" HANDLE "NS_8hardware8graphics6common4V1_29DataspaceE",
        UNUSED void *self, UNUSED const struct native_handle *handle, UNUSED int dataspace) {
     return OK;
 }

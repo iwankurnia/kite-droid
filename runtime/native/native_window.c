@@ -34,7 +34,10 @@ struct kd_window {
     struct window *native;
     kd_show *show;
     void *receiver;
-    pthread_mutex_t lock;  // guards the pictures
+    // Guards what follows. T91: also held around every call to the reader that takes its lock, so that once
+    // `closing` is set nobody waits for that lock.
+    pthread_mutex_t lock;
+    int closing;
     struct kd_picture pictures[SHOWN_AT_MOST];
 };
 
@@ -78,7 +81,7 @@ static int ready(void) {
 static struct kd_picture *next_picture(struct kd_window *window) {
     struct kd_picture *picture = NULL;
     pthread_mutex_lock(&window->lock);
-    for (int i = 0; i < SHOWN_AT_MOST && picture == NULL; i++)
+    for (int i = 0; i < SHOWN_AT_MOST && picture == NULL && !window->closing; i++)
         if (window->pictures[i].image == NULL) picture = &window->pictures[i];
     if (picture != NULL) {
         void *image = NULL;
@@ -143,16 +146,31 @@ KD_EXPORT void kd_window_resize(struct kd_window *window, int width, int height)
 KD_EXPORT void kd_picture_release(struct kd_picture *picture, int fence) {
     struct kd_window *window = picture->window;
     pthread_mutex_lock(&window->lock);
-    void *image = picture->image;
-    picture->image = NULL;
+    int closing = window->closing;
+    if (!closing) {
+        media.give_back(picture->image, fence);
+        picture->image = NULL;
+    }
     pthread_mutex_unlock(&window->lock);
-    media.give_back(image, fence);
+    if (closing) {
+        // kd_window_close gives the picture back.
+        if (fence >= 0) close(fence);
+        return;
+    }
     // One may have been waiting for this.
     show_what_is_there(window, window->reader);
 }
 
 KD_EXPORT void kd_window_close(struct kd_window *window) {
+    // T91: the reader holds its lock while it waits for the thread that shows. From here on that thread, and
+    // whoever gives a picture back, leaves the reader alone.
+    pthread_mutex_lock(&window->lock);
+    window->closing = 1;
+    pthread_mutex_unlock(&window->lock);
     // Waits for the thread that shows, and frees whoever waits for a buffer.
     media.delete_reader(window->reader);
+    // The buffers have gone back with the reader; what described them has not.
+    for (int i = 0; i < SHOWN_AT_MOST; i++)
+        if (window->pictures[i].image != NULL) media.give_back(window->pictures[i].image, -1);
     free(window);
 }

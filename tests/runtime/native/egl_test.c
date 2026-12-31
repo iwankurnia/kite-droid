@@ -93,7 +93,8 @@ static EGLContext context;
 static void start_egl(void) {
     // What hwui asks for.
     static const int wanted[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
-                                 EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 0, 0x3027 /* caveat */, EGL_NONE,
+                                 EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 0, 0x3027 /* caveat */,
+                                 EGL_NONE,
                                  EGL_STENCIL_SIZE, 8, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_NONE};
     static const int version[] = {0x3098, 3, EGL_NONE};
     int count = 0;
@@ -226,7 +227,8 @@ static void resize(int times) {
         kd_window_resize(seen->window, width, height);
         eglQuerySurface(display, surface, EGL_WIDTH, &now_wide);
         eglQuerySurface(display, surface, EGL_HEIGHT, &now_high);
-        CHECK(now_wide == width && now_high == height, "%d x %d, not %d x %d", now_wide, now_high, width, height);
+        CHECK(now_wide == width && now_high == height, "%d x %d, not %d x %d",
+              now_wide, now_high, width, height);
         draw(0, n, height);
         CHECK(eglSwapBuffers(display, surface), "picture %d", n);
         wait_until(seen, n + 1);
@@ -252,7 +254,8 @@ static void off_screen(void) {
         eglMakeCurrent(display, surfaces[i], surfaces[i], context);
         glReadPixels(8, 0, 1, 1, RGBA, BYTES, &lowest);
         glReadPixels(0, 15, 1, 1, RGBA, BYTES, &uppermost);
-        CHECK(lowest == colour_of(i, 7) && uppermost == mark, "surface %d: %#x and %#x", i, lowest, uppermost);
+        CHECK(lowest == colour_of(i, 7) && uppermost == mark, "surface %d: %#x and %#x",
+              i, lowest, uppermost);
     }
     printf("kept\n");
 }
@@ -295,10 +298,13 @@ static void shared_buffer(void) {
     start_egl();
     EGLSurface surface = eglCreatePbufferSurface(display, config, size);
     eglMakeCurrent(display, surface, surface, context);
-    void *(*client_buffer)(const void *) = (void *(*)(const void *))eglGetProcAddress("eglGetNativeClientBufferANDROID");
+    void *(*client_buffer)(const void *) =
+        (void *(*)(const void *))eglGetProcAddress("eglGetNativeClientBufferANDROID");
     EGLImage (*create)(EGLDisplay, EGLContext, unsigned, void *, const int *) =
-        (EGLImage(*)(EGLDisplay, EGLContext, unsigned, void *, const int *))eglGetProcAddress("eglCreateImageKHR");
-    void (*to_texture)(unsigned, EGLImage) = (void (*)(unsigned, EGLImage))eglGetProcAddress("glEGLImageTargetTexture2DOES");
+        (EGLImage(*)(EGLDisplay, EGLContext, unsigned, void *, const int *))
+            eglGetProcAddress("eglCreateImageKHR");
+    void (*to_texture)(unsigned, EGLImage) =
+        (void (*)(unsigned, EGLImage))eglGetProcAddress("glEGLImageTargetTexture2DOES");
     CHECK(client_buffer && create && to_texture, "a function is missing");
     struct hardware_buffer_wish wish = {.width = 50, .height = 30, .layers = 1, .format = RGBA_8888,
                                         .usage = USED_AS_TEXTURE | USED_AS_TARGET | READ_OFTEN};
@@ -357,6 +363,30 @@ static void *close_soon(void *window) {
     return NULL;
 }
 
+static void give_back(void *receiver, struct kd_picture *picture) {
+    (void)receiver;
+    if (picture->fence >= 0) close(picture->fence);
+    kd_picture_release(picture, -1);
+}
+
+// A window goes while its pictures are on their way, as when an app changes screens. The reader holds its
+// lock until its thread has ended, and that thread may want the same lock.
+static void close_while_showing(int times) {
+    for (int n = 0; n < times; n++) {
+        struct kd_window *opened = kd_window_open(64, 64, give_back, NULL);
+        struct window *window = kd_window_native(opened);
+        window->perform(window, WINDOW_SET_USAGE, (uint64_t)0x33);
+        for (int picture = 0; picture < 3; picture++) {
+            struct locked locked;
+            CHECK(ANativeWindow_lock(window, &locked, NULL) == 0, "window %d", n);
+            CHECK(ANativeWindow_unlockAndPost(window) == 0, "window %d", n);
+        }
+        usleep((unsigned)(n % 50));
+        kd_window_close(opened);
+    }
+    printf("%d closed\n", times);
+}
+
 // Whoever waits for a buffer must not wait for ever when the window goes.
 static void close_while_waiting(void) {
     int count = 0;
@@ -397,6 +427,7 @@ static int run(int argc, char **argv, char **environment) {
     else if (strcmp(what, "shared-buffer") == 0) shared_buffer();
     else if (strcmp(what, "by-processor") == 0) by_processor(count);
     else if (strcmp(what, "close") == 0) close_while_waiting();
+    else if (strcmp(what, "close-early") == 0) close_while_showing(count);
     else if (strcmp(what, "extensions") == 0) extensions();
     else return 2;
     fflush(NULL);

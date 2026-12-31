@@ -2,6 +2,7 @@ package org.kitedroid.window;
 
 import android.graphics.BLASTBufferQueue;
 import android.graphics.Bitmap;
+import android.graphics.HardwareRenderer;
 import android.view.ViewRootImpl;
 import java.nio.ByteBuffer;
 import org.kitedroid.Hidden;
@@ -15,6 +16,9 @@ public final class Layers {
     private static final Hidden.Field<ViewRootImpl, BLASTBufferQueue> QUEUE =
             Hidden.field(ViewRootImpl.class, "mBlastBufferQueue");
 
+    private static final Hidden.Method<HardwareRenderer, Void> OWN_CLOCK =
+            Hidden.method(HardwareRenderer.class, "nSetIsolatedProcess", boolean.class);
+
     private Layers() {}
 
     /**
@@ -24,10 +28,14 @@ public final class Layers {
      */
     public static boolean install() {
         System.load(LIBRARY);
-        int error = replace(BLASTBufferQueue.class);
+        int error = replace(BLASTBufferQueue.class, HardwareRenderer.class);
         if (error != 0) {
             throw new IllegalStateException("Android's window queue did not take our methods: " + error);
         }
+        // T17: the render thread would ask SurfaceFlinger for its frames. Told that it cannot reach the
+        // system, it uses a timer, which runs only while an animation of its own wants the next frame. The
+        // Java side is not told: it would leave out what it knows of the screen.
+        OWN_CLOCK.call(null, true);
         return hasChip();
     }
 
@@ -49,7 +57,7 @@ public final class Layers {
         return picture;
     }
 
-    private static native int replace(Class<BLASTBufferQueue> queue);
+    private static native int replace(Class<BLASTBufferQueue> queue, Class<HardwareRenderer> renderer);
 
     private static native boolean hasChip();
 

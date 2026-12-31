@@ -78,7 +78,7 @@ Proof: Win.java (`session`, `place`, `focus`, `config`)
 **As built** The rules inside `Placement` are Android's own `WindowLayout`, not a copy of them, so its table runs inside Android and not on a plain JVM.
 
 ## M2.4 The graphics driver Android sees
-Status: open
+Status: done
 Needs: M2.1, M2.2, M2.3
 Model: Opus
 Proof: gl_driver.c, gl_stub.c, gralloc.h, Gl.java (`layers`, `blank`)

@@ -48,8 +48,8 @@ $(BUILD)/libkd_graphics.so: $(GRAPHICS) graphics.h bridge.h $(BUILD)/libkd_bridg
 # The name libEGL makes of the property ro.hardware.egl.
 $(BUILD)/libGLES_kitedroid.so: egl_entry.c $(BUILD)/libkd_graphics.so include/bionic.h Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) -Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES):$(BUILD) \
-		$< $(BUILD)/libkd_graphics.so $(LIBC) -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES):$(BUILD) $< $(BUILD)/libkd_graphics.so $(LIBC) -o $@
 
 # Programs for the checks, not part of a build: Android's linker starts them directly (linker64 PROGRAM).
 # -rpath-link: where ld finds what Bionic's libraries themselves need.
@@ -67,7 +67,8 @@ $(BUILD)/test/bridge_test: bridge_test.c bridge.h $(BUILD)/libkd_bridge.so inclu
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID)/system/lib64 -I. $< $(BUILD)/libkd_bridge.so $(LIBC) -o $@
 
 # With Android's own libEGL and libGLESv2, as an app has them.
-$(BUILD)/test/egl_test: egl_test.c graphics.h $(BUILD)/libkd_graphics.so $(BUILD)/libGLES_kitedroid.so include/bionic.h Makefile
+$(BUILD)/test/egl_test: egl_test.c graphics.h $(BUILD)/libkd_graphics.so $(BUILD)/libGLES_kitedroid.so \
+		include/bionic.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -pie -Wl,--dynamic-linker=/system/bin/linker64 \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) -I. $< $(BUILD)/libkd_graphics.so $(BUILD)/libkd_bridge.so \

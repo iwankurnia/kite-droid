@@ -5,6 +5,7 @@ import android.app.Application;
 import android.content.pm.FeatureInfo;
 import android.graphics.Bitmap;
 import android.os.Build;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.ServiceManager;
 import android.util.ArrayMap;
@@ -144,7 +145,7 @@ public final class Main {
         }
         said("picture drawn", begun);
         System.out.printf(Locale.ROOT, "kite-droid: own memory %.1f MB%n", ownMemory());
-        endWhenIdle();
+        System.exit(0);
     }
 
     /** Memory that no other process shares, in MB of 1024 kB, as tools/measure.py counts private dirty. */
@@ -169,8 +170,12 @@ public final class Main {
         System.out.printf(Locale.ROOT, "kite-droid: %s in %.0f ms%n", what, took);
     }
 
-    /** Once what has been left to the main thread is done. */
+    /**
+     * Once what has been left to the main thread is done; or after a second, because an app that shows
+     * something in motion always has a next frame to draw.
+     */
     private static void endWhenIdle() {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> System.exit(0), 1000);
         Looper.myQueue().addIdleHandler(() -> {
             System.exit(0);
             return false;

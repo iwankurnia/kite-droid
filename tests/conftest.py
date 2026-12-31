@@ -49,6 +49,9 @@ def android_environment():
         jar = build.build(Path(folder))
         make = ["make", "--no-print-directory", "-C", str(ROOT / "runtime/native"), f"BUILD={folder}/native"]
         subprocess.run(make, check=True)
+        # As under `kd run`, where they cannot be written: System.load refuses a library that can.
+        for library in Path(folder, "native").glob("*.so"):
+            library.chmod(0o555)
         yield {**os.environ, "CLASSPATH": str(jar), "KD_NATIVE": f"{folder}/native"}
 
 

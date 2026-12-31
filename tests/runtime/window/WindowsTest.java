@@ -51,6 +51,8 @@ public final class WindowsTest extends Driven {
         int dark = Math.round(255 * (1 - dialog[0].getWindow().getAttributes().dimAmount));
         near(Color.rgb(dark, dark, dark), picture.getPixel(300, 900));
         near(Color.rgb(dark, dark, dark), picture.getPixel(300, 250));
+        // The card itself is in the middle too, not only the window around it.
+        equal(edge(picture, 1), 600 - 1 - edge(picture, -1));
         assert Color.red(picture.getPixel(at.centerX(), at.bottom - 40)) > dark + 40 : "a dark dialog";
         on(dialog[0]::dismiss);
         on(() -> equal(true, below.hasWindowFocus()));
@@ -230,6 +232,15 @@ public final class WindowsTest extends Driven {
             }
         }
         return drawn[0];
+    }
+
+    /** Where the white card begins in the middle row, seen from the left (1) or from the right (-1). */
+    private static int edge(Bitmap picture, int step) {
+        int x = step > 0 ? 0 : picture.getWidth() - 1;
+        while (picture.getPixel(x, picture.getHeight() / 2) != Color.WHITE) {
+            x += step;
+        }
+        return x;
     }
 
     private static void near(int wanted, int seen) {

@@ -229,3 +229,11 @@ program shows them. Three measurements of 5 s each: middle value (lowest to high
   An X11 window on a scaled Wayland desktop is enlarged by the desktop: no row is right, and GTK cannot help it.
 - **Offload** happened where the picture lies on whole GTK units (also at 125 %), and not under the title bar at 125 %; GTK then draws the picture itself, without a word.
 - **Torn pictures:** none in 40 looks for each of seven ways (Vulkan, linear and X11 included), with pictures sent while the chip still had some 6 ms of drawing to do. A fault made on purpose was found in 40 of 40, and in 36 of 40 in a second run.
+
+## Android draws with the chip (M2.4)
+
+One Intel laptop, Mesa 25.0.7, `tools/kd test test_layers` and `tools/kd test apps`, 2026-12-31. Nothing was shown on a screen yet.
+
+- **A list of 1,000 lines in a window of 1920 x 1080** that moves 24 pixels a frame: 240 frames, 240 pictures, 98.4 a second. Android's own timer asks for a frame every 10 ms, so that is its limit, not the chip's.
+- **Own memory of an app** at its first screen, chip against processor: Fossify Notes 74 and 54 MB, Markor 83 and 61, KeePassDX 95 and 76, Aegis 78 and 59, AntennaPod 99 and 70, Tasks 94 and 74, NewPipe 99 and 80, Breezy Weather 85 and 65.
+- **Alike within 8 of 255**, chip against processor: 99.82 % (NewPipe) to 100 % (Fossify Notes) of the pixels.

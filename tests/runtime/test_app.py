@@ -129,6 +129,7 @@ def test_every_stage_is_logged_in_order(started):
         "stand-in services",
         "shared settings block",
         "compatibility rules",
+        "graphics",
         "activity thread",
         "screen configuration",
         "mainline modules",
@@ -153,7 +154,7 @@ def test_settings_saved_from_a_second_thread(started):
     assert not [line for line in started.log if "FATAL EXCEPTION" in line]
 
 
-def inside(environment: dict, apk: Path, tests: str, *words: str) -> None:
+def inside(environment: dict, apk: Path, tests: str, *words: str) -> str:
     """Java tests that run inside Android beside the app, in a process of their own."""
     forget()
     command = [sys.executable, "platform/logd.py", "--level", "E", "--", "platform/start.sh"]
@@ -168,6 +169,7 @@ def inside(environment: dict, apk: Path, tests: str, *words: str) -> None:
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr[-6000:]
+    return done.stdout
 
 
 def test_what_android_tells_the_app(java_in_android, hello, tmp_path):
