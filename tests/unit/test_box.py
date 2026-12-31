@@ -118,7 +118,8 @@ def test_it_starts_android_as_the_start_script_does():
 def test_a_scope_takes_the_desktops_environment_away():
     line = box.scope("org.example.app", box.Limits(memory=1000, processes=20))
     assert line[:3] == ["systemd-run", "--user", "--scope"]
-    assert {"--property=MemoryMax=1000", "--property=MemorySwapMax=500", "--property=TasksMax=20"} <= set(line)
+    limits = {"--property=MemoryMax=1000", "--property=MemorySwapMax=500", "--property=TasksMax=20"}
+    assert limits <= set(line)
     assert line[-3:] == ["--", "env", "-i"]
 
 
