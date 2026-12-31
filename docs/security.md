@@ -108,3 +108,23 @@ Ubuntu lets only programs with an AppArmor profile make user spaces. Our package
 `/usr/lib/kite-droid/bwrap` with the profile `packaging/apparmor/kite-droid`, and leaves the system's `bwrap` as it is. `kite-droid doctor` says when the
 profile is missing. The profile gives that one program the right that every program has on Debian, Fedora and Arch, and with it
 anybody who can start it.
+
+## Installing a package
+
+A package file is hostile until proven otherwise.
+
+- The file is copied first, and only the copy is read, checked and installed.
+- `Inspect` reads it in a box without network and without any app's data. What it prints is not believed
+  either: `inspected.py` checks every field, and the icon's chunks and size, without decoding it.
+- Android's own verifier decides about signatures. Whatever cannot be checked is refused.
+- The desktop side reads one thing itself, the outer zip of a bundle (`bundles.py`): names are checked and
+  never used as paths, and sizes are counted while unpacking.
+- Libraries are unpacked and code is compiled in boxes too. Their one writable folder is new and empty;
+  only regular files of the expected names are taken from it.
+- A folder that an app or a box could write is removed by open folders, not by paths (`library.erase`), and a file
+  is looked at only after it was moved out of the box's reach. Otherwise a link put there at the right moment
+  would lead to the person's own files.
+- Each of those boxes has a time limit and a limit on what it may print.
+
+**Not covered:** a tool that has been taken over could fill the disk through its output folder before the
+time is over. Versions are not held back by anything but the installed app's own number.

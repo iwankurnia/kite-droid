@@ -80,7 +80,7 @@ def test_command(tmp_path, monkeypatch, capsys):
     assert cli.main(["--json", "settings"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"settings": {"chip": False}}
     # `--json` after the command too, and a fault is answered the same way.
-    assert cli.main(["install", "x.apk", "--json"]) == 1
+    assert cli.main(["stop", "x", "--json"]) == 1
     assert "not made yet" in json.loads(capsys.readouterr().out)["error"]
     assert cli.main(["run", "../x", "--json"]) == 1
     assert "not an app id" in json.loads(capsys.readouterr().out)["error"]

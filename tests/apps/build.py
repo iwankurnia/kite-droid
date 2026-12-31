@@ -51,7 +51,7 @@ def compile_c(java, source: Path, library: Path) -> None:
 
 
 @functools.cache
-def compiled(name: str) -> dict[str, tuple[zipfile.ZipInfo, bytes]]:
+def compiled(name: str, version: int = 1) -> dict[str, tuple[zipfile.ZipInfo, bytes]]:
     """The parts of the app, by name, not signed yet. Made once: a test may want several packages of them."""
     java = runtime_build()
     for needed in (AAPT2, APKSIG, java.ANDROID, java.R8):
@@ -73,6 +73,9 @@ def compiled(name: str) -> dict[str, tuple[zipfile.ZipInfo, bytes]]:
             str(java.ANDROID),
             "--manifest",
             str(source / "AndroidManifest.xml"),
+            "--version-code",
+            str(version),
+            "--replace-version",
             "--java",
             str(generated),
             "-o",
@@ -101,14 +104,20 @@ def build(
     name: str,
     into: Path,
     manifest: Callable[[bytes], bytes] | None = None,
+    version: int = 1,
+    key: Path | None = None,
+    more: dict[str, bytes] | None = None,
+    signed_name: str | None = None,
+    sign_it: bool = True,
 ) -> Path:
     """The app of tests/apps/`name` as `into`/`name`.apk.
 
     `manifest` may change the compiled manifest before the app is signed: that is how a test gets a package
-    that aapt2 would refuse to make.
+    that aapt2 would refuse to make. `key` is a keystore from `new_key` for packages of one signer; without
+    it each package has a key of its own. `more` adds entries.
     """
     java = runtime_build()
-    parts = compiled(name)
+    parts = compiled(name, version)
     into.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
@@ -123,17 +132,24 @@ def build(
                     room = -begin % PAGE
                     entry.extra = struct.pack("<HHH", 0xD935, room + 2, PAGE) + bytes(room)
                 apk.writestr(entry, manifest(data) if changes else data)
-        signed = into / f"{name}.apk"
+            for extra, data in (more or {}).items():
+                apk.writestr(extra, data)
+        signed = into / f"{signed_name or name}.apk"
         signed.unlink(missing_ok=True)
-        sign(java, work, whole, signed)
+        if sign_it:
+            sign(java, work, whole, signed, key)
+        else:
+            shutil.copy(whole, signed)
     # Read-only, as a phone shows an app its package: Android loads no class from a file it can write (T61).
     signed.chmod(0o444)
     return signed
 
 
-def sign(java, work: Path, unsigned: Path, signed: Path) -> None:
-    """With a key that lives as long as this build: nothing to keep, and nothing that could get out."""
-    keys, password = work / "key.p12", secrets.token_hex(16)
+PASSWORD = secrets.token_hex(16)
+
+
+def new_key(keys: Path, who: str = "kite-droid test") -> Path:
+    """A throwaway key in `keys`, for as long as the tests that made it run."""
     keytool = [
         "keytool",
         "-genkeypair",
@@ -142,7 +158,7 @@ def sign(java, work: Path, unsigned: Path, signed: Path) -> None:
         "-storetype",
         "PKCS12",
         "-storepass",
-        password,
+        PASSWORD,
         "-alias",
         "test",
         "-keyalg",
@@ -152,19 +168,51 @@ def sign(java, work: Path, unsigned: Path, signed: Path) -> None:
         "-validity",
         "3650",
         "-dname",
-        "CN=kite-droid test",
+        f"CN={who}",
     ]
     # It tells of every key it makes: only its complaints are of interest.
     made = subprocess.run(keytool, capture_output=True, text=True, check=False)
     if made.returncode:
-        raise java.Problem(f"keytool made no key: {made.stdout}{made.stderr}")
+        raise runtime_build().Problem(f"keytool made no key: {made.stdout}{made.stderr}")
+    return keys
+
+
+def sign(java, work: Path, unsigned: Path, signed: Path, key: Path | None = None) -> None:
+    """With a key that lives as long as this build, unless one is given."""
+    keys = key or new_key(work / "key.p12")
     classes = work / "sign"
     javac = ["javac", "-Xlint:all", "-Werror", "-d", str(classes), "-classpath", str(APKSIG)]
     java.run(*javac, str(APPS / "Sign.java"))
     partial = signed.with_suffix(".partial")
     classpath = f"{APKSIG}:{classes}"
-    java.run("java", "-classpath", classpath, "Sign", str(keys), password, str(unsigned), str(partial))
+    java.run("java", "-classpath", classpath, "Sign", str(keys), PASSWORD, str(unsigned), str(partial))
     shutil.move(partial, signed)
+
+
+def build_split(split: str, package: str, into: Path, key: Path, version: int = 1) -> Path:
+    """A split with a manifest and nothing else, as a density or language split of a bundle may be."""
+    java = runtime_build()
+    into.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as folder:
+        work = Path(folder)
+        aapt2 = work / "aapt2"
+        with zipfile.ZipFile(AAPT2) as tools:
+            aapt2.write_bytes(tools.read("aapt2"))
+        aapt2.chmod(0o755)
+        manifest = work / "AndroidManifest.xml"
+        manifest.write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android"'
+            f' package="{package}" split="{split}" android:versionCode="{version}">'
+            '<uses-sdk android:minSdkVersion="37" android:targetSdkVersion="37"/>'
+            '<application android:hasCode="false"/></manifest>'
+        )
+        linked = work / "linked.apk"
+        link = [str(aapt2), "link", "-I", str(java.ANDROID), "--manifest", str(manifest)]
+        java.run(*link, "-o", str(linked))
+        signed = into / f"{split}.apk"
+        signed.unlink(missing_ok=True)
+        sign(java, work, linked, signed, key)
+    return signed
 
 
 def main(words: list[str]) -> int:

@@ -4,11 +4,11 @@ package org.kitedroid.start;
 public final class BadPackage extends Exception {
     private static final long serialVersionUID = 1;
 
-    BadPackage(String why) {
+    public BadPackage(String why) {
         super(why);
     }
 
-    BadPackage(String why, Throwable cause) {
+    public BadPackage(String why, Throwable cause) {
         super(why, cause);
     }
 }

@@ -154,6 +154,11 @@ public final class AppStart {
         }
     }
 
+    /** Android's package service as this process has it, for reading a package without starting it. */
+    public Context systemContext() {
+        return thread.getSystemContext();
+    }
+
     /** The activities of the app, from the moment it is bound. */
     /** The window service's side of the process. */
     public WindowSession windows() {

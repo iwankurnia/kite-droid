@@ -159,6 +159,8 @@ of their group with the next free number, and never reuse a number.
 - **T106 The box's first process is `bwrap`, and the app reads it.** `/proc/1/environ` and `/proc/1/cmdline` hold what bubblewrap was started with, whatever `--clearenv` says. Give it an empty environment, and its words through `--args`.
 - **T107 `RLIMIT_DATA` is no wall.** Memory laid over a reserved place (`mmap` with `MAP_FIXED`) is not counted, and Android's allocator does just that. Only a control group limits memory.
 - **T108 `strace` holds bubblewrap's pipes open too**, so whoever waits for the end of `--info-fd` waits for ever. Read until the message is complete.
+- **T109 Android's package parsers ask services even to look at a file.** `ParseTypeImpl.forDefaultParsing` calls the service manager and ends in `ParcelFormatException: Not enough data` where no stand-in services are in place. `AppStart.prepare` first.
+- **T110 A file the box wrote may be anything.** A link, a pipe, a device name: take only regular files of expected names, open with `O_NOFOLLOW | O_NONBLOCK`, and remove a folder a box wrote with `library.erase`, which gives itself the rights the box took away.
 
 ## Changes within Android 17
 

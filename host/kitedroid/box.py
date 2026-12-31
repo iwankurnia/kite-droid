@@ -51,8 +51,10 @@ RUNTIME = (
 )
 
 # The app's own folder has these in it; the app sees them, and never the folder they lie in, so it cannot
-# replace one by a link. `lib` goes when packages are installed before they start (M3.3).
-DATA = {"user": "/data/user/0", "user_de": "/data/user_de/0", "lib": "/data/app-lib"}
+# replace one by a link.
+DATA = {"user": "/data/user/0", "user_de": "/data/user_de/0"}
+# The one folder outside its own that a box of ours may write, for installing (toolbox.py).
+OUTPUT = "/data/out"
 
 DEVICES = ("null", "zero", "random", "urandom")
 # What is in the box's memory and not on a disk may take this much.
@@ -122,6 +124,8 @@ class Box:
     # The app's own socket of the desktop's side.
     link: Path | None = None
     chip: Chip | None = None
+    # Only for our own tools, never for an app: a folder that may be written, at OUTPUT.
+    output: Path | None = None
     limits: Limits = Limits()
     settings: Mapping[str, str] = field(default_factory=dict)
 
@@ -183,6 +187,8 @@ def _data(box: Box) -> list[str]:
         words += ["--ro-bind", str(file), f"{box.package_folder}/{name}"]
     for name, place in DATA.items():
         words += ["--bind", str(box.data / name), f"{place}/{box.app}"]
+    if box.output:
+        words += ["--bind", str(box.output), OUTPUT]
     return words
 
 

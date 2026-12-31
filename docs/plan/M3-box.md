@@ -53,7 +53,7 @@ Proof: scripts/box.sh, scripts/ap.sh
 - the ten apps still open; start time grows by less than 50 ms
 
 ## M3.3 Installing a package
-Status: open
+Status: done
 Needs: M3.2
 Model: Sonnet, then review
 Proof: scripts/install2.sh, Packages.java

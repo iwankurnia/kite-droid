@@ -97,7 +97,8 @@ sha256 = "3d39b9c944dccde9de0a6fc821fa10a3664620cf05f724207c354ee7220b22c2"
 signer = "e216fc386c327ec88d056026f1dea27be2bc3f9d7ee956e4361c4b64ec459fe9"
 # The words are those of its first screen on a phone, which asks for the world map (its own resources).
 words = ["Before you start using the app", "download the world overview map"]
-fails = "its native library is compressed in the package, and nothing unpacks it until M3 installs apps"
+# Installing unpacks it; this test starts the file itself until M3.4.
+fails = "its native library is compressed in the package, and only an installed app has it unpacked"
 
 [[app]]
 name = "Breezy Weather"
@@ -118,4 +119,5 @@ size = 30563544
 sha256 = "c75508dc99cedf46a9b9158ca3210e88e8d25ff63956ac19ce1025dc54d2f0f1"
 signer = "92a8d7a96447565aed749b12b03251842d65a7354ba67dc2443f4224d772f61c"
 words = ["Enter the Dungeon"]
-fails = "its native library is compressed in the package, and nothing unpacks it until M3 installs apps"
+# Installing unpacks it; this test starts the file itself until M3.4.
+fails = "its native library is compressed in the package, and only an installed app has it unpacked"

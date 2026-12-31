@@ -95,7 +95,7 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **Buffers go back only when the desktop says `released`,** which is as of the last `present` it received. All fences of a present are joined into one file, so none can be lost. Settles both notes from review.
 - **Riskiest:** (1) the helper takes a buffer as read two ticks after it left the picture (T100). It is a rule of thumb, held up by the kernel's own waiting on the buffer; no proof that the chip is done. (2) `keep_pace` and `say_ready` in `layers.c`: they stand between a drawing thread, the main thread and Android's locks (T99, T101). (3) `InnerSurfaces` pairs a surface's place with the window's picture by the number that `positionChanged` gives; a wrong pair shows as one frame out of step.
 - T18's fixed place is not used: `layers.c` asks for the field `Surface.mNativeObject` by name, and the start stops when it is gone.
-- **Shattered Pixel Dungeon and Organic Maps** compress their libraries, and nothing unpacks them before M3.3. With the libraries stored (repackaged for a trial, not kept), both opened: the game's title and its introduction are drawn right, without sound or music (M5). Organic Maps stops at its request for the world map, so **its map view was not seen**. That is why M2.7 says "doing"; look again once M3.3 installs apps and there is a network.
+- **Shattered Pixel Dungeon and Organic Maps** compress their libraries, which only installing unpacks (M3.3). With the libraries stored (repackaged for a trial, not kept), both opened: the game's title and its introduction are drawn right, without sound or music (M5). Organic Maps stops at its request for the world map, so **its map view was not seen**. That is why M2.7 says "doing"; look again once M3.3 installs apps and there is a network.
 - **For M3.2:** the box has a network namespace of its own too. Raise `net.unix.max_dgram_qlen` in it, or log lines get lost (T6).
 - An app that goes on animating while hidden is woken ten times a second for the first minute and once a second after it, until it is seen (M2.8; `FrameClock`)
 
@@ -126,15 +126,24 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **`kd`'s containers changed:** those with Android have the capability `SETFCAP` (to map 10100), those where boxes are made also `unmask=ALL` (to give a box its own `/proc`). Podman's words; real Docker would want `systempaths=unconfined`.
 - **Start time:** 46 ms more than without the box; the limit is 50 ([MEASUREMENTS.md](MEASUREMENTS.md)).
 - **A box failed to start once**, in the first full run and not explained: in `test_no_other_process_is_seen_or_reached`, in the case *without* a process space of its own, bubblewrap ended before the box was ready. What bubblewrap said was not kept then; the tests print it now. It did not come back in some 1,450 starts under load, 640 of them of the real box. If it does, read that output first
-- **For M3.3:** a package is shown as `Box.package`, names under `/data/app/<id>`; drop `lib` from `box.DATA` once libraries are unpacked at the install. **For M3.4:** call `box.start` from a thread that lives as long as the app, hand `Running.log` to `logd.Listener`, and give `stdout` a pipe or file. **For M3.6:** the box has only `lo`; the filter allows IPv4, IPv6 and netlink for routes.
+- **For M3.4:** call `box.start` from a thread that lives as long as the app, hand `Running.log` to `logd.Listener`, and give `stdout` a pipe or file. **For M3.6:** the box has only `lo`; the filter allows IPv4, IPv6 and netlink for routes.
 - **Tried by hand on the laptop, outside a container** (2027-01-01, a shell in the box, no window): the systemd scope holds the box to its memory, swap and processes, a box over its memory is ended and gone in 0.05 s, and the host name is `localhost`. No test covers it: engines have no systemd and refuse the name
 - **Not tried, because it means something only outside a container:** Ubuntu with its AppArmor limit (the profile's syntax was checked with Ubuntu 24.04's own parser), a graphics chip other than Intel's
+
+## Installing (M3.3)
+
+- `kite-droid install FILE [--yes]`, `list`, `info`, `remove`. `install.py` is the flow and the rules, `toolbox.py` runs `Inspect` and dex2oat each in a box, `inspected.py` checks what `Inspect` says, `bundles.py` reads the outer zip and picks the parts, `library.py` keeps the versions on disk.
+- **On disk:** `apps/<id>/versions/<name>/` (base.apk, split_N.apk, lib/x86_64/, oat/x86_64/, info.json, icon.png), with the links `current` and `previous`; data in `apps/<id>/data/`. `library.package_files` gives what the box shows under `/data/app/<id>`, and `Main --app /data/app/<id>` starts the folder, splits included.
+- **For M3.4:** start from `library.package_files`, then call `Library.started(id)`, which drops the old version. Nothing rolls back to `previous` yet when a new version does not start. `info.json` has `android`, the digest of the prepared parts: compile again when it differs. `list`'s label is in the language of the time of installing.
+- **Where Android's parts are** for the real command is my choice, not the plan's: `paths.android` with `system/`, `apex/`, `prepared/`, `kite-droid.jar`, `native/`. Nothing puts them there yet (M3.7, M10). The command has not been run for real outside the tests.
+- A debug-key package is installed with a warning; an unsigned one is refused. A proven key change counts only where the old key's lineage allows access to installed data.
+- `kd test` has a part "installing", in a container with boxes and a 12 MB disk at `/tiny` for the full-disk test.
 
 ## Next
 
 - Run `tools/plan.py next`
 - **What runs today:** `platform/start.sh` starts Android in the test container, `python3 -m kitedroid.daemon --app SOCKET ID TITLE` is the desktop's side, and `tools/boxed.py` starts an app in its box beside it (`tests/desk/test_app_window.py` `open_app`). `kite-droid run` has to do both, sealed off
-- **For M3.3:** unpack those libraries, then look at Organic Maps' map view, which keeps M2.7 "doing"
+- **M2.7 stays "doing":** installed, Organic Maps loads its library and draws its first screen, "Download the world overview map". The map view is behind that download, which the box cannot make (no network until M3.6).
 - **M8 (memory) is skipped for now**, on the owner's word; **M9 follows M7**
 
 ## Waiting for the owner
@@ -154,7 +163,7 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **Back on the first screen closes it.** Android 12 moves the launcher's screen to the back instead; what Back does on a desktop is M2's to decide
 - **Services, receivers and pending intents** are not there: with the last screen the app ends, whatever else it wanted to do (M7). K-9 Mail's first launch waits for one
 - **One wake-up every 30 s while a screen is open**, from a thread of Android's tracing (`TracingMuxer`) that looks for a tracing service there is none of; most likely started by ProtoLog
-- **Compressed native libraries are not unpacked** (Organic Maps stops there; M3), and `uses-library` is not filled in (`sharedLibraryFiles`)
+- **Compressed native libraries are unpacked only by installing**; `kd run APP.apk` and the apps test start the file itself. `uses-library` is not filled in (`sharedLibraryFiles`)
 - **Under `kd run` some twenty error lines `Found user/group name ... in '/etc/passwd'`** appear: Bionic reads the container's file. The box has none
 - **`api.txt` holds what our code calls, not what it overrides or has to implement.** Handlers are checked against the running interfaces at every start (M1.4). Other overrides (`Binder.queryLocalInterface`) and callbacks are not
 - **Every read of a setting logs an error** (`Failed to find provider info for settings`): the activity service gives no provider yet (M7; M1.6 did not include it). Opening a screen reads some twenty. Android answers with the default
@@ -202,3 +211,4 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** M2.8: `TextInput.java`, `Pointer.java`, `InputMethodHandler`, `entry.py`, `theme.py`, `test_text.py`; title, cursor, field and `background` messages with their checks; hover; the slower clock for a long-hidden app. An unfinished composed letter stayed beside the finished one (`´é`): GTK empties the composing before it commits, so an empty one now removes it.
 - **2026-12-31** M3.1: `host/kite-droid`, `cli.py`, `paths.py`, `settings.py`, `doctor.py`, `doctor_check.py`. A portal without a desktop backend offers none of the interfaces we use, so `doctor` tells "no service" from "offers none".
 - **2027-01-01** M3.2: the box. 37 checks from inside. Each way out was also tried with its protection taken away, and then worked; only the lists of devices and `/sys` files, the empty network and the user, process, network and mount spaces' numbers were compared without that. Eleven real apps start in it; nothing had to be allowed for one app alone. The start grew by 46 ms, about a third of it from showing 88 files of the desktop's libraries one by one. Text recognition now gets one thread in tests (`tests/conftest.py`): its own threads had made a desktop test run out of time twice.
+- **2027-01-01** M3.3: installing. The ten real apps and our own install in boxes; a broken, changed, unsigned, foreign, older or ARM-only package, a full disk and a killed installer leave the old version starting. M2.7 stays open: the map view needs a download.

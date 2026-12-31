@@ -32,7 +32,7 @@ import org.xmlpull.v1.XmlPullParserException;
  * Reads a package file as Android would, and says where its app lives here. Everything in the file is from
  * outside: nothing of it is used before it is checked.
  */
-final class PackageReader {
+public final class PackageReader {
     private static final long FLAGS = PackageManager.GET_ACTIVITIES
             | PackageManager.GET_RECEIVERS
             | PackageManager.GET_SERVICES
@@ -57,16 +57,13 @@ final class PackageReader {
 
     private PackageReader() {}
 
+    /** An installed app is a folder with base.apk and its splits; a single package is a file. */
     static InstalledApp read(PackageManager packages, File apk) throws BadPackage {
-        lookInto(apk);
-        Parsed parsed = parse(packages, apk);
+        File base = apk.isDirectory() ? new File(apk, "base.apk") : apk;
+        Parsed parsed = checked(packages, apk, base);
         PackageInfo info = parsed.info();
         String name = info.packageName;
-        if (name == null || name.length() > LONGEST || !NAME.matcher(name).matches()) {
-            // Not quoted: whatever is in it would go to the terminal.
-            throw new BadPackage("its package name is not one that an app may have");
-        }
-        place(info.applicationInfo, name, apk);
+        place(info.applicationInfo, name, base);
         ComponentInfo[][] kinds = {info.activities, info.receivers, info.services, info.providers};
         for (ComponentInfo[] parts : kinds) {
             for (ComponentInfo part : parts == null ? new ComponentInfo[0] : parts) {
@@ -74,6 +71,22 @@ final class PackageReader {
             }
         }
         return InstalledApp.of(info, parsed.filters());
+    }
+
+    /** What Android's parser says of a package, with its signature verified. Nothing is placed. */
+    public static PackageInfo inspect(PackageManager packages, File apk) throws BadPackage {
+        return checked(packages, apk, apk).info();
+    }
+
+    private static Parsed checked(PackageManager packages, File apk, File base) throws BadPackage {
+        lookInto(base);
+        Parsed parsed = parse(packages, apk);
+        String name = parsed.info().packageName;
+        if (name == null || name.length() > LONGEST || !NAME.matcher(name).matches()) {
+            // Not quoted: whatever is in it would go to the terminal.
+            throw new BadPackage("its package name is not one that an app may have");
+        }
+        return parsed;
     }
 
     /**
@@ -123,7 +136,12 @@ final class PackageReader {
                         activity.getIntents().stream().map(ParsedIntentInfo::getIntentFilter).toList());
             }
             return new Parsed(info, filters);
-        } catch (PackageParserException | RuntimeException error) {
+        } catch (PackageParserException error) {
+            if (error.error == PackageManager.INSTALL_PARSE_FAILED_NO_CERTIFICATES) {
+                throw new BadPackage("it is not signed, or was changed after it was signed", error);
+            }
+            throw new BadPackage(unreadable, error);
+        } catch (RuntimeException error) {
             // Android's parser catches what it expects; a file made to upset it can do other things.
             throw new BadPackage(unreadable, error);
         }
@@ -164,8 +182,10 @@ final class PackageReader {
         app.uid = InstalledApp.UID;
         app.dataDir = app.credentialProtectedDataDir = "/data/user/0/" + name;
         app.deviceProtectedDataDir = "/data/user_de/0/" + name;
-        // Nothing is put there yet: libraries are loaded from inside the package.
-        app.nativeLibraryDir = app.nativeLibraryRootDir = "/data/app-lib/" + name;
+        // An installed app has its libraries unpacked beside it; else they are loaded from inside it.
+        File unpacked = new File(apk.getParentFile(), "lib/" + Build.SUPPORTED_ABIS[0]);
+        app.nativeLibraryDir = app.nativeLibraryRootDir =
+                unpacked.isDirectory() ? unpacked.getPath() : "/data/app-lib/" + name;
         app.primaryCpuAbi = Build.SUPPORTED_ABIS[0];
         if (app.processName == null) {
             app.processName = name;

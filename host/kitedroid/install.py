@@ -1,0 +1,226 @@
+"""`kite-droid install`: copies the package, has it checked in a box, applies the rules, prepares it beside
+the old version and swaps. Whatever goes wrong, the old version stays as it was."""
+
+import contextlib
+import errno
+import json
+import os
+import shutil
+import stat
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import bundles, inspected
+from .library import Library
+from .paths import Problem
+from .toolbox import Toolbox
+
+# What a package file may be.
+LARGEST_FILE = 4 * 1024**3
+# What its unpacked libraries and prepared code may be.
+LARGEST_MADE = 2 * 1024**3
+ABI = "x86_64"
+PIECE = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Summary:
+    """What the person is shown before installing."""
+
+    app: str
+    label: str
+    version_name: str
+    version_code: int
+    # "new app", "the same as the installed one" or "a new key, handed on by the installed one".
+    signer: str
+    fingerprint: str
+    debug_key: bool
+    permissions: tuple[str, ...]
+    old_version_name: str | None
+
+
+def install(file: Path, library: Library, toolbox: Toolbox, confirm: Callable[[Summary], bool]) -> str | None:
+    """Installs the package in `file`. The app's id, or None where `confirm` said no."""
+    try:
+        with library.locked():
+            library.clean()
+            with library.incoming() as work:
+                return _install(file, library, toolbox, confirm, work)
+    except OSError as error:
+        if error.errno in (errno.ENOSPC, errno.EDQUOT):
+            raise Problem("there is not enough room on the disk to install this app") from None
+        raise Problem(f"installing failed: {error.strerror or error}") from None
+    except Problem:
+        if shutil.disk_usage(library.apps).free < PIECE:
+            raise Problem("there is not enough room on the disk to install this app") from None
+        raise
+
+
+def _install(file, library, toolbox, confirm, work: Path) -> str | None:
+    # What is checked is what is installed: from here on only the copy is read.
+    copy = work / "file"
+    _copy(file, copy)
+    if bundles.is_package(copy):
+        apks = [copy]
+    else:
+        (work / "parts").mkdir()
+        apks = bundles.unpack(copy, work / "parts")
+    out = work / "said"
+    out.mkdir()
+    said = toolbox.inspect(apks, out)
+    chosen = bundles.choose(list(said.parts), toolbox.language)
+    base = next(n for n in chosen if said.parts[n].split is None)
+    app = said.parts[base]
+    _check_parts(said, chosen)
+    if said.app is None:
+        raise Problem(inspected.BROKEN)
+    if said.app.min_sdk > said.runtime_sdk:
+        raise Problem("this app needs a newer Android than kite-droid has")
+    old = library.info(app.package) if library.current(app.package) else None
+    signer = _check_update(old, app)
+    summary = Summary(
+        app.package,
+        said.app.label or app.package,
+        said.app.version_name,
+        app.version_code,
+        signer,
+        app.signers[0],
+        app.debug_key,
+        said.app.permissions,
+        old["version_name"] if old else None,
+    )
+    if not confirm(summary):
+        return None
+    made = work / "made"
+    made.mkdir()
+    files = _place(apks, chosen, base, said, made)
+    if ABI in {abi for n in chosen for abi in said.parts[n].abis}:
+        _unpack(toolbox, files, work, made)
+    _compile(toolbox, app.package, made, work)
+    _write_info(made, summary, said, base, toolbox)
+    _write_icon(out, made)
+    library.add(app.package, made)
+    return app.package
+
+
+def _copy(file: Path, into: Path) -> None:
+    try:
+        fd = os.open(file, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as error:
+        raise Problem(f"{file} cannot be opened: {error.strerror}") from None
+    with open(fd, "rb") as source:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Problem(f"{file} is not a file")
+        left = LARGEST_FILE
+        with into.open("xb") as target:
+            while piece := source.read(PIECE):
+                left -= len(piece)
+                if left < 0:
+                    raise Problem("this package is refused: it is larger than an app may be")
+                target.write(piece)
+
+
+def _check_parts(said: inspected.Said, chosen: list[int]) -> None:
+    """One app, and code this computer runs. Judged over all parts, not only the chosen."""
+    parts = [said.parts[n] for n in chosen]
+    first = parts[0]
+    for part in parts:
+        same = (part.package, part.version_code, set(part.signers))
+        if same != (first.package, first.version_code, set(first.signers)):
+            raise Problem("this package is refused: its parts are not of one app, version and signer")
+    abis = {abi for part in said.parts for abi in part.abis}
+    if abis and ABI not in abis:
+        if any(abi.startswith("arm") for abi in abis):
+            raise Problem(
+                "this app is made only for ARM processors. It needs the ARM translator, which kite-droid"
+                " does not have yet (M12)."
+            )
+        raise Problem("this app has no code for this computer's processor (64-bit x86)")
+
+
+def _check_update(old: dict | None, app: inspected.Part) -> str:
+    if old is None:
+        return "new app"
+    was = set(old["signers"])
+    if was == set(app.signers):
+        signer = "the same as the installed one"
+    elif len(was) == 1 and len(app.signers) == 1 and was <= set(app.past_signers):
+        signer = "a new key, handed on by the installed one"
+    else:
+        raise Problem(
+            "this package is signed by somebody else than the installed app, so it cannot replace it."
+            f" `kite-droid remove {app.package}` removes the app and its data; then this can be installed."
+        )
+    if app.version_code < old["version_code"]:
+        raise Problem(
+            f"version {app.version_code} is older than the installed {old['version_code']}; apps are not"
+            " taken back to an older version"
+        )
+    return signer
+
+
+def _place(apks, chosen, base, said, made: Path) -> list[Path]:
+    """base.apk and split_N.apk, read-only: Android loads no code from a file it can write (T61)."""
+    files = []
+    for number in chosen:
+        name = "base.apk" if number == base else f"split_{number}.apk"
+        apks[number].rename(made / name)
+        (made / name).chmod(0o444)
+        files.append(made / name)
+    return files
+
+
+def _take(folder: Path, names, into: Path) -> None:
+    """Moves what a box made, if it is what was asked for: regular files of the expected names, not too
+    much of them."""
+    total = 0
+    into.mkdir(parents=True, exist_ok=True)
+    for name in sorted(os.listdir(folder)):
+        # Moved first and looked at then: where it is now, nothing left of the box can exchange it.
+        path = into / name
+        (folder / name).rename(path)
+        about = path.lstat()
+        total += about.st_size
+        if not stat.S_ISREG(about.st_mode) or not names(name) or total > LARGEST_MADE:
+            raise Problem(inspected.BROKEN)
+        path.chmod(0o444)
+
+
+def _unpack(toolbox: Toolbox, files: list[Path], work: Path, made: Path) -> None:
+    out = work / "libraries"
+    out.mkdir()
+    toolbox.unpack(files, out)
+    _take(out, lambda n: n.startswith("lib") and n.endswith(".so"), made / "lib" / ABI)
+
+
+def _compile(toolbox: Toolbox, app: str, made: Path, work: Path) -> None:
+    out = work / "code"
+    out.mkdir()
+    toolbox.compile(app, made / "base.apk", out)
+    _take(out, lambda n: n in ("base.odex", "base.vdex"), made / "oat" / ABI)
+
+
+def _write_info(made: Path, summary: Summary, said, base: int, toolbox: Toolbox) -> None:
+    info = {
+        "id": summary.app,
+        "label": summary.label,
+        "version_name": summary.version_name,
+        "version_code": summary.version_code,
+        "signers": list(said.parts[base].signers),
+        "debug_key": summary.debug_key,
+        "permissions": list(summary.permissions),
+        "features": list(said.app.features),
+        "target_sdk": said.app.target_sdk,
+        # The prepared code belongs to this Android: it is made again for another.
+        "android": toolbox.parts.version,
+    }
+    (made / "info.json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+
+
+def _write_icon(out: Path, made: Path) -> None:
+    with contextlib.suppress(FileNotFoundError):
+        fd = os.open(out / "icon.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(fd, "rb") as file:
+            data = file.read(inspected.ICON_BYTES + 1)
+        (made / "icon.png").write_bytes(inspected.check_icon(data))

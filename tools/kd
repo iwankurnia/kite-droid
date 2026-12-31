@@ -136,7 +136,8 @@ class Engine:
         processes have its `/proc` only where nothing of the present one is covered up, and an engine covers
         some of it. The process in the container stays without rights: what is uncovered is what every
         program of the person's sees."""
-        return ["--security-opt", "unmask=ALL"]
+        # The small disk is for seeing that installing into a full one changes nothing.
+        return ["--security-opt", "unmask=ALL", "--tmpfs", "/tiny:size=12m,mode=1777"]
 
     def prepare_command(self, image: str, root: Path) -> list[str]:
         """For platform/prepare.py: it sees the repository, and may write cache/prepared alone."""
@@ -598,7 +599,8 @@ def test(arguments: argparse.Namespace) -> int:
     # They take longest, so they have a container to themselves.
     apps = "tests/runtime/test_app.py"
     escapes = "tests/runtime/test_box_escape.py"
-    others = ["tests/runtime", f"--ignore={apps}", f"--ignore={escapes}"]
+    installs = "tests/runtime/test_inspect.py"
+    others = ["tests/runtime", f"--ignore={apps}", f"--ignore={escapes}", f"--ignore={installs}"]
     tests = [
         Part(
             "tests",
@@ -616,6 +618,8 @@ def test(arguments: argparse.Namespace) -> int:
             RENDER_NODE.exists(),
         ),
         Part("app tests", [*pytest, apps, *pick], android),
+        # It installs apps into boxes; a container of its own, as it takes a while.
+        Part("installing", [*pytest, installs, *pick], "box" if ANDROID_SYSTEM.is_dir() else "build"),
         # The chip is there to see that the box shows no more of it than it should.
         Part(
             "ways out of the box",
