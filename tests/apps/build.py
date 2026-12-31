@@ -8,6 +8,7 @@ import functools
 import importlib.util
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,10 @@ APPS = ROOT / "tests/apps"
 # From `tools/kd fetch` (platform/pins.toml).
 AAPT2 = ROOT / "cache/downloads/aapt2.jar"
 APKSIG = ROOT / "cache/downloads/apksig.jar"
+ANDROID_LIBRARIES = ROOT / "cache/android/system/lib64"
+BIONIC = ROOT / "cache/android/apex/com.android.runtime/lib64/bionic"
+# Android maps a library straight out of the package, so it starts on a page there.
+PAGE = 16384
 
 
 def runtime_build():
@@ -28,6 +33,21 @@ def runtime_build():
     module = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(module)
     return module
+
+
+def compile_c(java, source: Path, library: Path) -> None:
+    """An app's native code, for Bionic and with no NDK, as runtime/native/Makefile does it for ours."""
+    found = subprocess.run(["gcc", "-print-file-name=include"], capture_output=True, text=True, check=True)
+    # GCC's own headers and those we wrote: no glibc header can be found.
+    headers = ["-nostdinc", "-isystem", found.stdout.strip(), "-I", str(ROOT / "runtime/native/include")]
+    flags = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-fno-stack-protector"]
+    flags += ["-U_FORTIFY_SOURCE", "-fPIC", "-fvisibility=hidden", "-shared", "-nostdlib"]
+    linker = f"-Wl,--hash-style=both,-z,max-page-size={PAGE},-z,defs,-soname,{library.name}"
+    beside = f"-Wl,-rpath-link,{BIONIC}:{ANDROID_LIBRARIES},--allow-shlib-undefined"
+    libraries = [ANDROID_LIBRARIES / "libandroid.so", ANDROID_LIBRARIES / "libnativewindow.so"]
+    libraries += [ANDROID_LIBRARIES / "liblog.so", BIONIC / "libc.so"]
+    command = ["gcc", *flags, *headers, linker, beside, *map(str, sorted(source.glob("*.c")))]
+    java.run(*command, *map(str, libraries), "-o", str(library))
 
 
 @functools.cache
@@ -69,6 +89,11 @@ def compiled(name: str) -> dict[str, tuple[zipfile.ZipInfo, bytes]]:
             found = {entry.filename: (entry, parts.read(entry)) for entry in parts.infolist()}
         with zipfile.ZipFile(work / "dex.jar") as dex:
             found["classes.dex"] = (zipfile.ZipInfo("classes.dex"), dex.read("classes.dex"))
+        if (source / "native").is_dir():
+            library = work / f"lib{name}.so"
+            compile_c(java, source / "native", library)
+            packed = zipfile.ZipInfo(f"lib/x86_64/{library.name}")
+            found[packed.filename] = (packed, library.read_bytes())
         return found
 
 
@@ -91,7 +116,13 @@ def build(
         with zipfile.ZipFile(whole, "w") as apk:
             for entry, data in parts.values():
                 changes = manifest and entry.filename == "AndroidManifest.xml"
-                apk.writestr(copy.copy(entry), manifest(data) if changes else data)
+                entry = copy.copy(entry)
+                if entry.filename.endswith(".so"):
+                    # Android's own field for this: what to align to, then room. The signer reads it.
+                    begin = apk.fp.tell() + 30 + len(entry.filename.encode()) + 6
+                    room = -begin % PAGE
+                    entry.extra = struct.pack("<HHH", 0xD935, room + 2, PAGE) + bytes(room)
+                apk.writestr(entry, manifest(data) if changes else data)
         signed = into / f"{name}.apk"
         signed.unlink(missing_ok=True)
         sign(java, work, whole, signed)

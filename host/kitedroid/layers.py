@@ -1,7 +1,8 @@
 """An app's layers on the screen, one over the other, and their buffers on the way back.
 
 The app draws into a buffer again only after `released`. So a buffer is turned into a texture when it is
-first shown, and given back when GTK has dropped every texture of it.
+first shown, and given back when nothing reads that texture any more: when GTK has dropped it, or a while
+after it left the screen (T100).
 """
 
 import math
@@ -35,6 +36,9 @@ class Held:
         self.about = message
         self.textures = 0
         self.waits = 0  # pictures waiting for their fence that will show it
+        self.lent = False  # the app has sent it and not got it back
+        self.read = False  # GTK or the desktop may still look into it
+        self.shows = 0  # how many times it came to the screen
         self.forgotten = False
         self.pixels = None
         if isinstance(message, Shm):
@@ -83,8 +87,9 @@ class Layers(Gtk.Widget):
         self.shown: list[tuple[messages.Placed, Gdk.Texture]] = []
         # By buffer and not by number: the app may give a number up and use it again while one waits.
         self.textures: dict[Held, Gdk.Texture] = {}
-        self.seq = 0
+        self.seq = 0  # of the last present that came, shown or not
         self.waiting: tuple[Present, list[Held], set[int]] | None = None
+        self.left: list[tuple[Held, int]] = []  # shown until now, but not by the next frame
 
     # --- what the app says ---
 
@@ -107,10 +112,18 @@ class Layers(Gtk.Widget):
         if any(key not in self.held for key in keys):
             raise BadMessage("a buffer that was not announced is shown")
         buffers = [self.held[key] for key in keys]
-        self._drop_waiting(buffers)
-        if not message.files:
+        self.seq = message.seq
+        for held in buffers:
+            held.lent = True
+        overtaken = self._drop_waiting()
+        if message.files:
+            self._wait(message, buffers)
+        else:
             self._show(message, buffers)
-            return
+        for held in overtaken:
+            self._settle(held)
+
+    def _wait(self, message: Present, buffers: list[Held]) -> None:
         # GTK takes no fence: the picture waits here until the chip has finished drawing it.
         sources: set[int] = set()
         self.waiting = (message, buffers, sources)
@@ -135,6 +148,7 @@ class Layers(Gtk.Widget):
             self.waiting = None
         self.released = lambda *_: None
         self.shown = []
+        self.left = []
         self.textures = {}
         self.held = {}
         for held in everything:
@@ -165,44 +179,75 @@ class Layers(Gtk.Widget):
                 held.close_if_unused()
         return False
 
-    def _drop_waiting(self, newer: list[Held]) -> None:
-        """A picture that a newer one overtook is never shown: its buffers go straight back."""
+    def _drop_waiting(self) -> list[Held]:
+        """A picture that a newer one overtook is never shown. These were its buffers."""
         if not self.waiting:
-            return
+            return []
         older, buffers, sources = self.waiting
         for source in sources:
             GLib.source_remove(source)
         older.close()
         self.waiting = None
-        for one, held in zip(older.layers, buffers, strict=True):
+        for held in buffers:
             held.waits -= 1
-            if held not in newer and not held.textures:
-                self.released(one.layer, one.buf, older.seq)
-            held.close_if_unused()
+        return buffers
 
     def _show(self, message: Present, buffers: list[Held]) -> None:
-        textures = {held: self.textures.get(held) or self._texture(held) for held in buffers}
-        self.seq = message.seq
-        self.textures = textures
-        self.shown = [(one, textures[held]) for one, held in zip(message.layers, buffers, strict=True)]
+        before = self.textures
+        self.textures = {held: before.get(held) or self._texture(held) for held in buffers}
+        self.left += [(held, held.shows) for held in before if held not in self.textures]
+        self.shown = [(one, self.textures[held]) for one, held in zip(message.layers, buffers, strict=True)]
         self.queue_draw()
 
     def _texture(self, held: Held) -> Gdk.Texture:
         held.textures += 1
+        held.shows += 1
+        held.read = True
 
         def dropped(*_: object) -> None:
             held.textures -= 1
-            if held.textures or held.waits:
-                return
-            # Also after `unbuffer`: until now the app must not draw into it.
-            self.released(held.about.layer, held.about.buf, self.seq)
-            held.close_if_unused()
+            if not held.textures:
+                held.read = False
+                self._settle(held)
 
         try:
             return held.texture(self.get_display(), dropped)
         except GLib.Error as error:
             held.textures -= 1
             raise BadMessage(f"GTK does not take the buffer: {error.message}") from error
+
+    def _watch_what_left(self) -> None:
+        """T100: GTK clears one of its up to four frames only when it draws into it again, so a texture may be
+        kept long after its last use. But the frame clock stands still until the desktop has taken the frame
+        just drawn, and one tick later the frame before that is off the screen: then nobody looks any more.
+        """
+        gone, self.left = self.left, []
+        ticks = iter((True, False))
+
+        def tick(*_: object) -> bool:
+            if next(ticks):
+                return True
+            for held, shows in gone:
+                if held.shows == shows and held not in self.textures:
+                    held.read = False
+                    self._settle(held)
+            return False
+
+        self.add_tick_callback(tick)
+
+    def _settle(self, held: Held) -> None:
+        """Gives a buffer back if nothing needs it. Also after `unbuffer`: until now the app must not draw
+        into it. If it was announced once more since, that one is given back when it is not needed either.
+
+        The app hears that this is so as of the last present that came, shown or not: it does not listen to a
+        word about an earlier one.
+        """
+        if held.lent and not held.read and not held.waits:
+            held.lent = False
+            now = self.held.get((held.about.layer, held.about.buf), held)
+            if now is held or not now.lent:
+                self.released(held.about.layer, held.about.buf, self.seq)
+        held.close_if_unused()
 
     # --- where it is, in real pixels ---
 
@@ -237,6 +282,8 @@ class Layers(Gtk.Widget):
         place = self.place()
         if not place:
             return
+        if self.left:
+            self._watch_what_left()
         scale, left, top = place
         # From the widget's units to the first whole pixel.
         start = [next_pixel(at * scale) / scale - at for at in (left, top)]
@@ -246,7 +293,15 @@ class Layers(Gtk.Widget):
                 shade.alpha = one.dim / 255
                 whole = Graphene.Rect().init(0, 0, self.get_width() + 1, self.get_height() + 1)
                 snapshot.append_color(shade, whole)
-            area = Graphene.Rect().init(
-                start[0] + one.x / scale, start[1] + one.y / scale, one.w / scale, one.h / scale
-            )
+            area = self._area(start, scale, (one.x, one.y, one.w, one.h))
+            if one.crop:
+                snapshot.push_clip(self._area(start, scale, one.crop))
             snapshot.append_texture(texture, area)
+            if one.crop:
+                snapshot.pop()
+
+    @staticmethod
+    def _area(start: list[float], scale: float, pixels: tuple[int, int, int, int]) -> Graphene.Rect:
+        """In the widget's units."""
+        x, y, w, h = pixels
+        return Graphene.Rect().init(start[0] + x / scale, start[1] + y / scale, w / scale, h / scale)

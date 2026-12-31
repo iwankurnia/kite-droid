@@ -27,7 +27,7 @@ App to desktop:
 |---|---|---|---|
 | `buffer` | `layer`, `buf`, `w`, `h`, `fourcc`, `modifier` (unsigned), `planes:[{offset,stride}]` | one per plane | a graphics buffer the app will use again; announced once |
 | `shm` | `layer`, `buf`, `w`, `h`, `fourcc`, `stride` | 1 (memfd with `F_SEAL_SHRINK`) | the same for plain memory, when buffers cannot be shared |
-| `present` | `layers:[{layer,buf,x,y,w,h,dim}]`, `seq`, `fences` (how many files come) | up to 16 fences, all to be passed first | what the window shows now, bottom to top; `dim` 0 to 255 darkens what is behind |
+| `present` | `layers:[{layer,buf,x,y,w,h,dim,crop}]`, `seq`, `fences` (how many files come) | up to 16 fences, all to be passed first | what the window shows now, bottom to top; a picture of another size is stretched to `w` x `h`; `dim` 0 to 255 darkens what is behind; `crop`, `[x,y,w,h]` in the window and often left out, cuts off what lies outside |
 | `unbuffer` | `layer`, `buf` | | the desktop side may forget it |
 | `title` | `text`, `colour` | | window title and accent |
 | `cursor` | `name` | | cursor shape, by its CSS name |
@@ -37,7 +37,7 @@ Desktop to app:
 
 | Event | Fields | Meaning |
 |---|---|---|
-| `released` | `layer`, `buf`, `seq` | the buffer is free to draw into again (also one the app has sent `unbuffer` for) |
+| `released` | `layer`, `buf`, `seq` | the buffer is free to draw into again, as of the present `seq`; one sent once more in a later present is not (also one the app has sent `unbuffer` for) |
 | `frame` | `time`, `interval` | draw the next picture now; sent only after a `present` and only while visible |
 | `configure` | `w`, `h`, `density`, `dark`, `visible`, `focused` | the window changed |
 | `touch` | `action`, `changed` (index in `points`), `points:[{id,x,y,pressure}]`, `time`, `source` "touch" or "mouse", `button` 1 or 3 for a mouse | Android's action numbers |

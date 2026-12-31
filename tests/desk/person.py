@@ -76,11 +76,11 @@ class Person:
                 shown = [" ".join(word for word, _, _ in line) for line in lines]
                 raise LookupError(f"'{text}' is not on the screen after {timeout} s; read: {shown}")
 
-    def press(self, x: int | str, y: int | None = None) -> None:
-        """At a place, or on a text: press(100, 200) or press("Allow")."""
+    def press(self, x: int | str, y: int | None = None, still: bool = True) -> None:
+        """At a place, or on a text: press(100, 200) or press("Allow"). `still`: once nothing moves."""
         if isinstance(x, str):
             x, y = self.find_text(x)
-        else:
+        elif still:
             self.wait_still()
         self._move(x, y)
         self.desk.pointer.button(True)
@@ -100,9 +100,10 @@ class Person:
         self.wait_still()
         self.desk.run(["wtype", "--", text])
 
-    def key(self, name: str) -> None:
-        """A key by its name in XKB, such as BackSpace or Return."""
-        self.wait_still()
+    def key(self, name: str, still: bool = True) -> None:
+        """A key by its name in XKB, such as BackSpace or Return. `still`: once nothing moves."""
+        if still:
+            self.wait_still()
         self.desk.run(["wtype", "-k", name])
 
     def _move(self, x: int, y: int) -> None:

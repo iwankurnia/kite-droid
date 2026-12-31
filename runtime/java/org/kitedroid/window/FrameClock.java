@@ -71,11 +71,13 @@ public final class FrameClock {
 
     private static void hear(FileDescriptor news) {
         boolean picture = false;
+        boolean inner = false;
         boolean vsync = false;
         try {
             int count = Os.read(news, NEWS, 0, NEWS.length);
             for (int i = 0; i < count; i++) {
                 picture |= NEWS[i] == 'p';
+                inner |= NEWS[i] == 'i';
                 vsync |= NEWS[i] == 'v';
             }
         } catch (ErrnoException | InterruptedIOException error) {
@@ -89,7 +91,12 @@ public final class FrameClock {
         }
         if (presenter != null && picture) {
             presenter.present();
-        } else if (presenter != null && vsync) {
+            return;
+        }
+        if (presenter != null && inner) {
+            presenter.presentInTurn();
+        }
+        if (presenter != null && vsync) {
             presenter.askForFrame();
         }
     }

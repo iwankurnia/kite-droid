@@ -158,7 +158,7 @@ Proof: Win.java (`compose`, `input`)
 - all ten apps of M1.7 open a window with their words in it
 
 ## M2.7 Pictures inside a window
-Status: open
+Status: doing (built; Organic Maps' map view can only be looked at once M3.3 unpacks its library)
 Needs: M2.6
 Model: Opus
 Proof: Gl.java (`Inner`, `queue`, `house`, `sized`), gl_driver.c (the part for real `Surface` objects)

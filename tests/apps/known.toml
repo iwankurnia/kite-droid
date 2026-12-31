@@ -1,4 +1,4 @@
-# Ten open-source apps from F-Droid (https://f-droid.org), pinned. tests/apps/fetch.py downloads them into
+# Eleven open-source apps from F-Droid (https://f-droid.org), pinned. tests/apps/fetch.py downloads them into
 # cache/apps/; they never go into the repository. `signer` is the SHA-256 of the certificate that F-Droid's
 # index gives for the version, checked against the file when it was pinned. `words` must all be on the app's
 # first screen. `fails` says why an app does not show them yet, and the test then expects it not to.
@@ -108,3 +108,14 @@ size = 20897130
 sha256 = "ed3bc7369704dded7382a68e69171eb91becc1037e99df512b424bb1680ad128"
 signer = "29d435f70aa9aec3c1faff7f7ffa6e15785088d87f06ecfcab9c3cc62dc269d8"
 words = ["Add a new location", "Add current location"]
+
+[[app]]
+name = "Shattered Pixel Dungeon"
+id = "com.shatteredpixel.shatteredpixeldungeon"
+version = "4.0.4"
+version_code = 936
+size = 30563544
+sha256 = "c75508dc99cedf46a9b9158ca3210e88e8d25ff63956ac19ce1025dc54d2f0f1"
+signer = "92a8d7a96447565aed749b12b03251842d65a7354ba67dc2443f4224d772f61c"
+words = ["Enter the Dungeon"]
+fails = "its native library is compressed in the package, and nothing unpacks it until M3 installs apps"

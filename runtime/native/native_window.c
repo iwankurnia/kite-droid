@@ -3,13 +3,14 @@
 // lock, a codec. On a phone SurfaceFlinger is at the other end of the queue; here it is the receiver that
 // kd_window_open is given. libmediandk's AImageReader makes both ends without a service.
 //
-// The receiver holds up to three pictures: one that the desktop shows, the newest, which may not have been
-// sent yet, and room to take the next. With only two, a desktop that still had one and a main thread that
-// waited for the drawing thread could never free the other: the newest could not be sent. Android's queue
-// lets the drawing thread wait when all buffers are in use.
+// The receiver holds up to four pictures: two that the desktop has (the one on the screen and the one that is
+// to take its place), the newest, which may not have been sent yet, and room to take the next, which then
+// replaces the newest. With less, a drawing thread could wait for a buffer that only the main thread can get
+// back from the desktop, while the main thread waits for it (T97). Android's queue makes buffers only as they
+// are needed, and lets the drawing thread wait when all are in use.
 #include "graphics.h"
 
-enum { SHOWN_AT_MOST = 3, FORMAT_RGBA_8888 = 1 };
+enum { SHOWN_AT_MOST = 4, FORMAT_RGBA_8888 = 1 };
 
 struct image_listener {
     void *receiver;
@@ -94,7 +95,7 @@ static struct kd_picture *next_picture(struct kd_window *window) {
             void *hardware = NULL;
             media.get_buffer(image, &hardware);
             *picture = (struct kd_picture){kd_buffer_of(hardware ? media.get_handle(hardware) : NULL), fence,
-                                           image, window};
+                                           image, window, 0, 0};
         }
     }
     pthread_mutex_unlock(&window->lock);
@@ -145,7 +146,7 @@ KD_EXPORT void kd_window_resize(struct kd_window *window, int width, int height)
     if (width > 0 && height > 0) media.set_size(window->reader, width, height);
 }
 
-KD_EXPORT void kd_picture_release(struct kd_picture *picture, int fence) {
+KD_EXPORT int kd_picture_return(struct kd_picture *picture, int fence) {
     struct kd_window *window = picture->window;
     pthread_mutex_lock(&window->lock);
     int closing = window->closing;
@@ -154,13 +155,15 @@ KD_EXPORT void kd_picture_release(struct kd_picture *picture, int fence) {
         picture->image = NULL;
     }
     pthread_mutex_unlock(&window->lock);
-    if (closing) {
-        // kd_window_close gives the picture back.
-        if (fence >= 0) close(fence);
-        return;
-    }
+    // kd_window_close gives the picture back.
+    if (closing && fence >= 0) close(fence);
+    return !closing;
+}
+
+KD_EXPORT void kd_picture_release(struct kd_picture *picture, int fence) {
+    struct kd_window *window = picture->window;
     // One may have been waiting for this.
-    show_what_is_there(window, window->reader);
+    if (kd_picture_return(picture, fence)) show_what_is_there(window, window->reader);
 }
 
 KD_EXPORT void kd_window_close(struct kd_window *window) {

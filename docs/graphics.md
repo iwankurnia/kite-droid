@@ -32,6 +32,8 @@ ViewRootImpl -> hwui -> Android's libEGL -> libGLES_kitedroid.so -> egl_driver.c
 - **A picture is never dropped.** The queue of a reader throws the older one away when the reader is slow. A dequeue timeout,
   however long, makes the drawing side wait instead (T85).
 - **A fence goes with each picture**, so nobody waits on the processor. Who shows it waits for the fence or gives it to the chip.
+- **A picture inside a window is a layer** beside the window's own, in the same `present`, so the two never come apart and nothing is
+  copied. Its buffer goes back when the desktop says `released`. Whoever draws waits one frame at most for room (T99).
 - **`SurfaceControl` and its transactions do nothing.** The objects are real, because Android keeps and compares them; where a window
   lies is the window service's to say. The render thread is not told of either, or it would wait for SurfaceFlinger's word on
   when each picture was shown.

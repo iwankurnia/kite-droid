@@ -369,6 +369,35 @@ static void give_back(void *receiver, struct kd_picture *picture) {
     kd_picture_release(picture, -1);
 }
 
+// T103: whoever has an image has its buffer, too. Android gives its own away and trusts in that: it tells
+// buffers apart by where they are, so nothing new may come to lie there.
+static void image_keeps_buffer(void) {
+    enum { READ_OFTEN = 3 };
+    void *(*client_buffer)(const void *) =
+        (void *(*)(const void *))eglGetProcAddress("eglGetNativeClientBufferANDROID");
+    EGLImage (*create_image)(EGLDisplay, EGLContext, unsigned, void *, const int *) =
+        (EGLImage (*)(EGLDisplay, EGLContext, unsigned, void *, const int *))
+            eglGetProcAddress("eglCreateImageKHR");
+    unsigned (*destroy_image)(EGLDisplay, EGLImage) =
+        (unsigned (*)(EGLDisplay, EGLImage))eglGetProcAddress("eglDestroyImageKHR");
+    struct hardware_buffer_wish wish = {.width = 64, .height = 64, .layers = 1, .format = RGBA_8888,
+                                        .usage = USED_AS_TEXTURE | USED_AS_TARGET | READ_OFTEN};
+    void *first, *next[20];
+    start_egl();
+    CHECK(AHardwareBuffer_allocate(&wish, &first) == 0, "no buffer");
+    EGLImage image = create_image(display, NULL, EGL_NATIVE_BUFFER_ANDROID, client_buffer(first), NULL);
+    CHECK(image != NULL, "no image");
+    AHardwareBuffer_release(first);
+    for (int i = 0; i < 20; i++) {
+        CHECK(AHardwareBuffer_allocate(&wish, &next[i]) == 0, "no buffer");
+        CHECK(next[i] != first, "buffer %d has the place of one that is still in use", i);
+    }
+    CHECK(destroy_image(display, image), "the image stays");
+    CHECK(!destroy_image(display, image), "an image went twice");
+    for (int i = 0; i < 20; i++) AHardwareBuffer_release(next[i]);
+    printf("kept\n");
+}
+
 // A window goes while its pictures are on their way, as when an app changes screens. The reader holds its
 // lock until its thread has ended, and that thread may want the same lock.
 static void close_while_showing(int times) {
@@ -398,7 +427,8 @@ static void close_while_waiting(void) {
     pthread_create(&thread, NULL, close_soon, window);
     int swaps = 0;
     while (eglSwapBuffers(display, surface) && swaps < 100) swaps++;
-    CHECK(swaps < 5, "%d swaps", swaps);
+    // One for each picture that `keep` holds (SHOWN_AT_MOST in native_window.c), and one that waits.
+    CHECK(swaps < 6, "%d swaps", swaps);
     pthread_join(thread, NULL);
     paint(mark);  // still harmless
     CHECK(!eglSwapBuffers(display, surface), "a window that is gone took a picture");
@@ -425,6 +455,7 @@ static int run(int argc, char **argv, char **environment) {
     else if (strcmp(what, "off-screen") == 0) off_screen();
     else if (strcmp(what, "framebuffer-0") == 0) framebuffer_0();
     else if (strcmp(what, "shared-buffer") == 0) shared_buffer();
+    else if (strcmp(what, "image") == 0) image_keeps_buffer();
     else if (strcmp(what, "by-processor") == 0) by_processor(count);
     else if (strcmp(what, "close") == 0) close_while_waiting();
     else if (strcmp(what, "close-early") == 0) close_while_showing(count);

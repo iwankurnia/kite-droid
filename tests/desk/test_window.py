@@ -144,6 +144,19 @@ def test_an_overtaken_buffer_goes_back_once(desk):
     assert "Traceback" not in desk.log("helper")
 
 
+@pytest.mark.parametrize("desk", ["twice"], indirect=True)
+def test_a_buffer_comes_back_although_nothing_more_is_drawn(desk):
+    """The picture that is shown does not. Without a chip GTK is quick to drop a texture; that a buffer comes
+    back when it is not (T100) is what test_surfaces.py needs to pass."""
+    heard = Heard(desk)
+    back = heard.wait("the first buffer", lambda one: one.get("ev") == "released")
+    assert (back["buf"], back["seq"]) == (1, 2)
+    time.sleep(0.5)
+    said = heard.all()
+    assert sum(one.get("ev") == "released" for one in said) == 1, "the picture that is shown was given back"
+    assert said.index(back) > [one.get("ev") for one in said].index("frame")
+
+
 @pytest.mark.parametrize("desk", ["refused"], indirect=True)
 def test_an_app_whose_buffer_is_refused_is_closed(desk):
     wait_for(lambda: "closed" in desk.log("app").splitlines(), "the connection to close")

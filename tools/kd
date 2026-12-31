@@ -122,6 +122,8 @@ class Engine:
         way to gain one."""
         line = [self.name, "run", "--rm", "--pull", "never", "--network", "none"]
         line += ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+        # T6: without a network of the desktop's, only 10 log messages may wait, and liblog drops the next.
+        line += ["--sysctl", "net.unix.max_dgram_qlen=512"]
         # User 0 inside, which without root is the person outside: bionic takes the property file only from
         # user 0.
         line += ["--user", "0:0", "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1"]
@@ -547,7 +549,8 @@ def take_app_pictures() -> int:
 
 
 # These run in a container of their own, with Android in it.
-IN_WINDOWS = "--ignore=tests/desk/test_app_window.py"
+IN_WINDOWS = ["tests/desk/test_app_window.py", "tests/desk/test_surfaces.py"]
+NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]
 
 
 def test(arguments: argparse.Namespace) -> int:
@@ -596,7 +599,7 @@ def test(arguments: argparse.Namespace) -> int:
         Part("app tests", [*pytest, apps, *pick], android),
         Part(
             "apps in windows",
-            [*pytest, "tests/desk/test_app_window.py", "-s", *pick],
+            [*pytest, *IN_WINDOWS, "-s", *pick],
             # Android in the desktop's image; without Android the tests say why they are skipped.
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
@@ -604,12 +607,12 @@ def test(arguments: argparse.Namespace) -> int:
         *([] if arguments.name else [real_apps]),
         Part(
             "desktop tests",
-            [*pytest, "tests/desk", IN_WINDOWS, "-m", "not needs_gpu", *pick],
+            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "not needs_gpu", *pick],
             "desk",
         ),
         Part(
             "graphics chip tests",
-            [*pytest, "tests/desk", IN_WINDOWS, "-m", "needs_gpu", *pick],
+            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "needs_gpu", *pick],
             "desk",
             RENDER_NODE.exists(),
         ),

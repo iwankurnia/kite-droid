@@ -281,10 +281,11 @@ class TestCommandTest(unittest.TestCase):
         self.assertTrue(asked[4][2].endswith(apps), asked[4][2])
         self.assertTrue((ROOT / apps).is_file())
         windows = "tests/desk/test_app_window.py"
-        self.assertTrue(asked[5][2].endswith(f"{windows} -s"), asked[5][2])
-        self.assertTrue((ROOT / windows).is_file())
+        surfaces = "tests/desk/test_surfaces.py"
+        self.assertTrue(asked[5][2].endswith(f"{windows} {surfaces} -s"), asked[5][2])
+        self.assertTrue((ROOT / windows).is_file() and (ROOT / surfaces).is_file())
         self.assertTrue(asked[6][2].endswith("tests/apps -s"), asked[6][2])
-        others = f"tests/desk --ignore={windows} -m"
+        others = f"tests/desk --ignore={windows} --ignore={surfaces} -m"
         self.assertTrue(asked[7][2].endswith(f"{others} not needs_gpu"), asked[7][2])
         self.assertTrue(asked[8][2].endswith(f"{others} needs_gpu"), asked[8][2])
         self.assertEqual(asked[9][2], "python3 tools/java_test.py")
@@ -347,6 +348,7 @@ class AndroidContainerTest(unittest.TestCase):
             ("--network", "none"),
             ("--cap-drop", "ALL"),
             ("--security-opt", "no-new-privileges"),
+            ("--sysctl", "net.unix.max_dgram_qlen=512"),
             ("--user", "0:0"),
         ):
             self.assertEqual(self.values(line, option), [value], option)

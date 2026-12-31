@@ -89,7 +89,7 @@ struct kd_buffer {
     uint32_t fourcc;  // the chip's name for the format; 0 where it has none
     uint32_t modifier[2];
     int planes;
-    int offsets[MOST_PLANES];
+    int offsets[MOST_PLANES];  // plain memory: where the pixels begin
     int pitches[MOST_PLANES];  // bytes from one row to the next
     uint32_t size[2];          // of the whole file
     uint32_t usage[2];
@@ -105,6 +105,11 @@ struct kd_buffer *kd_buffer_of(const struct native_handle *handle);
 
 // The memory from the processor's side, or NULL. Never read the chip's own memory this way: T21.
 void *kd_buffer_map(struct kd_buffer *buffer);
+
+// A picture of 16 bits a pixel that the processor drew, once more with the 32 bits that the desktop takes
+// (XB24, `width` rounded up to 64 pixels in a row, at the start of the file). 0 if the buffer is of another
+// kind.
+int kd_buffer_widen(struct kd_buffer *buffer);
 
 // Waits on the processor until the picture behind the fence is drawn, and closes it. -1 is no fence.
 void kd_fence_wait(int fence);
@@ -202,6 +207,8 @@ struct kd_picture {
     int fence;  // drawn once this is signalled; -1: drawn already. The receiver closes it.
     void *image;
     struct kd_window *window;
+    // The receiver's own: which picture of the window it is, from 1, and where it was last sent.
+    long number, sent_in;
 };
 
 typedef void kd_show(void *receiver, struct kd_picture *picture);
@@ -213,6 +220,9 @@ struct window *kd_window_native(struct kd_window *window);
 void kd_window_resize(struct kd_window *window, int width, int height);
 // Gives a picture back. fence: the desktop reads it until then; -1: it has finished.
 void kd_picture_release(struct kd_picture *picture, int fence);
+// The same, without a look for a picture that had to wait because all were taken: for a receiver that always
+// has one to spare. 0 if the window is closing.
+int kd_picture_return(struct kd_picture *picture, int fence);
 // No picture is shown after this returns. Those that were not given back must not be used any more; whoever
 // has one closes its fence.
 void kd_window_close(struct kd_window *window);

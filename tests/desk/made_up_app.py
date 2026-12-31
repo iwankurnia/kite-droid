@@ -6,6 +6,7 @@ memory, follows every new size, and prints each line it hears.
 MODE is something an app may do at an awkward moment, instead of following sizes:
     unbuffer    gives a buffer up while its picture still waits for the fence, then lets the fence pass
     overtaken   does the same, but shows another picture before the fence passes
+    twice       shows one picture, a second once that was painted, and then nothing more
     refused     shows a buffer that no desktop takes, behind a fence that has passed
 """
 
@@ -93,11 +94,15 @@ class App:
                 heard = json.loads(line)
                 if heard.get("id") == 1:
                     size = heard["size"]
-                    if self.mode:
+                    if self.mode == "twice":
+                        self.show(1280, 800)
+                    elif self.mode:
                         # As large as the screen: the window may still grow, and these modes do not follow.
                         self.awkwardly(self.mode, 1280, 800)
                     else:
                         self.show(*size)
+                elif self.mode == "twice" and heard.get("ev") == "frame" and self.seq == 1:
+                    self.show(1280, 800)
                 elif self.mode:
                     continue
                 elif heard.get("ev") == "released":

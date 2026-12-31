@@ -7,6 +7,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.view.DisplayEventReceiver;
+import android.view.Surface;
 import android.view.ViewRootImpl;
 import java.io.FileDescriptor;
 import java.nio.ByteBuffer;
@@ -44,8 +45,8 @@ public final class Layers {
         } catch (ErrnoException error) {
             throw new IllegalStateException("cannot make a pipe for the windows' news", error);
         }
-        int error = replace(BLASTBufferQueue.class, HardwareRenderer.class, DisplayEventReceiver.class,
-                writing);
+        int error = replace(BLASTBufferQueue.class, Surface.class, HardwareRenderer.class,
+                DisplayEventReceiver.class, writing);
         if (error != 0) {
             throw new IllegalStateException("Android's window queue did not take our methods: " + error);
         }
@@ -84,15 +85,23 @@ public final class Layers {
         return picture;
     }
 
-    private static native int replace(Class<BLASTBufferQueue> queue, Class<HardwareRenderer> renderer,
-            Class<DisplayEventReceiver> receiver, int wake);
+    private static native int replace(Class<BLASTBufferQueue> queue, Class<Surface> surface,
+            Class<HardwareRenderer> renderer, Class<DisplayEventReceiver> receiver, int wake);
 
-    static native long number(long layer);
+    /** What {@code present} is to say of the layer's last picture. See layers.c. */
+    static native boolean describe(long layer, long present, long[] into);
 
-    /** See layers.c. */
-    static native boolean describe(long layer, long[] into);
+    /** From now on whoever draws into it waits until the desktop has been sent each picture. */
+    static native void pace(long layer);
 
-    static native void released(long layer, long buffer);
+    /** Whether nobody sees the windows, so that whoever draws at that pace is to be slow. */
+    static native void unseen(boolean now);
+
+    /** The desktop's word that it has finished with a buffer; both by their numbers. */
+    static native void released(long number, long buffer, long present);
+
+    /** One fence that passes when both have; it closes the two. */
+    static native int merge(int fence, int other);
 
     private static native boolean hasChip();
 

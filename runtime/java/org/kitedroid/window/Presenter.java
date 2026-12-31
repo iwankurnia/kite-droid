@@ -1,5 +1,6 @@
 package org.kitedroid.window;
 
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
@@ -42,7 +43,13 @@ public final class Presenter {
             Hidden.field(ViewRootImpl.class, "mAttachInfo");
     private static final Hidden.Field<Object, Integer> DISPLAY_STATE =
             Hidden.field(ATTACH_INFO, "mDisplayState");
-    private static final int FENCES_AT_MOST = 16;
+    private static final Hidden.Field<ViewRootImpl, Object> TAKEN =
+            Hidden.field(ViewRootImpl.class, "mSurfaceHolder");
+    /** What the desktop takes (host/kitedroid/messages.py): a longer side, and more layers, end the link. */
+    private static final int SIDE_AT_MOST = 8192;
+    private static final int LAYERS_AT_MOST = 64;
+    /** A format's twin whose fourth byte means nothing. */
+    private static final Map<Long, Long> OPAQUE = Map.of(0x34325241L, 0x34325258L, 0x34324241L, 0x34324258L);
     /** A buffer is at most these many, so that the files and names stay few. */
     private static final int BUFFERS_A_LAYER = 8;
     /** A picture that has not been painted after this long is in a window that nobody sees. */
@@ -56,11 +63,15 @@ public final class Presenter {
     private final Map<Long, Map<Long, Long>> announced = new HashMap<>();
     private final Runnable present = this::present;
     private final Runnable unseen = () -> seen(false);
-    private final long[] about = new long[18];
+    private final long[] about = new long[20];
+    private final InnerSurfaces inside = new InnerSurfaces();
     private long sequence;
     /** A present is out and its frame has not come. */
     private boolean expecting;
     private boolean hidden;
+    private int described;
+    /** A view's own surface has a picture that waits for its turn. */
+    private boolean waiting;
 
     private Presenter(Link link, WindowSession windows, ScreenStack screens) {
         this.link = link;
@@ -88,64 +99,188 @@ public final class Presenter {
         }
     }
 
+    /**
+     * Something that draws at its own pace has a new picture. It is sent once the last present was painted:
+     * drawing more than is painted would only cost battery.
+     */
+    void presentInTurn() {
+        waiting = true;
+        if (!expecting) {
+            present();
+        }
+    }
+
     void present() {
-        JSONArray layers = new JSONArray();
+        waiting = false;
+        sequence++;
+        described = 0;
+        List<JSONObject> layers = new ArrayList<>();
         Set<Long> there = new HashSet<>();
-        List<Integer> fences = new ArrayList<>();
+        // One fence, which passes when all of them have.
+        int fence = -1;
         for (WindowSession.Shown window : windows.placed()) {
             ViewRootImpl root = Focus.root(window.window());
-            long layer = root == null ? 0 : Layers.layer(root);
-            if (layer == 0 || !Layers.describe(layer, about)) {
-                continue;
-            }
-            if (about[17] >= 0) {
-                fences.add((int) about[17]);
-            }
-            JSONObject placed = place(root, window);
-            if (placed != null) {
-                there.add(about[0]);
-                layers.put(placed);
+            for (Layer layer : root == null ? List.<Layer>of() : layers(root, window)) {
+                if (layer.fence >= 0) {
+                    fence = fence < 0 ? layer.fence : Layers.merge(fence, layer.fence);
+                }
+                there.add(layer.number);
+                layers.add(layer.placed);
             }
         }
         forget(there);
-        sendPresent(layers, fences);
+        sendPresent(new JSONArray(layers), fence);
         if (!expecting && !hidden) {
             main.postDelayed(unseen, UNSEEN_MILLIS);
         }
         expecting = true;
     }
 
-    /** Announces the buffer if it is new and says where it goes; null if the desktop could not show it. */
-    private JSONObject place(ViewRootImpl root, WindowSession.Shown window) {
+    /** Fills {@link #about}; false if the layer has no picture yet, or the desktop takes no more of them. */
+    private boolean ask(long queue) {
+        if (described == LAYERS_AT_MOST) {
+            Log.w("kite-droid", "more layers than the desktop takes");
+            return false;
+        }
+        if (!Layers.describe(queue, sequence, about)) {
+            return false;
+        }
+        described++;
+        return true;
+    }
+
+    /** One layer of a present, which is known to the desktop by now. Whoever has it closes the fence. */
+    private record Layer(long number, JSONObject placed, int fence) {}
+
+    /** A window with the surfaces inside it, the lowest first: all of the same moment. */
+    private List<Layer> layers(ViewRootImpl root, WindowSession.Shown window) {
+        long queue = Layers.layer(root);
+        boolean taken = TAKEN.get(root) != null;
+        if (queue != 0 && taken) {
+            Layers.pace(queue);
+        }
+        if (queue == 0 || !ask(queue)) {
+            return List.of();
+        }
+        long number = about[0];
+        long picture = about[18];
+        Rect room = ATTRIBUTES.get(root).surfaceInsets;
+        Rect frame = window.frame();
+        Rect place = new Rect(0, 0, (int) about[2], (int) about[3]);
+        if (taken) {
+            // A native activity may draw in another size, and it is stretched as on a phone.
+            place.set(0, 0, frame.width() + room.left + room.right, frame.height() + room.top + room.bottom);
+        }
+        place.offset(frame.left - room.left, frame.top - room.top);
+        boolean opaque = taken && !PixelFormat.formatHasAlpha(ATTRIBUTES.get(root).format);
+        Layer own = describe(place, null, opaque);
+        List<Layer> all = new ArrayList<>();
+        boolean backed = false;
+        int above = 0;
+        for (InnerSurfaces.Inner inner : inside.of(root, number, picture)) {
+            backed |= inner.under() && inner.opaque();
+            Rect at = moved(inner.place(), place);
+            Rect seen = moved(inner.seen(), place);
+            // One that was scrolled away has a clip whose sides have passed each other.
+            boolean any = !seen.isEmpty() && seen.intersect(frame);
+            if (!any || !ask(inner.layer())) {
+                continue;
+            }
+            Layer layer = describe(at, seen, inner.opaque());
+            if (layer != null) {
+                all.add(inner.under() ? above++ : all.size(), layer);
+            }
+        }
+        if (own != null) {
+            all.add(above, own);
+        }
+        if (!all.isEmpty()) {
+            dim(all.get(0).placed, window, frame, backed);
+        }
+        return all;
+    }
+
+    private static Rect moved(Rect rect, Rect by) {
+        Rect moved = new Rect(rect);
+        moved.offset(by.left, by.top);
+        return moved;
+    }
+
+    /** What the desktop cannot show: its files are closed, and the buffer goes back to the app. */
+    private Layer refuse() {
+        try {
+            ParcelFileDescriptor.adoptFd((int) about[16]).close();
+            if (about[17] >= 0) {
+                ParcelFileDescriptor.adoptFd((int) about[17]).close();
+            }
+        } catch (IOException error) {
+            throw new IllegalStateException("cannot close a picture's files", error);
+        }
+        if (about[19] != 0) {
+            Layers.released(about[0], about[1], sequence);
+        }
+        return null;
+    }
+
+    /**
+     * How dark it is behind a window. Behind a hole for an opaque surface it is black, as on a phone: its
+     * first picture may not be there yet. A window that is smaller than the screen would darken what is
+     * beside it with that, so there it is left as it is.
+     */
+    private void dim(JSONObject lowest, WindowSession.Shown window, Rect frame, boolean backed) {
+        float dim = (window.flags() & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0 ? window.dim() : 0;
+        if (backed && frame.contains(screens.configuration().windowConfiguration.getBounds())) {
+            dim = 1;
+        }
+        try {
+            lowest.put("dim", Math.round(255 * dim));
+        } catch (JSONException error) {
+            throw new IllegalStateException("cannot describe a window", error);
+        }
+    }
+
+    /**
+     * Announces the buffer that {@link #about} tells of if it is new, and says where it goes.
+     *
+     * @param seen what is not cut off, or null for all of it
+     * @param opaque its fourth byte means nothing, whatever the format says
+     * @return null if the desktop could not show it
+     */
+    private Layer describe(Rect place, Rect seen, boolean opaque) {
         long layer = about[0];
         long buffer = about[1];
-        int width = (int) about[2];
-        int height = (int) about[3];
+        long size = about[2] << 32 | about[3];
+        if (opaque) {
+            about[4] = OPAQUE.getOrDefault(about[4], about[4]);
+        }
+        int longest = Math.max(Math.max(place.width(), place.height()), (int) Math.max(about[2], about[3]));
+        int farthest = Math.max(Math.abs(place.left), Math.abs(place.top));
+        if (!FORMATS.contains(about[4]) || longest > SIDE_AT_MOST || farthest > SIDE_AT_MOST) {
+            Log.w("kite-droid", "a picture that the desktop does not take: format " + about[4] + ", "
+                    + about[2] + " x " + about[3] + " at " + place);
+            return refuse();
+        }
         ParcelFileDescriptor file = ParcelFileDescriptor.adoptFd((int) about[16]);
         try (file) {
-            if (!FORMATS.contains(about[4])) {
-                Log.w("kite-droid", "a window in a format the desktop does not take: " + about[4]);
-                return null;
-            }
             Map<Long, Long> known = announced.computeIfAbsent(layer, any -> new HashMap<>());
-            long size = (long) width << 32 | height;
             if (!known.containsKey(buffer)) {
                 dropOthers(layer, known, size);
                 announce(file.getFileDescriptor());
                 known.put(buffer, size);
             }
-            Rect room = ATTRIBUTES.get(root).surfaceInsets;
-            int dim = (window.flags() & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0
-                    ? Math.round(255 * window.dim())
-                    : 0;
-            return new JSONObject()
+            JSONObject placed = new JSONObject()
                     .put("layer", layer)
                     .put("buf", buffer)
-                    .put("x", window.frame().left - room.left)
-                    .put("y", window.frame().top - room.top)
-                    .put("w", width)
-                    .put("h", height)
-                    .put("dim", dim);
+                    .put("x", place.left)
+                    .put("y", place.top)
+                    .put("w", place.width())
+                    .put("h", place.height())
+                    .put("dim", 0);
+            if (seen != null && !seen.contains(place)) {
+                placed.put("crop", new JSONArray(
+                        List.of(seen.left, seen.top, seen.width(), seen.height())));
+            }
+            return new Layer(layer, placed, (int) about[17]);
         } catch (IOException | JSONException error) {
             throw new IllegalStateException("cannot describe a window's picture", error);
         }
@@ -208,24 +343,21 @@ public final class Presenter {
         link.send(Message.event("unbuffer").with("layer", layer).with("buf", buffer));
     }
 
-    /** With the fences of the pictures that the chip may still be drawing. */
-    private void sendPresent(JSONArray layers, List<Integer> fences) {
-        List<ParcelFileDescriptor> held = fences.stream().map(ParcelFileDescriptor::adoptFd).toList();
-        FileDescriptor[] files = held.stream()
-                .limit(FENCES_AT_MOST)
-                .map(ParcelFileDescriptor::getFileDescriptor)
-                .toArray(FileDescriptor[]::new);
-        link.send(Message.event("present")
+    /** With the fence of the pictures that the chip may still be drawing, or -1. */
+    private void sendPresent(JSONArray layers, int fence) {
+        Message message = Message.event("present")
                 .with("layers", layers)
-                .with("seq", ++sequence)
-                .with("fences", files.length)
-                .carrying(files));
-        for (ParcelFileDescriptor file : held) {
-            try {
-                file.close();
-            } catch (IOException error) {
-                throw new IllegalStateException("cannot close a fence", error);
-            }
+                .with("seq", sequence)
+                .with("fences", fence < 0 ? 0 : 1);
+        if (fence < 0) {
+            link.send(message);
+            return;
+        }
+        ParcelFileDescriptor held = ParcelFileDescriptor.adoptFd(fence);
+        try (held) {
+            link.send(message.carrying(held.getFileDescriptor()));
+        } catch (IOException error) {
+            throw new IllegalStateException("cannot close a fence", error);
         }
     }
 
@@ -236,6 +368,9 @@ public final class Presenter {
             seen(true);
         }
         FrameClock.frame();
+        if (waiting && !expecting) {
+            present();
+        }
     }
 
     /**
@@ -253,19 +388,12 @@ public final class Presenter {
             }
         }
         FrameClock.unseen(hidden);
+        Layers.unseen(hidden);
     }
 
-    /** The buffer may be drawn into again. Its layer may be gone by now. */
+    /** The buffer may be drawn into again. Its layer may be hidden, or gone, by now. */
     private void released(JSONObject event) {
-        long layer = event.optLong("layer");
-        // Every window, not only those shown: a hidden one gets its older buffers back too.
-        for (ViewRootImpl root : ROOTS.get(WindowManagerGlobal.getInstance())) {
-            long at = Layers.layer(root);
-            if (at != 0 && Layers.number(at) == layer) {
-                Layers.released(at, event.optLong("buf"));
-                return;
-            }
-        }
+        Layers.released(event.optLong("layer"), event.optLong("buf"), event.optLong("seq"));
     }
 
     private void configured(JSONObject event) {

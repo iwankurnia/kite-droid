@@ -109,6 +109,16 @@ typedef struct {
 } pthread_mutex_t;
 int pthread_mutex_lock(pthread_mutex_t *lock);
 int pthread_mutex_unlock(pthread_mutex_t *lock);
+
+// Zeros are a fresh one. As large as Bionic's.
+typedef struct {
+    int parts[12];
+} pthread_cond_t;
+struct timespec;
+int pthread_cond_broadcast(pthread_cond_t *condition);
+// `until` is on CLOCK_MONOTONIC. 0, or ETIMEDOUT.
+int pthread_cond_timedwait_monotonic_np(pthread_cond_t *condition, pthread_mutex_t *lock,
+                                        const struct timespec *until);
 typedef int pthread_key_t;
 int pthread_key_create(pthread_key_t *key, void (*at_thread_end)(void *));
 int pthread_setspecific(pthread_key_t key, const void *value);

@@ -261,13 +261,55 @@ static EGLImage import(const struct kd_buffer *buffer) {
     return mesa.create_image(kd_egl()->display, NULL, LINUX_DMA_BUF, NULL, list);
 }
 
+// An image holds on to its buffer, as EGL_ANDROID_image_native_buffer promises (T103).
+static struct {
+    pthread_mutex_t lock;
+    struct kept {
+        EGLImage image;
+        struct window_buffer *buffer;
+        struct kept *next;
+    } *first;
+} images;  // used under its lock
+
 static EGLImage create_image(EGLDisplay display, EGLContext context, unsigned target, void *from,
                              const int *attributes) {
     if (target != EGL_NATIVE_BUFFER_ANDROID)
         return mesa.create_image(display, context, target, from, attributes);
-    const struct window_buffer *given = from;
+    struct window_buffer *given = from;
     const struct kd_buffer *buffer = given ? kd_buffer_of(given->handle) : NULL;
-    return buffer ? import(buffer) : NULL;
+    struct kept *kept = buffer ? calloc(1, sizeof *kept) : NULL;
+    if (kept == NULL) return NULL;
+    kept->image = import(buffer);
+    if (kept->image == NULL) {
+        free(kept);
+        return NULL;
+    }
+    kept->buffer = given;
+    given->common.acquire(&given->common);
+    pthread_mutex_lock(&images.lock);
+    kept->next = images.first;
+    images.first = kept;
+    pthread_mutex_unlock(&images.lock);
+    return kept->image;
+}
+
+static unsigned destroy_image(EGLDisplay display, EGLImage image) {
+    // Off the list first: Mesa may give the next image this one's address as soon as it is gone.
+    struct kept *kept = NULL;
+    pthread_mutex_lock(&images.lock);
+    for (struct kept **at = &images.first; *at != NULL; at = &(*at)->next) {
+        if ((*at)->image != image) continue;
+        kept = *at;
+        *at = kept->next;
+        break;
+    }
+    pthread_mutex_unlock(&images.lock);
+    unsigned done = mesa.destroy_image(display, image);
+    if (kept != NULL) {
+        kept->buffer->common.release(&kept->buffer->common);
+        free(kept);
+    }
+    return done;
 }
 
 static EGLImage create_image_15(EGLDisplay display, EGLContext context, unsigned target, void *from,
@@ -992,6 +1034,8 @@ static const struct {
     FUNCTION("eglCreateWindowSurface", create_window_surface),
     FUNCTION("eglDebugMessageControlKHR", NULL),
     FUNCTION("eglDestroyContext", destroy_context),
+    FUNCTION("eglDestroyImage", destroy_image),
+    FUNCTION("eglDestroyImageKHR", destroy_image),
     FUNCTION("eglDestroySurface", destroy_surface),
     FUNCTION("eglGetConfigAttrib", kd_get_config_attrib),
     FUNCTION("eglGetConfigs", kd_get_configs),

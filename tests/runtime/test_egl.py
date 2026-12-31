@@ -60,6 +60,10 @@ def test_chip_and_processor_share_a_buffer(program):
     assert "shared" in ask(program, "shared-buffer")
 
 
+def test_an_image_keeps_its_buffer(program):
+    assert "kept" in ask(program, "image")
+
+
 def test_a_canvas_gets_plain_memory(program):
     assert "100 by" in ask(program, "by-processor", 100)
 

@@ -60,7 +60,6 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 
 - `Layers.picture(root)` reads a window's last picture. `layers.c`'s `show()` is where M2.6 takes each picture and its fence, and gives it back with `kd_picture_release`.
 - **For M2.6:** the desktop places the layer, not the window: it is larger by the room for the shadow (T88). `nSetIsolatedProcess` gives the render thread its own timer (T17).
-- **For M2.7:** a queue of an inner surface is a `BLASTBufferQueue` too, so `layers.c` gives it a layer already; nothing shows it yet.
 - `kd test apps` draws each app with the chip and without, and compares: 99.8 % of pixels or more are alike in all eight. `kd test test_layers` scrolls a list at 1080p.
 - An app takes about 20 MB more with the chip than without: Mesa, the shaders and the render thread. M8 looks at memory.
 
@@ -87,8 +86,18 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - The real apps' test closes NewPipe's notice with its OK button, and reads with three of tesseract's page modes (a filled button is only found by its default one).
 - Hidden window: nothing is drawn and `postDelayed` goes on, at up to 100 ms late (T98).
 - Not covered by a test: right click, a modal pop-up on a floating desktop, graphics buffers on AMD or NVIDIA.
-- Known limits: only the main thread's `Choreographer` follows the desktop; `released` gives a buffer back once the next one has been sent, so a desktop that is two pictures behind may read a buffer that is being drawn into.
-- For M2.7 (from review): that last point about `layers.c`, and `Presenter` silently drops the fences after the 16th of one `present`.
+- Known limit: only the main thread's `Choreographer` follows the desktop.
+
+## Pictures inside a window (M2.7)
+
+- `SurfaceView`, `GLSurfaceView`, `TextureView` and native activities show their pictures; the test app is `tests/apps/surfaces`, the test `tests/desk/test_surfaces.py` (moving colours in the right place, while scrolling and while resizing). `window/InnerSurfaces.java` keeps their places; each is a layer of the same `present` as its window, so both change together. `crop` is new in PROTOCOL.md: a surface half scrolled away is cut off.
+- A layer under the window shows through the hole Android leaves, and a layer with see-through parts is blended by GTK. So the plan's second way, drawing it as part of the window, was not needed and does not exist. **Not handled:** a `SurfaceView` on top of its window with `setAlpha` below 1; it is drawn solid.
+- **Buffers go back only when the desktop says `released`,** which is as of the last `present` it received. All fences of a present are joined into one file, so none can be lost. Settles both notes from review.
+- **Riskiest:** (1) the helper takes a buffer as read two ticks after it left the picture (T100). It is a rule of thumb, held up by the kernel's own waiting on the buffer; no proof that the chip is done. (2) `keep_pace` and `say_ready` in `layers.c`: they stand between a drawing thread, the main thread and Android's locks (T99, T101). (3) `InnerSurfaces` pairs a surface's place with the window's picture by the number that `positionChanged` gives; a wrong pair shows as one frame out of step.
+- T18's fixed place is not used: `layers.c` asks for the field `Surface.mNativeObject` by name, and the start stops when it is gone.
+- **Shattered Pixel Dungeon and Organic Maps** compress their libraries, and nothing unpacks them before M3.3. With the libraries stored (repackaged for a trial, not kept), both opened: the game's title and its introduction are drawn right, without sound or music (M5). Organic Maps stops at its request for the world map, so **its map view was not seen**. That is why M2.7 says "doing"; look again once M3.3 installs apps and there is a network.
+- **For M3.2:** the box has a network namespace of its own too. Raise `net.unix.max_dgram_qlen` in it, or log lines get lost (T6).
+- **For M8:** an app that goes on animating while hidden wakes the computer up to ten times a second (`FrameClock`'s timer for windows that are not seen). On a phone it would be stopped after a while.
 
 ## Waiting for the owner
 
@@ -152,4 +161,5 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** M2.5: `host/kitedroid/{messages,connection,window,layers,keys,daemon}.py`, `test_messages.py`, `test_connection.py`, `test_window.py` with `made_up_app.py`. 36 bad messages close the connection and leave no file open; the app hears mouse, wheel, keys and text, and its pixels show unblurred at 100, 125 and 200 %. Surprise: T92.
 - **2026-12-31** M2.6: `link/{Link,Message}`, `window/{Presenter,FrameClock,InputEvents}`, `native/frames.c`, `tools/symbols.py`, `test_app_window.py`. The test app takes press, text in two scripts, select all, delete, a menu, a resize and a pinch; 8 of the ten apps show their words in a window, the two that fail are the two of M1.7.
 - **2026-12-31** Review fixes, M2.5: a picture waiting for its fence keeps its buffers; any fault while handling one app closes that app only; shared memory far larger than its picture is refused. M2.6: `Link` fails unanswered requests when the desktop goes; hiding tested and mended (T98).
-- **2026-12-31** Seen once: in a full `kd test`, `test_every_stage_is_logged_in_order` found no line for the `graphics` stage. It passed alone and in two further runs of `test_app.py`. Probably a log line dropped under load; not shown.
+- **2026-12-31** The start-up test that once missed the `graphics` line: only 10 log messages could wait in a container without a network, and `liblog` drops the rest. `kd` now allows 512 (T6).
+- **2026-12-31** M2.7: `InnerSurfaces.java`, `Layers`, `native_window.c`, `crop` in the protocol, buffers given back by the desktop alone; T99 to T103. The full run found the last of them, in M2.4's driver: an old picture that came back in a `TextureView` after a change of size. Shattered Pixel Dungeon pinned as the eleventh app.

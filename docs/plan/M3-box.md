@@ -68,7 +68,7 @@ Proof: scripts/install2.sh, Packages.java
 1. `Inspect` runs **inside a box without data or network** and prints JSON: id, name in the desktop's language, version, SDK numbers, permissions, features, processor kinds, signer certificates (checked by Android's own `ApkSignatureVerifier`), icon as PNG.
 2. The desktop side never parses the package itself, except for the outer zip of `.apks`, `.xapk` and `.apkm` bundles: choose the base, x86-64, density and language parts.
 3. Rules: signature valid; an update has the same signer (or a proven key change) and not a lower version; x86-64 or no native code (otherwise say "needs the ARM translator", M12).
-4. Copy into a new folder, unpack native libraries, run `dex2oat64` (T9), rename at the end. Keep the old version until the new one has started once.
+4. Copy into a new folder, unpack native libraries, run `dex2oat64` (T9), rename at the end. Keep the old version until the new one has started once. Then look at Organic Maps' map view, which M2.7 still waits for.
 5. Show before installing: name, version, who signed it (new or known), what it may ask for.
 
 **Watch out** A package is untrusted input: size limits, no path from it is used as a path. Prepared code must be made again when Android's parts change: keep their hash beside it.

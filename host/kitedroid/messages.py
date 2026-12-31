@@ -97,6 +97,7 @@ class Placed:
     w: int
     h: int
     dim: int
+    crop: tuple[int, int, int, int] | None = None  # x, y, w, h in the window: nothing is shown outside
 
 
 @dataclass
@@ -186,10 +187,26 @@ def _shm(about: dict, files: list[int]) -> Shm:
     size = _size_of(files[0])
     if size < shm.stride * shm.h:
         raise BadMessage("shared memory smaller than its picture")
-    # All of it is mapped, so it may not be much more than the picture: a page or so of rounding up.
-    if size > shm.stride * shm.h + SPARE_AT_MOST:
+    # All of it is mapped, so it may not be much more than the picture: rounding up, and what the app drew
+    # in 16 bits a pixel, which lies behind it (runtime/native/buffers.c).
+    if size > 2 * shm.stride * shm.h + SPARE_AT_MOST:
         raise BadMessage("shared memory far larger than its picture")
     return shm
+
+
+def _crop(about: dict) -> tuple[int, int, int, int] | None:
+    if "crop" not in about:
+        return None
+    crop = about["crop"]
+    if not isinstance(crop, list) or len(crop) != 4:
+        raise BadMessage("crop is not four numbers")
+    named = dict(zip("xywh", crop, strict=True))
+    return (
+        _whole(named, "x", -PLACE_AT_MOST, PLACE_AT_MOST),
+        _whole(named, "y", -PLACE_AT_MOST, PLACE_AT_MOST),
+        _whole(named, "w", 1, SIDE_AT_MOST),
+        _whole(named, "h", 1, SIDE_AT_MOST),
+    )
 
 
 def _present(about: dict, files: list[int]) -> Present:
@@ -202,6 +219,7 @@ def _present(about: dict, files: list[int]) -> Present:
             _whole(one, "w", 1, SIDE_AT_MOST),
             _whole(one, "h", 1, SIDE_AT_MOST),
             _whole(one, "dim", 0, 255),
+            _crop(one),
         )
         for one in _list(about, "layers", 0, LAYERS_AT_MOST)
     )

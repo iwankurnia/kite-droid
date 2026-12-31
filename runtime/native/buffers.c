@@ -143,7 +143,10 @@ static int make_plain(struct kd_buffer *buffer, int bytes) {
     buffer->stride = buffer->format == BLOB ? buffer->width : (buffer->width + 63) & ~63;
     buffer->planes = 1;
     buffer->pitches[0] = buffer->stride * bytes;
-    uint64_t size = (uint64_t)buffer->pitches[0] * (uint64_t)buffer->height;
+    // Room for the same picture in the desktop's format: kd_buffer_widen.
+    if (buffer->format == RGB_565) buffer->offsets[0] = 4 * buffer->stride * buffer->height;
+    uint64_t size =
+        (uint64_t)buffer->offsets[0] + (uint64_t)buffer->pitches[0] * (uint64_t)buffer->height;
     halves(buffer->size, size);
     buffer->fd = memfd_create("kitedroid-picture", MFD_CLOEXEC | MFD_ALLOW_SEALING);
     return buffer->fd >= 0 && ftruncate(buffer->fd, (long)size) == 0 &&
@@ -199,7 +202,9 @@ static int allocate(uint32_t width, uint32_t height, int format, uint32_t layers
     // Android asks for nothing at all where it means one pixel (GraphicBufferAllocator.cpp does the same).
     if (width == 0 || height == 0) width = height = 1;
     if (format == 3) format = RGBX_8888;  // RGB without a fourth byte: no chip draws that
-    int kind = format_index(format);
+    // The desktop takes no 16 bits a pixel. What only the chip touches can have 32 without anybody noticing.
+    int narrow = format == RGB_565 && (usage & USED_AS_TARGET) && !(usage & USED_BY_PROCESSOR) && has_chip();
+    int kind = format_index(narrow ? RGBX_8888 : format);
     if (kind < 0 || layers > 1 || width > (format == BLOB ? 1u << 30 : 16384) || height > 16384) {
         kd_warn("no buffer of format %#x, %u x %u, %u layers", format, width, height, layers);
         return UNSUPPORTED;
@@ -224,19 +229,23 @@ static int allocate(uint32_t width, uint32_t height, int format, uint32_t layers
 
 // --- The processor's side ---
 
-void kd_fence_wait(int fence) {
+static void wait_until_passed(int fence) {
     enum { POLLIN = 1 };
     if (fence < 0) return;
     struct pollfd file = {.fd = fence, .events = POLLIN};
     while (poll(&file, 1, -1) < 0 && errno == 4) {
     }  // EINTR
-    close(fence);
+}
+
+void kd_fence_wait(int fence) {
+    wait_until_passed(fence);
+    if (fence >= 0) close(fence);
 }
 
 void *kd_buffer_map(struct kd_buffer *buffer) {
     enum { PROT_READ_WRITE = 3, MAP_SHARED = 1 };
     void *at = (void *)kd_whole(buffer->mapped);
-    if (at != NULL) return at;
+    if (at != NULL) return (char *)at + (buffer->plain ? buffer->offsets[0] : 0);
     if (!buffer->plain && kd_whole(buffer->modifier) != 0) {
         kd_warn("a buffer was made for the chip alone, and the processor asks for it");
         return NULL;
@@ -244,7 +253,23 @@ void *kd_buffer_map(struct kd_buffer *buffer) {
     at = mmap(NULL, kd_whole(buffer->size), PROT_READ_WRITE, MAP_SHARED, buffer->fd, 0);
     if (at == (void *)-1) return NULL;
     halves(buffer->mapped, (uint64_t)at);
-    return at;
+    return kd_buffer_map(buffer);
+}
+
+int kd_buffer_widen(struct kd_buffer *buffer) {
+    if (!buffer->plain || buffer->format != RGB_565) return 0;
+    const uint16_t *from = kd_buffer_map(buffer);
+    if (from == NULL) return 0;
+    uint32_t *into = (uint32_t *)((char *)from - buffer->offsets[0]);
+    for (int row = 0; row < buffer->height; row++, from += buffer->stride, into += buffer->stride) {
+        for (int i = 0; i < buffer->width; i++) {
+            uint32_t red = from[i] >> 11, green = from[i] >> 5 & 63, blue = from[i] & 31;
+            // The upper bits again below: full stays full.
+            into[i] = 0xff000000 | (blue << 3 | blue >> 2) << 16 | (green << 2 | green >> 4) << 8 |
+                      (red << 3 | red >> 2);
+        }
+    }
+    return 1;
 }
 
 // The kernel moves what the chip and the processor each still have in their caches.
@@ -458,12 +483,12 @@ struct lock_result {
 METHOD(struct lock_result, mapper_lock_17,
        MAPPER "4lockEPK13native_handlelRKNS_4RectEONS_4base14unique_fd_implINS7_13DefaultCloserEEE",
        UNUSED void *self, const struct native_handle *handle, UNUSED int64_t usage, UNUSED const void *area,
-       int *fence) {
+       const int *fence) {
     enum { BAD_BUFFER = 2 };
     struct lock_result result = {.either.value = {NULL, -1, -1}};
-    int before = *fence;
-    *fence = -1;  // ours now
-    if (lock_buffer(handle, &result.either.value.at, before) != OK) {
+    // It stays the caller's, who closes it: Bionic knows whose each file is, and complains of anybody else.
+    wait_until_passed(*fence);
+    if (lock_buffer(handle, &result.either.value.at, -1) != OK) {
         result.either.error = BAD_BUFFER;
         result.is_error = 1;
         return result;

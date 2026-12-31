@@ -48,6 +48,31 @@ def test_shared_memory_keeps_its_file_until_closed():
         os.fstat(handle)
 
 
+def test_shared_memory_may_hold_the_picture_in_16_bits_too():
+    shm = {"ev": "shm", "layer": 1, "buf": 0, "w": 256, "h": 256, "fourcc": AB24, "stride": 1024}
+    parse(shm, [memfd(6 * 256 * 256)]).close()
+    with pytest.raises(messages.BadMessage):
+        parse(shm, [memfd(16 * 256 * 256)])
+
+
+def test_a_layer_may_be_cut_off():
+    layer = {"layer": 1, "buf": 0, "x": 0, "y": -9, "w": 4, "h": 20, "dim": 0}
+    present = {"ev": "present", "seq": 1}
+    assert parse({**present, "layers": [layer]}).layers[0].crop is None
+    assert parse({**present, "layers": [{**layer, "crop": [-1, 0, 4, 2]}]}).layers[0].crop == (-1, 0, 4, 2)
+    for wrong in (
+        7,
+        [0, 0, 4],
+        [0, 0, 4, 0],
+        [0, 0, 4, 9000],
+        [0, 20000, 4, 2],
+        [0, 0, 4, 2.5],
+        [0, 0, 4, True],
+    ):
+        with pytest.raises(messages.BadMessage):
+            parse({**present, "layers": [{**layer, "crop": wrong}]})
+
+
 def test_a_present_takes_its_fence_only_if_it_says_so():
     layer = {"layer": 1, "buf": 0, "x": 0, "y": 0, "w": 4, "h": 2, "dim": 0}
     assert parse({"ev": "present", "layers": [layer], "seq": 1}).files == ()
