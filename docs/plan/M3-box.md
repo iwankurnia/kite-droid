@@ -3,7 +3,7 @@
 `kite-droid install app.apk`, then the app is in the desktop's menu and starts sealed off, with network.
 
 ## M3.1 The command, folders and settings
-Status: open
+Status: done
 Needs: M2.6
 Model: Sonnet
 Proof: -

@@ -154,6 +154,8 @@ of their group with the next free number, and never reuse a number.
 - **T55 Ending a program does not end what it started.** What sway runs with `exec` is in a session of its own, and lives or lies
   dead after sway is gone. Find processes by a mark in their environment, and count *all* of `/proc` when checking for leftovers.
 - **T60 D8 drops every `assert`.** A test dexed without `--force-enable-assertions` passes whatever it finds. Our runner refuses to start then.
+- **T104 A portal service without a desktop's part offers next to nothing.** `xdg-desktop-portal` alone answers on the bus and has no `Settings`, `FileChooser` or `ScreenCast` interface. So an error for one interface does not mean there is no service.
+- **T105 `docker` in front of Podman takes no seccomp file** (`--security-opt seccomp=FILE` sends the text where a path is wanted). A test that needs calls refused sets its own filter (`tests/distros/doctor_check.py`).
 
 ## Changes within Android 17
 

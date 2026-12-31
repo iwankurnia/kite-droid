@@ -109,10 +109,19 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 
 - **A test failed once** in M2.8's first full run: `test_pictures_follow_the_size_and_old_buffers_go` counted 22 files open where 13 were after 20 sizes. It passed six times side by side and in the next full run; the cause was not looked for
 
-## Starting M3
+## The command (M3.1)
 
-- Read this file, run `tools/plan.py next`, then M3 in [docs/plan/M3-box.md](plan/M3-box.md). M3.1 is Sonnet's and needs only M2.6; M3.2 (the box) is Opus's
-- **What runs today:** `platform/start.sh` starts Android in the test container, `python3 -m kitedroid.daemon --app SOCKET ID TITLE` is the desktop's side, and `KD_SOCKET` joins them (`tests/desk/test_app_window.py` `open_app`). `kite-droid run` (M3) has to do both, sealed off
+- `host/kite-droid` runs `host/kitedroid/cli.py`. `doctor` and `settings` work; `install`, `remove`, `list`, `run`, `stop`, `info` and `logs` say they are not made yet. `--json` works on every one.
+- `paths.py` has the XDG folders and `check_app_id`, which every id passes before it is part of a path. The one setting so far is `chip`; nothing reads it until `run` exists.
+- `doctor.py`: `gather` looks, `judge` says. MISSING: kernel 5.9, x86-64, user namespaces, `bwrap`, GTK 4.14 for Python. The rest only limits.
+- `kd test distros` now also runs `tests/distros/doctor_check.py` in the four systems (with everything, with parts deleted, with namespaces refused by a filter of its own). Its images hold GTK, bwrap, pasta and the portal too.
+- **Seen on the owner's laptop:** GTK 4 is there, its Python typelib (`gir1.2-gtk-4.0`) is not, so `doctor` says MISSING and the desktop helper cannot open windows outside the containers
+- **Not tried:** a real Ubuntu with AppArmor's limit, a real desktop without portals or PipeWire, rootless Docker
+
+## Next
+
+- Run `tools/plan.py next`. **M3.2 (the box) is Opus's**
+- **What runs today:** `platform/start.sh` starts Android in the test container, `python3 -m kitedroid.daemon --app SOCKET ID TITLE` is the desktop's side, and `KD_SOCKET` joins them (`tests/desk/test_app_window.py` `open_app`). `kite-droid run` has to do both, sealed off
 - **For M3.2:** see the notes above on `getuid`, the log socket (T6) and compressed native libraries. **For M3.3:** unpack those libraries, then look at Organic Maps' map view, which keeps M2.7 "doing"
 - **M8 (memory) is skipped for now**, on the owner's word; **M9 follows M7**
 
@@ -181,3 +190,4 @@ NewPipe's only word of its own is its title, so that run proves less than the ot
 - **2026-12-31** The start-up test that once missed the `graphics` line: only 10 log messages could wait in a container without a network, and `liblog` drops the rest. `kd` now allows 512 (T6).
 - **2026-12-31** M2.7: `InnerSurfaces.java`, `Layers`, `native_window.c`, `crop` in the protocol, buffers given back by the desktop alone; T99 to T103. The full run found the last of them, in M2.4's driver: an old picture that came back in a `TextureView` after a change of size. Shattered Pixel Dungeon pinned as the eleventh app.
 - **2026-12-31** M2.8: `TextInput.java`, `Pointer.java`, `InputMethodHandler`, `entry.py`, `theme.py`, `test_text.py`; title, cursor, field and `background` messages with their checks; hover; the slower clock for a long-hidden app. An unfinished composed letter stayed beside the finished one (`´é`): GTK empties the composing before it commits, so an empty one now removes it.
+- **2026-12-31** M3.1: `host/kite-droid`, `cli.py`, `paths.py`, `settings.py`, `doctor.py`, `doctor_check.py`. A portal without a desktop backend offers none of the interfaces we use, so `doctor` tells "no service" from "offers none".

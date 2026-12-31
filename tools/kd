@@ -630,9 +630,24 @@ def build_bridge() -> int:
     return in_container(["sh", "-c", BUILD_BRIDGE], kind="bridge")
 
 
+def try_doctor(engine: Engine, image: str, root: Path) -> bool:
+    """`kite-droid doctor` in that system: with everything, with parts taken away, and with no namespaces."""
+    # Root inside, to delete files of the container's own; without root outside that is still the person.
+    line = [engine.name, "run", "--rm", "--pull", "never", "--network", "none", "--user", "0:0"]
+    line += ["--volume", f"{root}:{INSIDE}:ro", "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1"]
+    line += [image, "python3", f"{INSIDE}/{DISTROS}/doctor_check.py"]
+    for words in ([], ["refused"]):
+        done = subprocess.run([*line, *words], capture_output=True, text=True, check=False)
+        if done.returncode:
+            print(done.stdout[-2000:] + done.stderr[-2000:])
+            return False
+    return True
+
+
 def try_distros(root: Path = ROOT) -> int:
     """The libraries of other systems, inside Android: each system's container finds its own and copies them
-    out, and then a program of Android's draws with them. Without the chip, so that every computer can."""
+    out, and then a program of Android's draws with them. Without the chip, so that every computer can.
+    In each system `kite-droid doctor` is tried too."""
     engine = find_engine()
     prepared, image = prepared_folder(engine, root), build_image(engine, root, "build")
     program = f"build/native/{BRIDGE_TEST}"
@@ -662,6 +677,10 @@ def try_distros(root: Path = ROOT) -> int:
         if not drew:
             failed.append(distro)
             print(done.stdout[:2000] + done.stderr[-2000:] if done else "its libraries were not found")
+        told = not code and try_doctor(engine, build_image(engine, root, distro), root)
+        print(f"{distro}: doctor {'told the truth' if told else 'FAILED'}", flush=True)
+        if not told:
+            failed.append(distro)
     return 1 if failed else 0
 
 
