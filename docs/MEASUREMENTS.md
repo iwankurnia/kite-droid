@@ -66,6 +66,22 @@ A real speaker, microphone, camera or screen; anything after signing in; battery
 
 # Measurements of kite-droid
 
+## The first picture (M1.7, 2026-12-31)
+
+`tests/apps/hello` inside the container, the same laptop, a real window without a surface.
+
+| | |
+|---|---|
+| process start to "first screen resumed", middle of 20 starts | 219 ms (210 to 288); M1.6: 187 ms |
+| `Main` begins to first screen; "started" to resumed | 87 ms (M1.6: 73); 11 ms (M1.6: 9) |
+| the compatibility rules, a stage of its own | 2.3 ms; the other stages add up to what they did at M1.5 |
+| own memory (private dirty), one screen, 8 starts | 32.9 MB (32.8 to 32.9); M1.6: 31.0 |
+| PSS (middle) | 190 MB; M1.6: 185 |
+| idle from 3 s after the start, three times 30 s | 7, 3 and 1 wake-ups, no processor time, 15 threads |
+| ten real apps | [HANDOFF.md](HANDOFF.md): first screen 290 to 500 ms, own memory 46 to 67 MB |
+
+The M1.6 figures were not measured again on the same day; how much of the 30 ms of process start is the machine's is not known.
+
 ## Screens of the test app (M1.6, 2026-12-31)
 
 As below. No window yet: nothing is measured or drawn.

@@ -43,10 +43,18 @@ of their group with the next free number, and never reuse a number.
   must include `MATCH_DIRECT_BOOT_AWARE` and `..._UNAWARE`, or the info holds no activity at all.
 - **T65 A screen's token must not be a `Binder`.** `ActivityThread` takes a `Binder` for a token it made itself, and `Activity.recreate` then does nothing, without a word. Use an `IBinder` of another kind.
 - **T66 `systemMain` makes no profiler.** After the first resume `ActivityThread`'s idle handler reads `mProfiler` and throws. Put one in.
-- **T67 Without a window, give a window manager that places nothing** (`screens/NoWindow`), and set `ThreadedRenderer.sRendererEnabled` false, or Android looks for SurfaceFlinger. Setting the activity invisible does not
-  work: `performResume` then insists it called `finish()`.
+- **T67 Without a surface, set `ThreadedRenderer.sRendererEnabled` false,** or Android looks for SurfaceFlinger. Setting the activity invisible does not work: `performResume` then insists it called `finish()`.
 - **T68 A configuration change is counted with `diffPublicOnly`.** `diff` also reports the window's bounds, which no `android:configChanges` names, so every screen would be made anew on a resize.
-- **T69 Without `AppCompatCallbacks` every compatibility change reads as on,** also those the image marks `disabled`, and whatever the app targets (`Compatibility.isChangeEnabled`). Not yet put right.
+- **T69 Without `AppCompatCallbacks` every compatibility change reads as on,** also those the image marks `disabled`, and whatever the app targets (`Compatibility.isChangeEnabled`). `start/Changes` puts it right: keep it before the
+  app's first code. ART keeps a list of its own (`VMRuntime.setDisabledCompatChanges`).
+- **T70 A real `ViewRootImpl` with no SurfaceFlinger needs two native answers** (`runtime/native/window.c`, until M2 makes surfaces). `createSurfaceChecked` answers `NO_INIT`, which Java throws as an `IllegalStateException` nobody
+  catches: answer `NO_MEMORY`, which `ViewRootImpl` expects, and it lays out without drawing. `Transaction::apply` then crashes (segmentation fault): make it do nothing.
+- **T71 `ViewRootImpl` warms the graphics allocator at the first window,** on a thread of its own, and hwui aborts with `gralloc-mapper is missing` in a box with no graphics device. Set the private `sPreInitializedBufferAllocator` (T22).
+- **T72 An app that targets 35 or later draws from edge to edge.** Its content lies under its own title bar unless it asks for room (`fitsSystemWindows` or an inset listener). A real phone does the same: not a fault of ours.
+- **T73 The jar we compile against is an older Android 17 than the image,** so a class new in the image (`AddWindowResult`) is missing: add a stub in `runtime/stubs`, which is compiled but not packed. `tools/api_check.py` then holds it to the image.
+- **T74 A native service that is not there is waited for.** libsensor asks `sensorservice` for five minutes and then ends the process, on the main thread, as soon as an app asks for the sensor manager; the log says nothing.
+  Answered at libsensor's own methods (`runtime/native/sensors.c`). When an app stands still without a word, send the process `SIGQUIT` with `--log I` and read the main thread's stack.
+- **T75 A permission request is an activity** (`android.content.pm.action.REQUEST_PERMISSIONS`), of an app that is not there: unanswered, `requestPermissions` throws `ActivityNotFoundException`.
 
 ## Windows and graphics
 

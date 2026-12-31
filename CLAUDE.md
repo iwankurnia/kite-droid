@@ -63,6 +63,8 @@ tools/kd fetch                # download and check the pinned parts
 tools/kd build                # build everything in containers
 tools/kd test [NAME]          # run the checks
 tools/kd run APP.apk          # start an app inside Android; --until application or screen ends there
+tools/kd run APP.apk --picture OUT.png   # draw its first screen into a file
+tools/kd test apps            # ten real apps (tests/apps/fetch.py gets them)
 tools/kd run --class CLASS    # start a class of ours inside Android
 tools/kd clean                # remove everything that was downloaded or built
 ```

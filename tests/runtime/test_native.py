@@ -60,6 +60,13 @@ HAS_TOOLS = all(shutil.which(tool) for tool in ("gcc", "make", "readelf", "objdu
 NO_TOOLS = "the compiler is in the build container: tools/kd test"
 
 
+def symbols(library: Path, undefined: bool) -> set[str]:
+    """The names it takes from others, or those it offers."""
+    table = output("readelf", "--wide", "--dyn-syms", library)
+    rows = [line.split() for line in table.splitlines()]
+    return {row[7].split("@")[0] for row in rows if len(row) > 7 and (row[6] == "UND") == undefined}
+
+
 @pytest.mark.needs_android
 @unittest.skipUnless(HAS_TOOLS, NO_TOOLS)
 class AndroidSideTest(unittest.TestCase):
@@ -95,6 +102,21 @@ class AndroidSideTest(unittest.TestCase):
         done = self.load(self.library.with_name("not-there.so"))
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertIn('not-there.so" not found', done.stdout)
+
+
+@pytest.mark.needs_android
+@unittest.skipUnless(HAS_TOOLS, NO_TOOLS)
+class SensorsTest(unittest.TestCase):
+    def test_every_method_android_calls_is_answered(self):
+        """One left out would reach libsensor's own, which looks for a service there is none of."""
+        folder = temporary(type(self))
+        make("runtime/native", folder, folder / "libkd_sensors.so")
+        called = set()
+        for library in ("libandroid_runtime.so", "libandroid.so"):
+            names = symbols(ANDROID / "system/lib64" / library, undefined=True)
+            called |= {name for name in names if name.startswith("_ZN7android13SensorManager")}
+        self.assertGreater(len(called), 10)
+        self.assertEqual(called - symbols(folder / "libkd_sensors.so", undefined=False), set())
 
 
 @unittest.skipUnless(HAS_TOOLS, NO_TOOLS)

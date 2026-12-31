@@ -1,0 +1,110 @@
+# Ten open-source apps from F-Droid (https://f-droid.org), pinned. tests/apps/fetch.py downloads them into
+# cache/apps/; they never go into the repository. `signer` is the SHA-256 of the certificate that F-Droid's
+# index gives for the version, checked against the file when it was pinned. `words` must all be on the app's
+# first screen. `fails` says why an app does not show them yet, and the test then expects it not to.
+
+[[app]]
+name = "Fossify Notes"
+id = "org.fossify.notes"
+version = "1.7.0"
+version_code = 13
+size = 9528948
+sha256 = "5a56e0e39cc488e1f3b947d3801006d3b7450ec73c67f03195c64c5fd3b6bced"
+signer = "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+words = ["Insert text here"]
+
+[[app]]
+name = "Markor"
+id = "net.gsantner.markor"
+version = "2026.10.0"
+version_code = 164
+size = 11849016
+sha256 = "c29412e02d03e4f0511746a1bcef48c6b73fc1f70c1024fbf04903b0b3f4c485"
+signer = "9c70033237dc46fe5052e420c665708de8b3105b89842843818981826b7eec9c"
+words = ["Main View", "the home folder of your files"]
+
+[[app]]
+name = "KeePassDX"
+id = "com.kunzisoft.keepass.libre"
+version = "4.6.3"
+version_code = 46300
+size = 16365626
+sha256 = "e650a69de2adf0daa5c4d90e6e73f94d56a09b5020a1c55d79ca48e90b17d8ef"
+signer = "c810aab7efa4d5ad3fc2941fdf5f99b88a3b73f86219715627edb4dabac541a4"
+words = ["Create your database file", "management file"]
+
+[[app]]
+name = "Aegis"
+id = "com.beemdevelopment.aegis"
+version = "3.4.3"
+version_code = 82
+size = 6869856
+sha256 = "0eecec45de0da3ff1358004b51e2960d9178551643a6ed44f6496ea9ec999c19"
+signer = "09cfde62e2a81c8050d3be4c20e3f8d8ddd01531be1b47cb3b0eec213f641f89"
+words = ["open source 2FA app", "Import Aegis vault"]
+
+[[app]]
+name = "AntennaPod"
+id = "de.danoeh.antennapod"
+version = "3.13.0"
+version_code = 3130095
+size = 16592245
+sha256 = "61ebc5e7fba80c671e227363dd43b62ee0a1b572a5dcb66593877a9131765b95"
+signer = "179430565a4a04bfe7827483243099bd10870410800cd7c4c7b48d8d3226df55"
+words = ["not subscribed to any podcasts", "Subscriptions"]
+
+[[app]]
+name = "Tasks"
+id = "org.tasks"
+version = "15.15"
+version_code = 151504
+size = 26245701
+sha256 = "58d911ef0020e336fd9b8d5ca09f0f3fd3e4ef0e25b5cf754a4187e6f255a6db"
+signer = "a038a055bf43b2659cbaf862808afd5e447d4d0e2749a10391910009cbd8dcfa"
+words = ["Continue without sync", "Import Tasks.org backup"]
+
+[[app]]
+name = "NewPipe"
+id = "org.schabi.newpipe"
+version = "0.29.3"
+version_code = 1017
+size = 16980865
+sha256 = "576228432fd261ab3d34b30ea9d5a23b3d53022e18c98f5b5e2e18b885988f05"
+signer = "964dfa418e66390110b0c061a0497cbbd7395b8b2526bee4dece95597eb5e9d4"
+# With no network its list is an error panel, whose words do not count: the title of its start page is
+# what is left of its own.
+words = ["Live"]
+
+[[app]]
+name = "K-9 Mail"
+id = "com.fsck.k9"
+version = "26.1"
+version_code = 39049
+size = 11187469
+sha256 = "4b4e53d5a01575044b22ce798352872e21fdc78ffd54cb6aef0551dd25fcba61"
+signer = "c430665e3662253b2078dcda350c2c6ce44d915a3d8a147b63ced619bb9e8576"
+# The words are those of its welcome screen (its own resources), which it does not get to.
+words = ["Get started", "Import K-9 settings"]
+fails = "stays on Upgrading databases: it waits for a service of its own, and services come in M7"
+
+[[app]]
+name = "Organic Maps"
+id = "app.organicmaps"
+version = "2026.12.26-2-FDroid"
+version_code = 26122602
+size = 66051698
+sha256 = "3d39b9c944dccde9de0a6fc821fa10a3664620cf05f724207c354ee7220b22c2"
+signer = "e216fc386c327ec88d056026f1dea27be2bc3f9d7ee956e4361c4b64ec459fe9"
+# The words are those of its first screen on a phone, which asks for the world map (its own resources).
+words = ["Before you start using the app", "download the world overview map"]
+fails = "its native library is compressed in the package, and nothing unpacks it until M3 installs apps"
+
+[[app]]
+name = "Breezy Weather"
+id = "org.breezyweather"
+version = "6.2.3_freenet"
+version_code = 60203
+size = 20897130
+sha256 = "ed3bc7369704dded7382a68e69171eb91becc1037e99df512b424bb1680ad128"
+signer = "29d435f70aa9aec3c1faff7f7ffa6e15785088d87f06ecfcab9c3cc62dc269d8"
+words = ["Add a new location", "Add current location"]

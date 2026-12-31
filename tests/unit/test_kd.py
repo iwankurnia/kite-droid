@@ -125,12 +125,29 @@ class CommandTest(unittest.TestCase):
                 f"{folder} is not a file": [folder],
                 "has a colon in its name": [f"{folder}/a:b.apk"],
                 "no APP.apk": ["--until", "application", "--class", "org.kitedroid.Main"],
+                "give it no --until": [f"{folder}/a.apk", "--until", "screen", "--picture", "a.png"],
+                "there is no folder": [f"{folder}/a.apk", "--picture", f"{folder}/none/a.png"],
             }
+            (Path(folder) / "a.apk").write_bytes(b"")
             for expected, words in cases.items():
                 with self.subTest(expected):
                     code, said = self.quiet(kd.main, ["run", *words])
                     self.assertEqual(code, 1)
                     self.assertIn(expected, said)
+
+    def test_only_a_picture_of_a_likely_size_is_taken_from_the_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            written, wanted = Path(folder) / "written", Path(folder) / "wanted.png"
+            for left, expected in ((b"", "no picture"), (b"#!/bin/sh\n", "no picture")):
+                written.write_bytes(left)
+                with self.assertRaisesRegex(kd.Problem, expected):
+                    kd.keep_picture(written, wanted)
+            with mock.patch.object(kd, "PICTURE_LIMIT", 8), self.assertRaisesRegex(kd.Problem, "too large"):
+                written.write_bytes(b"\x89PNG\r\n\x1a\n and more")
+                kd.keep_picture(written, wanted)
+            self.assertFalse(wanted.exists())
+            kd.keep_picture(written, wanted)
+            self.assertEqual(wanted.read_bytes(), written.read_bytes())
 
     def fetched(self, code: int) -> tuple[int, list[str]]:
         """What `kd fetch` runs when every container ends with `code`."""
@@ -194,7 +211,7 @@ class TestCommandTest(unittest.TestCase):
     def ran(
         self,
         name: str | None,
-        codes: tuple[int, ...] = (0,) * 7,
+        codes: tuple[int, ...] = (0,) * 8,
         chip: bool = True,
         fetched: bool = True,
     ):
@@ -208,6 +225,11 @@ class TestCommandTest(unittest.TestCase):
         def at_once(parts):
             return [in_container(part.command, part.kind, part.gpu) for part in parts]
 
+        def take_app_pictures():
+            self.pictures_taken = True
+            return 0
+
+        self.pictures_taken = False
         node = mock.Mock(exists=lambda: chip)
         android = mock.Mock(is_dir=lambda: fetched)
         with (
@@ -215,6 +237,7 @@ class TestCommandTest(unittest.TestCase):
             mock.patch.object(kd, "at_once", at_once),
             mock.patch.object(kd, "RENDER_NODE", node),
             mock.patch.object(kd, "ANDROID_SYSTEM", android),
+            mock.patch.object(kd, "take_app_pictures", take_app_pictures),
         ):
             return kd.test(kd.argparse.Namespace(name=name)), asked
 
@@ -235,20 +258,35 @@ class TestCommandTest(unittest.TestCase):
                 ("android", False),
                 ("android", False),
                 ("desk", False),
+                ("desk", False),
                 ("desk", True),
                 ("build", False),
             ],
         )
         self.assertEqual(asked[0][2], "python3 tools/lint.py")
-        self.assertTrue(asked[1][2].endswith("tests --ignore=tests/desk -m not in_android"), asked[1][2])
+        ignored = "--ignore=tests/desk --ignore=tests/apps"
+        self.assertTrue(asked[1][2].endswith(f"tests {ignored} -m not in_android"), asked[1][2])
         # The app tests, apart from the other tests inside Android, and between the two all of them.
         apps = "tests/runtime/test_app.py"
         self.assertTrue(asked[2][2].endswith(f"tests/runtime --ignore={apps} -m in_android"), asked[2][2])
         self.assertTrue(asked[3][2].endswith(apps), asked[3][2])
         self.assertTrue((ROOT / apps).is_file())
-        self.assertTrue(asked[4][2].endswith("tests/desk -m not needs_gpu"), asked[4][2])
-        self.assertTrue(asked[5][2].endswith("tests/desk -m needs_gpu"), asked[5][2])
-        self.assertEqual(asked[6][2], "python3 tools/java_test.py")
+        self.assertTrue(asked[4][2].endswith("tests/apps -s"), asked[4][2])
+        self.assertTrue(asked[5][2].endswith("tests/desk -m not needs_gpu"), asked[5][2])
+        self.assertTrue(asked[6][2].endswith("tests/desk -m needs_gpu"), asked[6][2])
+        self.assertEqual(asked[7][2], "python3 tools/java_test.py")
+        self.assertTrue(self.pictures_taken)
+
+    def test_the_apps_alone_draw_first_and_are_then_read(self):
+        asked = self.ran("apps")[1]
+        self.assertEqual([(kind, gpu) for kind, gpu, _ in asked], [("desk", False)])
+        self.assertTrue(asked[0][2].endswith("tests/apps -s"), asked[0][2])
+        self.assertTrue(self.pictures_taken)
+
+    def test_another_name_runs_no_app(self):
+        asked = self.ran("something")[1]
+        self.assertFalse(self.pictures_taken)
+        self.assertFalse(any("tests/apps -s" in command for _, _, command in asked))
 
     def test_without_android_its_tests_run_where_they_can_say_why_not(self):
         self.assertEqual(self.ran(None, fetched=False)[1][2][0], "build")
@@ -257,8 +295,8 @@ class TestCommandTest(unittest.TestCase):
         self.assertFalse(any(gpu for _, gpu, _ in self.ran(None, chip=False)[1]))
 
     def test_a_failure_is_kept(self):
-        for failing in range(7):
-            codes = tuple(failing + 1 if part == failing else 0 for part in range(7))
+        for failing in range(8):
+            codes = tuple(failing + 1 if part == failing else 0 for part in range(8))
             with self.subTest(codes=codes):
                 self.assertEqual(self.ran(None, codes)[0], failing + 1)
 

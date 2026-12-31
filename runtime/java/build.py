@@ -9,6 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "runtime/java"
+# Classes of the image that Android's jar lacks, to compile against and nothing else.
+STUBS = ROOT / "runtime/stubs"
 # Both come from `tools/kd fetch` (platform/pins.toml).
 ANDROID = ROOT / "cache/downloads/android-classes.jar"
 R8 = ROOT / "cache/downloads/r8.jar"
@@ -26,8 +28,9 @@ def run(*command: str) -> None:
         raise Problem(f"{Path(command[0]).name} failed; its messages are above")
 
 
-def compile_java(sources: list[Path], classes: Path) -> None:
-    """`android.*` comes from Android's jar, `java.*` from the JDK, so that our code stays Java 17."""
+def compile_java(sources: list[Path], classes: Path, beside: tuple[Path, ...] = ()) -> None:
+    """`android.*` comes from Android's jar (and `beside`, what it lacks), `java.*` from the JDK, so that our
+    code stays Java 17."""
     run(
         "javac",
         "--release",
@@ -38,7 +41,7 @@ def compile_java(sources: list[Path], classes: Path) -> None:
         "-Xlint:all",
         "-Werror",
         "-classpath",
-        str(ANDROID),
+        ":".join(map(str, [ANDROID, *beside])),
         "-d",
         str(classes),
         *map(str, sources),
@@ -68,7 +71,12 @@ def build(into: Path) -> Path:
     # A class whose source is gone must not stay.
     shutil.rmtree(classes, ignore_errors=True)
     classes.mkdir(parents=True)
-    compile_java(sources, classes)
+    # Compiled apart: what is Android's own must not get into our jar.
+    stubs = into / "stubs"
+    shutil.rmtree(stubs, ignore_errors=True)
+    stubs.mkdir()
+    compile_java(sorted(STUBS.rglob("*.java")), stubs)
+    compile_java(sources, classes, (stubs,))
     jar, partial = into / "kite-droid.jar", into / "kite-droid.partial.jar"
     dex(classes, partial)
     partial.replace(jar)

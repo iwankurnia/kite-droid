@@ -21,6 +21,7 @@ import android.app.servertransaction.TopResumedActivityChangeItem;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
@@ -37,6 +38,7 @@ import android.window.ActivityWindowInfo;
 import android.window.SizeConfigurationBuckets;
 import com.android.internal.content.ReferrerIntent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import org.kitedroid.Parcels;
@@ -120,6 +122,9 @@ public final class ScreenStack {
     public synchronized int start(Intent intent, String type, IBinder from, String resultWho,
             int requestCode) {
         Intent copy = Parcels.copy(intent, Intent.CREATOR);
+        if (PackageManager.ACTION_REQUEST_PERMISSIONS.equals(copy.getAction())) {
+            return answerPermissions(copy, screen(from), resultWho, requestCode);
+        }
         ActivityInfo info;
         ComponentName component = copy.getComponent();
         if (component != null) {
@@ -145,6 +150,29 @@ public final class ScreenStack {
             copy.setComponent(new ComponentName(app.name(), info.name));
         }
         return start(new ActivityInfo(info), copy, screen(from), resultWho, requestCode);
+    }
+
+    /**
+     * Android's permission dialog is a screen of its own. Nobody can be asked yet (M6 asks the person), so it
+     * is answered at once and without a window, as Android answers for a permission it may not ask about:
+     * what the app holds is granted, and the rest is refused.
+     */
+    private int answerPermissions(Intent asked, Screen from, String resultWho, int requestCode) {
+        String[] names = asked.getStringArrayExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_NAMES);
+        if (from == null || names == null) {
+            return ActivityManager.START_INTENT_NOT_RESOLVED;
+        }
+        int[] results = Arrays.stream(names)
+                .mapToInt(name -> app.holds(name)
+                        ? PackageManager.PERMISSION_GRANTED
+                        : PackageManager.PERMISSION_DENIED)
+                .toArray();
+        Intent answer = new Intent(asked.getAction())
+                .putExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_NAMES, names)
+                .putExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_RESULTS, results);
+        from.results.add(new ResultInfo(resultWho, requestCode, Activity.RESULT_OK, answer));
+        move();
+        return ActivityManager.START_SUCCESS;
     }
 
     private int start(ActivityInfo info, Intent intent, Screen source, String resultWho, int requestCode) {
@@ -297,6 +325,11 @@ public final class ScreenStack {
         away = tasks.size() == 1;
         move();
         return true;
+    }
+
+    /** The screen as the app's screens have it now: its size, its density and the rest. */
+    public synchronized Configuration configuration() {
+        return new Configuration(configuration);
     }
 
     /** The window has another size, in pixels. */

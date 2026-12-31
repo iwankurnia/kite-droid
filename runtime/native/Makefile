@@ -21,7 +21,8 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -Iinclude \
 LDFLAGS := -nostdlib -Wl,--hash-style=both,-z,max-page-size=16384,-z,defs
 
 .PHONY: all
-all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so
+all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $(BUILD)/libkd_window.so \
+	$(BUILD)/libkd_sensors.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 

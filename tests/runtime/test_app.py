@@ -85,8 +85,29 @@ def test_the_first_screen_is_resumed(android_environment, hello, tmp_path):
     assert done.code == 0, done.complaints
     lines = rf"kite-droid: started {NAME} in \d+ ms\nkite-droid: first screen resumed in \d+ ms\n"
     assert re.fullmatch(lines, done.printed), done.printed
-    # No render thread looks for a display server that is not there yet.
-    assert not [line for line in done.log if "surfaceflinger" in line.lower()], done.log
+    # Android's graphics library looks once, by both its names, for a display server that is not there, and
+    # the window goes on without a surface. ScreensTest looks that no render thread runs.
+    looks = [line for line in done.log if "surfaceflinger" in line.lower()]
+    assert len(looks) <= 4 and all("waitForService" in line for line in looks), done.log
+
+
+def test_the_first_screen_is_drawn(android_environment, hello, tmp_path):
+    """What it shows is read in tests/apps, in the desktop's image: there is no OCR here."""
+    forget()
+    picture = tmp_path / "hello.png"
+    command = ["platform/start.sh", MAIN, "--app", str(hello), "--picture", str(picture)]
+    done = subprocess.run(
+        command, cwd=ROOT, env=android_environment, capture_output=True, text=True, timeout=120, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    lines = rf"kite-droid: started {NAME} in \d+ ms\nkite-droid: first screen resumed in \d+ ms\n"
+    lines += r"kite-droid: picture drawn in \d+ ms\nkite-droid: own memory [\d.]+ MB\n"
+    assert re.fullmatch(lines, done.stdout), done.stdout
+    data = picture.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    # The screen's size, as PNG's first block says it; and more than one flat colour, which is some 3 kB.
+    assert (int.from_bytes(data[16:20]), int.from_bytes(data[20:24])) == (600, 1000)
+    assert len(data) > 8000, len(data)
 
 
 def test_provider_then_application_then_started(started):
@@ -105,6 +126,7 @@ def test_every_stage_is_logged_in_order(started):
         # prepare: the same for every app
         "stand-in services",
         "shared settings block",
+        "compatibility rules",
         "activity thread",
         "screen configuration",
         "mainline modules",

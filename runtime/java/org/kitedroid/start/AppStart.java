@@ -26,6 +26,7 @@ import android.security.net.config.NetworkSecurityConfigProvider;
 import android.util.ArrayMap;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.view.ThreadedRenderer;
 import com.android.internal.os.ApplicationSharedMemory;
 import java.io.File;
 import java.io.IOException;
@@ -35,7 +36,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TimeZone;
 import org.kitedroid.Hidden;
-import org.kitedroid.screens.NoWindow;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
@@ -65,6 +65,9 @@ public final class AppStart {
             Hidden.constructor(Hidden.type("android.app.ActivityThread$Profiler"));
     private static final Hidden.Method<ActivityThread, Void> INSTALL_PROVIDERS =
             Hidden.method(ActivityThread.class, "installContentProviders", Context.class, List.class);
+
+    private static final Hidden.Field<Object, Boolean> ALLOCATOR_WARMED =
+            Hidden.field(Hidden.type("android.view.ViewRootImpl"), "sPreInitializedBufferAllocator");
 
     private static final Hidden.Type BIND_DATA = Hidden.type("android.app.ActivityThread$AppBindData");
     private static final Hidden.Constructor<Object> NEW_BIND_DATA = Hidden.constructor(BIND_DATA);
@@ -123,6 +126,12 @@ public final class AppStart {
         // Before anything draws (T12).
         stages.run("shared settings block",
                 () -> ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create()));
+        stages.run("compatibility rules", Changes::read);
+        // With no graphics chip to draw on yet (M2), Android's render thread would look for a display
+        // server that is not there.
+        ThreadedRenderer.sRendererEnabled = false;
+        // And the first window would warm up the phone's buffer allocator, which aborts without one (T22).
+        ALLOCATOR_WARMED.set(null, true);
         ActivityThread thread = stages.get("activity thread", ActivityThread::systemMain);
         // Looked at whenever a screen has been resumed and the main thread is idle.
         PROFILER.set(thread, NEW_PROFILER.call());
@@ -215,6 +224,8 @@ public final class AppStart {
         DdmHandleAppName.setAppName(info.processName, info.packageName, 0);
         Object vm = THE_VM.call(null);
         TARGET_SDK.call(vm, info.targetSdkVersion);
+        // Before any code of the app's asks what it gets (T69).
+        Changes.apply(info.targetSdkVersion);
         DATA_FOLDER.call(vm, info.dataDir);
         android.graphics.Compatibility.setTargetSdkVersion(info.targetSdkVersion);
         TimeZone.setDefault(null);
@@ -242,7 +253,6 @@ public final class AppStart {
         NetworkSecurityConfigProvider.install(APP_CONTEXT.call(null, thread, loaded));
         Application application = loaded.makeApplicationInner(false, null);
         APPLICATION.set(thread, application);
-        NoWindow.install(application);
         return application;
     }
 

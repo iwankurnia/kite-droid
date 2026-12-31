@@ -10,6 +10,7 @@ import android.os.Service;
 import android.os.ServiceManager;
 import android.os.ServiceWithMetadata;
 import android.util.Log;
+import android.view.IWindowSession;
 import java.io.File;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -19,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
 
@@ -69,6 +71,7 @@ public final class Registry {
      */
     public static Registry install(Map<String, FeatureInfo> features) {
         AppHolder app = new AppHolder();
+        AtomicReference<Registry> made = new AtomicReference<>();
         Registry registry = install(app, List.of(
                 new PackageHandler(app, features),
                 new PermissionHandler(app),
@@ -83,7 +86,11 @@ public final class Registry {
                 new UsersHandler(),
                 new StorageHandler(new File("/data/media/0")),
                 new ThermalHandler(),
-                new AutofillHandler()));
+                new AutofillHandler(),
+                new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),
+                // Only the app has windows, and it has none before its screens are there.
+                new WindowHandler(() -> app.screens().configuration())));
+        made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
             Runtime.getRuntime().addShutdownHook(new Thread(print));

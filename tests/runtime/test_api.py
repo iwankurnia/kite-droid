@@ -154,10 +154,12 @@ class AndroidTest(unittest.TestCase):
             self.assertIn(expected, lines)
 
     def check(self, lines: list[str]) -> subprocess.CompletedProcess:
-        """ApiCheck on the computer's Java, against the classes jar we compile with."""
+        """ApiCheck on the computer's Java, against the classes jar we compile with and, for what that jar
+        is too old to have, our stubs (T73). The check inside Android holds both to the image."""
         listed = self.folder / "asked.txt"
         listed.write_text("".join(f"{line}\n" for line in lines))
-        classpath = f"{self.folder / 'check'}:{self.folder / 'classes'}:{build.ANDROID}"
+        ours = f"{self.folder / 'check'}:{self.folder / 'classes'}"
+        classpath = f"{ours}:{self.folder / 'stubs'}:{build.ANDROID}"
         ours = str(self.folder / "classes.txt")
         command = ["java", "-classpath", classpath, "org.kitedroid.ApiCheck", str(listed), ours]
         return subprocess.run(command, capture_output=True, text=True, check=False)

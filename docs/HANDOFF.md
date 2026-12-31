@@ -5,16 +5,36 @@
 ## State (2026-12-31)
 
 - The proof is finished; its source is in `proof/`. The Android files, apps and containers it used were deleted. `proof/README.md` says how to rebuild it.
-- The design and the plan are written. **The runtime starts** (M1.2, M1.3): `tools/kd build`, then `tools/kd run --class org.kitedroid.Main`; `platform/` makes what Android needs beside its files, once, into `cache/prepared/`. `tools/kd` (M0.1) builds and tests in a container, and checks style and our own rules (M0.2). `tools/kd fetch` gets the pinned parts and unpacks Android into `cache/android/` (M0.3). `tools/kd build` compiles our Java into `build/kite-droid.jar` and lists what it needs from Android in `build/api.txt` (M0.4). It also compiles C on both sides (M0.5): `build/native/` against Bionic, `build/bridge/` in a second image with Debian 12's glibc 2.36, which `tools/glibc_check.py` then holds it to. `tests/desk/` has the hidden test desktop (M0.6): a headless sway in its own image, with someone who looks, reads, presses and types. **M0 is complete.** M1.5: **an app starts** up to `Application.onCreate`: `tools/kd run build/tests/hello.apk --until application`; `start/AppStart` does it in two halves, `prepare()` (knows no app) and `bind(apk)`. M1.1: `Hidden` is the one way to private members. M1.4: every system service exists for Java (`services/`): a handler answers what docs/SERVICES.md says must be answered, for display, input, locale, users, storage, thermal and autofill; the rest is empty and counted. M1.6: **screens** open, close, answer and are made anew as on Android, within the app: `kd run APP.apk` now opens the app's first screen and ends when the last one closes (`--until screen` ends once it is resumed). `screens/LaunchRules` decides (plain Java), `screens/ScreenStack` drives the life cycle with Android's own `ClientTransaction`s, and `screens/NoWindow` stands in for the window: **nothing is measured or drawn yet**.
-- Next: `tools/plan.py next`, which is **M1.7**.
+- The design and the plan are written. **The runtime starts** (M1.2, M1.3): `tools/kd build`, then `tools/kd run --class org.kitedroid.Main`; `platform/` makes what Android needs beside its files, once, into `cache/prepared/`. `tools/kd` (M0.1) builds and tests in a container, and checks style and our own rules (M0.2). `tools/kd fetch` gets the pinned parts and unpacks Android into `cache/android/` (M0.3). `tools/kd build` compiles our Java into `build/kite-droid.jar` and lists what it needs from Android in `build/api.txt` (M0.4). It also compiles C on both sides (M0.5): `build/native/` against Bionic, `build/bridge/` in a second image with Debian 12's glibc 2.36, which `tools/glibc_check.py` then holds it to. `tests/desk/` has the hidden test desktop (M0.6): a headless sway in its own image, with someone who looks, reads, presses and types. **M0 is complete.** M1.5: **an app starts** up to `Application.onCreate`: `tools/kd run build/tests/hello.apk --until application`; `start/AppStart` does it in two halves, `prepare()` (knows no app) and `bind(apk)`. M1.1: `Hidden` is the one way to private members. M1.4: every system service exists for Java (`services/`): a handler answers what docs/SERVICES.md says must be answered, for display, input, locale, users, storage, thermal and autofill; the rest is empty and counted. M1.6: **screens** open, close, answer and are made anew as on Android, within the app: `kd run APP.apk` now opens the app's first screen and ends when the last one closes (`--until screen` ends once it is resumed). `screens/LaunchRules` decides (plain Java), `screens/ScreenStack` drives the life cycle with Android's own `ClientTransaction`s. M1.7: **an app draws its first screen.** `kd run APP.apk --picture out.png`. The window is Android's real `ViewRootImpl` with a stand-in window session (`services/WindowHandler`); there is no surface (`runtime/native/window.c`), so `window/PictureWindow` draws the views into a bitmap. `start/Changes` sets compatibility changes by the app's target version. A permission request is answered at once, what is held granted and the rest refused (`ScreenStack.answerPermissions`); there are no sensors (`runtime/native/sensors.c`).
+- **Real apps:** `python3 tests/apps/fetch.py` downloads the ten apps of `tests/apps/known.toml` (pinned from F-Droid, into `cache/apps/`, never into the repository); `tools/kd test apps` runs each in its own sealed container, three at a time, and reads the pictures (`build/apps/`) with OCR.
+- **M1 is complete.** Next: `tools/plan.py next`.
 - `tests/runtime/screens/ScreensTest.java` compares the life cycle as whole lists, with the main thread looping as in an app; the test app's screens write down every step (`tests/apps/hello`, `Recording`).
 - Java tests that need Android are `tests/runtime/java/*Test.java`, package `org.kitedroid.services` for now (`test_api.py` names it); `tests/runtime/app/AppTest.java` checks what Android tells a bound app (`test_app.py`). The fixture `java_in_android` compiles such tests.
 - Our test apps are `tests/apps/*/`, built by `tests/apps/build.py` into `build/tests/`, signed with a key that is thrown away. **Nothing an app writes is kept**: its folders are scratch ones inside the container (M3).
 - **D8 accepts the classes jar as `--lib`**, without a warning; `javac --release 17` takes it on the class path.
-- `tools/kd test` runs its seven parts at the same time (two inside Android, as `kd run` is: sealed, no network, no capability) and prints each whole, in a fixed order. `tools/kd test java` runs the Java tests alone.
+- `tools/kd test` runs its eight parts at the same time (two inside Android, as `kd run` is: sealed, no network, no capability) and prints each whole, in a fixed order; the real apps, if downloaded, draw their pictures before that. `tools/kd test java` runs the Java tests alone.
 - In `cache/downloads/`: `system.img`, `product.img` (not unpacked yet; M3.7), `manifest.xml`, `sbom.spdx.json`, `android-classes.jar`, `r8.jar`, `aapt2.jar`, `apksig.jar`.
 - **`tools/kd clean` deletes the downloads too** (1.7 GB). Google deletes old builds, so a checked copy of the first four files is in the owner's home folder, in `kite-droid-backup/android-17174557/`. Put them back into `cache/downloads/` and `tools/kd fetch` accepts them. The copy is on the same disk: it does not protect against a disk failure. Do not change or delete it.
 - A test that needs Android's files is marked `needs_android`, one that needs the graphics chip `needs_gpu` (`tests/conftest.py`). `ruff`'s rules are the pinned version's own defaults.
+
+## The ten apps (M1.7)
+
+Last full `kd test`, on the laptop of [MEASUREMENTS.md](MEASUREMENTS.md); 600 x 1000 pictures, sealed containers, no network. "Own" is private dirty memory when the picture is drawn; "unanswered" is how many different calls nothing answered.
+
+| App | First screen | Own | Unanswered | Result |
+|---|---|---|---|---|
+| Fossify Notes 1.7.0 | 302 ms | 46.1 MB | 46 | its editor |
+| Markor 2026.10.0 | 362 ms | 53.4 MB | 43 | its introduction |
+| KeePassDX 4.6.3 | 385 ms | 66.1 MB | 40 | start screen with its coach mark |
+| Aegis 3.4.3 | 333 ms | 46.7 MB | 43 | welcome |
+| AntennaPod 3.13.0 | 287 ms | 62.0 MB | 59 | home |
+| Tasks 15.15 | 460 ms | 66.5 MB | 69 | welcome |
+| NewPipe 0.29.3 | 496 ms | 66.8 MB | 60 | "Live", with its network error (no network) |
+| Breezy Weather 6.2.3 | 358 ms | 57.0 MB | 54 | no location yet |
+| K-9 Mail 26.1 | 470 ms | 57.6 MB | 57 | **fails:** "Upgrading databases" for ever; it waits for a service of its own (M7) |
+| Organic Maps 2026.12.26 | - | - | 18 | **fails:** `liborganicmaps.so` not found; it is compressed in the package and nothing unpacks it (M3) |
+
+NewPipe's only word of its own is its title, so that run proves less than the others. K-9's and Organic Maps' expected words were taken from their resources and have never been seen drawn.
 
 ## Waiting for the owner
 
@@ -24,14 +44,16 @@
 
 ## Known gaps in what was proven
 
-- **Only our own test app has been started**, no app from elsewhere
-- **Nothing gates behaviour changes by the app's target version** (no `AppCompatCallbacks`, `platform_compat` unanswered): seen inside Android, every change reads as on, also the disabled ones (T69)
-- **Dialogs and popups have no window**: only an activity's own window is stood in for (M1.7, M2.3)
+- **Only first screens were seen**, of ten apps and our own; nothing was pressed
+- **Dialogs and popups** now get a window like any other and are drawn into the picture, but none was tried
+- **No surfaces:** `SurfaceView`, `TextureView`, web pages and video draw nothing into the picture (M2, M5, M9). Windows are placed on a screen without bars, and nothing is told of focus, so no cursor blinks and no keyboard is asked for
+- **Nobody is asked for a permission** (M6): the request is refused at once. An app that asks again every time it comes to the front would then do so without end; none of the ten does
+- **No sensors** (`runtime/native/sensors.c`) until M6.5 makes them a service of ours
 - **A screen paused under a see-through one takes a new size only when it is on top again**; a phone makes it anew at once
 - **Back on the first screen closes it.** Android 12 moves the launcher's screen to the back instead; what Back does on a desktop is M2's to decide
-- **Services, receivers and pending intents** are not there: with the last screen the app ends, whatever else it wanted to do (M7)
+- **Services, receivers and pending intents** are not there: with the last screen the app ends, whatever else it wanted to do (M7). K-9 Mail's first launch waits for one
 - **One wake-up every 30 s while a screen is open**, from a thread of Android's tracing (`TracingMuxer`) that looks for a tracing service there is none of; most likely started by ProtoLog
-- **Compressed native libraries are not unpacked**, and `uses-library` is not filled in (`sharedLibraryFiles`)
+- **Compressed native libraries are not unpacked** (Organic Maps stops there; M3), and `uses-library` is not filled in (`sharedLibraryFiles`)
 - **Under `kd run` some twenty error lines `Found user/group name ... in '/etc/passwd'`** appear since the number is 10100: Bionic reads the container's file. The box (M3.2) has none
 - **The `getuid` stand-in in `binder.c` came with M1.5**, though M1.3 left it to M3.2: without it the app is user 0 and holds every permission (T24)
 - **`api.txt` holds what our code calls, not what it overrides or has to implement.** Handlers are checked against the running interfaces at every start (M1.4). Other overrides (`Binder.queryLocalInterface`) and callbacks are not
@@ -41,7 +63,7 @@
 - **The glibc check is given `build/bridge/*.so` only.** A step that builds a program for the desktop's side must add it in `tools/kd`
 - **Only tests in `tests/desk/` get the graphics chip.** A `needs_gpu` test elsewhere is skipped on every computer; the step that writes one must give its run the device (`tools/kd`)
 - **On the hidden desktop the document portal does not work** (no FUSE in the container), and screen sharing was not tried, with or without the chip
-- **`tools/kd test` takes 18 to 20 s** (27 s one part after another), and about as long as the desktop's tests: 17 to 19 s beside the others, 14.8 s alone. On two processor threads it took 23 to 25 s. A look at the screen costs about 0.8 s: 0.2 s to see that it is still, 0.5 s to read it
+- **`tools/kd test` takes 70 to 80 s** with the ten apps downloaded (`kd test apps` alone 18 s, three apps at a time). Without them that part says it is skipped, and why. A look at the desktop's screen costs about 0.8 s: 0.2 s to see that it is still, 0.5 s to read it
 - **Images take about twice their size** under rootless Podman, which keeps a copy with other owners for `--userns=keep-id`
 - `.github/workflows/check.yml` has never run: it assumes the hosted Ubuntu 24.04 runner has a Podman that works without root
 - the proof ran in a rootless Docker container; `bubblewrap` was never tried (M3.2)
@@ -67,3 +89,4 @@
 - **2026-12-31** M1.4: `Registry`, `Handler`, `Empty`, `CallLog` and seven handlers, installed by `Main`; 19 tests inside Android. A handler costs 3 ms of start and 0.2 MB, all seven together. D8 now dexes for API 37 (below 36 it warned about `close()`). Surprises: T59, T60; Android 17 asks a permission, not the notification service, whether notifications are on. The desktop test that failed now and then (`NothingLeftTest`) had found a real gap: `Programs.run` did not start its program in a session of its own, so an orphan killed early was taken for the test's and never collected (about 2 in 100 under load; none in 1,500 since).
 - **2026-12-31** M1.5: `start/` (`AppStart`, `PackageReader`, `Features`), handlers for package, permissions and the activity service's permission checks, `Hidden` by class name and constructor, `tests/apps/hello`, `kd run APP.apk --until application` and `--calls`. 195 ms to "started", 29 MB own with the app idle (17 to 19 alone); the stages are in MEASUREMENTS.md. New pins: `aapt2` and `apksig` 9.5.3, for the test apps only. Surprises: T61, T62, T63.
 - **2026-12-31** M1.6: `screens/`, handlers for app operations, the task service and an activity's own calls, intent matching from the package's filters, `kd run` to the first screen, `--until screen`. 9 ms from "started" to the first screen resumed, 31 MB own with one screen or two; the rest is in MEASUREMENTS.md. Surprises: T64 to T69.
+- **2026-12-31** M1.7: `--picture`, `start/Changes`, `window/PictureWindow`, window session and window manager stand-ins (`screens/NoWindow` is gone), `kd test apps` with ten pinned apps: 8 show their first screen, K-9 Mail and Organic Maps are recorded as failing. The apps showed two gaps our own app had not: a permission request is an activity that was not there (NewPipe stopped), and asking for the sensor manager waited five minutes for a native service (Breezy Weather stood still). OCR needs two page modes: one of them passes over text on filled buttons. Surprises: T70 to T75.

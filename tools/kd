@@ -5,13 +5,16 @@ import argparse
 import contextlib
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -38,6 +41,14 @@ OUR_CLASSES = f"{INSIDE}/build/kite-droid.jar"
 OUR_LIBRARIES = "/data/kitedroid"
 # Where the one app's package is inside the container.
 APP_PACKAGE = "/data/app/base.apk"
+# Where the runtime writes the picture of `kd run --picture`: one file, and all that it can write outside.
+APP_PICTURE = "/data/picture.png"
+PICTURE_LIMIT = 64 * 1024 * 1024
+# `kd test apps`: where what the apps of tests/apps/known.toml showed goes, how many run at once (each takes
+# some 200 MB) and how long one may take before it is ended.
+APP_RUNS = "build/apps"
+APPS_AT_ONCE = 3
+APP_TIME = 120
 # pytest's exit code when it was left with no test to run.
 NO_TESTS = 5
 # What `clean` removes.
@@ -125,11 +136,13 @@ class Engine:
         name: str = "",
         package: Path | None = None,
         settings: tuple[str, ...] = (),
+        picture: Path | None = None,
     ) -> list[str]:
         """A container that Android runs in. It sees the folders of the repository in `shown` (all of it,
         unless told) and can change nothing but its own scratch folders.
 
         `package` is an app's file, shown at APP_PACKAGE: that one file and nothing else of its folder.
+        `picture` is a file that may be written, at APP_PICTURE: that one file again.
         `settings` are further `NAME=value` for the environment."""
         line = self.sealed(name)
         # A mount needs its source to be there.
@@ -144,6 +157,8 @@ class Engine:
         line += ["--volume", f"{prepared}/properties:/dev/__properties__:ro"]
         if package:
             line += ["--volume", f"{package}:{APP_PACKAGE}:ro"]
+        if picture:
+            line += ["--volume", f"{picture}:{APP_PICTURE}"]
         inside = Path(INSIDE) / prepared.relative_to(root)
         ours = (f"KD_PREPARED={inside}", f"KD_NATIVE={OUR_LIBRARIES}", f"CLASSPATH={OUR_CLASSES}")
         for setting in (*ours, *settings):
@@ -390,8 +405,92 @@ def fetch(arguments: argparse.Namespace) -> int:
     return code or in_container(["python3", "platform/unpack.py"])
 
 
+def module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+def fetched_apps(root: Path = ROOT) -> list[tuple[dict, Path]]:
+    """The apps of known.toml with their files, or none unless all of them are here and as pinned."""
+    fetch = module("kd_fetch_apps", root / "tests/apps/fetch.py")
+    folder = root / "cache/apps"
+    apps = [(app, fetch.package_file(app, folder)) for app in fetch.known(root / "tests/apps/known.toml")]
+    return apps if all(fetch.is_pinned_file(path, app) for app, path in apps) else []
+
+
+def draw_app(engine: Engine, running: list[Running], image: str, app: dict, apk: Path, into: Path) -> dict:
+    """One app draws its first screen, as `kd run APP.apk --picture` has it: a container of its own, with no
+    network, no capability and that one file, read-only. What it said is kept beside the picture."""
+    prepared = prepared_folder(engine, ROOT)
+    written = into / f"{app['id']}.partial"
+    written.touch()
+    name = f"{PREFIX}app-{os.getpid()}-{app['id']}"
+    inside = ["python3", "platform/logd.py", "--level", "W", "--", "platform/start.sh"]
+    start = ["org.kitedroid.Main", "--app", APP_PACKAGE, "--picture", APP_PICTURE]
+    shown = ("platform", "build", str(prepared.relative_to(ROOT)))
+    line = engine.android_command(
+        image, [*inside, *start], ROOT, prepared, shown, name, apk, ("KD_CALLS=1",), written
+    )
+    began = time.monotonic()
+    with (into / f"{app['id']}.out").open("wb") as out, (into / f"{app['id']}.log").open("wb") as log:
+        client = subprocess.Popen(
+            line, stdin=subprocess.DEVNULL, stdout=out, stderr=log, start_new_session=True
+        )
+        one = Running(name, client)
+        running.append(one)
+        try:
+            code = exit_code(client.wait(APP_TIME))
+        except subprocess.TimeoutExpired:
+            remove(engine, [one])
+            code = None
+    run = {"exit": code, "seconds": round(time.monotonic() - began, 1), "picture": False}
+    if code == 0:
+        try:
+            keep_picture(written, into / f"{app['id']}.png")
+            run["picture"] = True
+        except Problem as problem:
+            run["problem"] = str(problem)
+    written.unlink()
+    print(f"apps: {app['name']} ran for {run['seconds']} s", flush=True)
+    return run
+
+
+def draw_apps(apps: list[tuple[dict, Path]]) -> None:
+    """For tests/apps/test_first_screen.py to read. Written beside build/ and moved there at the end: an app's
+    box is shown build/, and is to see nothing of the other apps."""
+    engine = find_engine()
+    image = build_image(engine, ROOT, "build")
+    prepared_folder(engine, ROOT)
+    with tempfile.TemporaryDirectory(prefix=PREFIX) as scratch:
+        into = Path(scratch)
+        with outliving_none(engine) as running, ThreadPoolExecutor(APPS_AT_ONCE) as threads:
+            runs = {
+                app["id"]: threads.submit(draw_app, engine, running, image, app, apk, into)
+                for app, apk in apps
+            }
+            results = {name: run.result() for name, run in runs.items()}
+        (into / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+        shutil.copytree(into, ROOT / APP_RUNS)
+
+
+def take_app_pictures() -> int:
+    """Before the check that reads them. Without the apps or Android there are none, and the check says why it
+    is skipped; what an earlier run left is removed, so that it cannot pass for this one's."""
+    shutil.rmtree(ROOT / APP_RUNS, ignore_errors=True)
+    apps = fetched_apps()
+    if not apps or not ANDROID_SYSTEM.is_dir():
+        return 0
+    if code := build(argparse.Namespace()):
+        return code
+    draw_apps(apps)
+    return 0
+
+
 def test(arguments: argparse.Namespace) -> int:
-    """`lint` is the style checks, `java` the Java tests, another name picks tests, no name runs all."""
+    """`lint` is the style checks, `java` the Java tests, `apps` the ten real apps, another name picks tests,
+    no name runs all."""
     lint = Part("style checks", ["python3", "tools/lint.py"])
     java = Part("Java tests", ["python3", "tools/java_test.py"])
     if alone := {"lint": lint, "java": java}.get(arguments.name):
@@ -403,16 +502,26 @@ def test(arguments: argparse.Namespace) -> int:
     # The desktop's tests have an image of their own, and only those that ask for it get the graphics chip.
     # Without Android the tests that run inside it say in the build container why they are skipped.
     android = "android" if ANDROID_SYSTEM.is_dir() else "build"
+    # The apps run first, each in a box of its own; the part only reads what they showed.
+    real_apps = Part("real apps", [*pytest, "tests/apps", "-s"], "desk")
+    if arguments.name in (None, "apps") and (code := take_app_pictures()):
+        return code
+    if arguments.name == "apps":
+        return at_once([real_apps])[0]
     # They take longest, so they have a container to themselves.
     apps = "tests/runtime/test_app.py"
     tests = [
-        Part("tests", [*pytest, "tests", "--ignore=tests/desk", "-m", "not in_android", *pick]),
+        Part(
+            "tests",
+            [*pytest, "tests", "--ignore=tests/desk", "--ignore=tests/apps", "-m", "not in_android", *pick],
+        ),
         Part(
             "Android tests",
             [*pytest, "tests/runtime", f"--ignore={apps}", "-m", "in_android", *pick],
             android,
         ),
         Part("app tests", [*pytest, apps, *pick], android),
+        *([] if arguments.name else [real_apps]),
         Part("desktop tests", [*pytest, "tests/desk", "-m", "not needs_gpu", *pick], "desk"),
         Part(
             "graphics chip tests",
@@ -503,8 +612,8 @@ def has_wifi() -> bool:
 def what_to_start(arguments: argparse.Namespace) -> tuple[Path | None, list[str]]:
     """The package to show in the container, if any, and what Android is given to run."""
     if arguments.start:
-        if arguments.package or arguments.until:
-            raise Problem("--class starts a class of ours: give it no APP.apk and no --until")
+        if arguments.package or arguments.until or arguments.picture:
+            raise Problem("--class starts a class of ours: give it no APP.apk, --until or --picture")
         return None, arguments.start
     if not arguments.package:
         raise Problem("say what to start: APP.apk, or --class CLASS")
@@ -514,14 +623,35 @@ def what_to_start(arguments: argparse.Namespace) -> tuple[Path | None, list[str]
     if ":" in str(package):
         # The engine takes a colon for the end of the name.
         raise Problem(f"{package} has a colon in its name, which the container engine cannot take: rename it")
+    if arguments.picture and arguments.until:
+        raise Problem("--picture ends once it is drawn: give it no --until")
     until = ["--until", arguments.until] if arguments.until else []
-    return package, ["org.kitedroid.Main", "--app", APP_PACKAGE, *until]
+    shot = ["--picture", APP_PICTURE] if arguments.picture else []
+    return package, ["org.kitedroid.Main", "--app", APP_PACKAGE, *until, *shot]
+
+
+def keep_picture(written: Path, wanted: Path) -> None:
+    """Copies the picture out of the file the box could write. The app is not trusted: whatever it left
+    there is taken only if it is a picture of a reasonable size."""
+    size = written.stat().st_size
+    if size > PICTURE_LIMIT:
+        raise Problem(f"the picture is {size} bytes, which is too large to be one: it is not kept")
+    data = written.read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise Problem("no picture was drawn")
+    try:
+        wanted.write_bytes(data)
+    except OSError as error:
+        raise Problem(f"cannot write {wanted}: {error.strerror}") from error
 
 
 def run(arguments: argparse.Namespace, root: Path = ROOT) -> int:
     """Starts an app, or a class of ours, in Android's runtime; what it prints and logs comes to this
     screen. Nothing the app writes is kept: its folders are scratch ones that end with the container."""
     package, start = what_to_start(arguments)
+    wanted = Path(arguments.picture).resolve() if arguments.picture else None
+    if wanted and not wanted.parent.is_dir():
+        raise Problem(f"there is no folder {wanted.parent} to put the picture in")
     engine = find_engine()
     if not (root / "build/kite-droid.jar").is_file():
         raise Problem("our classes are not built: run tools/kd build")
@@ -531,11 +661,21 @@ def run(arguments: argparse.Namespace, root: Path = ROOT) -> int:
     name = f"{PREFIX}run-{os.getpid()}"
     shown = ("platform", "build", str(prepared.relative_to(root)))
     settings = (*(["KD_CALLS=1"] if arguments.calls else []), *(["KD_WIFI=1"] if has_wifi() else []))
-    line = engine.android_command(image, [*inside, *start], root, prepared, shown, name, package, settings)
-    with outliving_none(engine) as running:
-        client = subprocess.Popen(line, stdin=subprocess.DEVNULL, start_new_session=True)
-        running.append(Running(name, client))
-        return exit_code(client.wait())
+    with tempfile.TemporaryDirectory(prefix=PREFIX) as scratch:
+        written = None
+        if wanted:
+            written = Path(scratch) / "picture.png"
+            written.touch()
+        line = engine.android_command(
+            image, [*inside, *start], root, prepared, shown, name, package, settings, written
+        )
+        with outliving_none(engine) as running:
+            client = subprocess.Popen(line, stdin=subprocess.DEVNULL, start_new_session=True)
+            running.append(Running(name, client))
+            code = exit_code(client.wait())
+        if wanted and code == 0:
+            keep_picture(written, wanted)
+        return code
 
 
 def parser() -> argparse.ArgumentParser:
@@ -562,6 +702,11 @@ def parser() -> argparse.ArgumentParser:
         "--until",
         choices=["application", "screen"],
         help="end there: `application` is after its onCreate, `screen` once the first one is resumed",
+    )
+    starting.add_argument(
+        "--picture",
+        metavar="OUT.png",
+        help="draw what the first screen looks like into this file, a second after it is resumed, and end",
     )
     starting.add_argument(
         "--calls",

@@ -9,6 +9,7 @@ import android.content.res.ApkAssets;
 import android.content.res.XmlResourceParser;
 import android.os.Build;
 import android.os.UserHandle;
+import com.android.internal.compat.CompatibilityRules;
 import com.android.internal.pm.parsing.PackageInfoCommonUtils;
 import com.android.internal.pm.parsing.PackageParser2;
 import com.android.internal.pm.parsing.PackageParserException;
@@ -24,8 +25,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
-import org.xmlpull.v1.XmlPullParserException;
 import org.kitedroid.services.InstalledApp;
+import org.xmlpull.v1.XmlPullParserException;
 
 /**
  * Reads a package file as Android would, and says where its app lives here. Everything in the file is from
@@ -153,7 +154,7 @@ final class PackageReader {
 
         @Override
         public boolean isChangeEnabled(long change, ApplicationInfo app) {
-            return false;
+            return CompatibilityRules.isChangeEnabled(change, app.targetSdkVersion);
         }
     }
 

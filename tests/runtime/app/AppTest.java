@@ -3,6 +3,7 @@ package org.kitedroid.start;
 import android.app.ActivityThread;
 import android.app.AlarmManager;
 import android.app.AppOpsManager;
+import android.compat.Compatibility;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -10,12 +11,15 @@ import android.content.PermissionChecker;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.hardware.Sensor;
+import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Environment;
 import android.os.Process;
 import android.provider.Settings;
 import android.system.Os;
+import android.view.OrientationEventListener;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -66,6 +70,49 @@ public final class AppTest {
         for (String trace : new String[] {"bound application", "loaded package", "file mapped or open",
                 "data folder", "known to the package service", "class loader", "process name"}) {
             assert after.contains(trace) : trace + " is not seen even now: " + after;
+        }
+    }
+
+    /** And asking costs no wait: Android's own code would look for its sensor service for five minutes. */
+    public void testThereAreNoSensors() {
+        long before = System.nanoTime();
+        SensorManager sensors = APP.getSystemService(SensorManager.class);
+        assert sensors.getSensorList(Sensor.TYPE_ALL).isEmpty() : sensors.getSensorList(Sensor.TYPE_ALL);
+        assert sensors.getDynamicSensorList(Sensor.TYPE_ALL).isEmpty();
+        assert sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) == null;
+        OrientationEventListener turning = new OrientationEventListener(APP) {
+            @Override
+            public void onOrientationChanged(int degrees) {}
+        };
+        assert !turning.canDetectOrientation();
+        turning.enable();
+        turning.disable();
+        long millis = (System.nanoTime() - before) / 1_000_000;
+        assert millis < 1000 : millis + " ms";
+    }
+
+    /** T69. The app targets 37; the numbers are from the image's lists. */
+    public void testBehaviourChangesFollowTheTargetVersion() {
+        change(true, 416031865L); // from 37 on: PARCEL_HARDENING
+        change(false, 527717849L); // after 37
+        change(false, 360196209L); // from 10000 on
+        change(false, 210856463L); // CHANGE_ALWAYS_DISABLED
+        change(true, 209888056L); // CHANGE_ALWAYS_ENABLED
+        change(true, 1L); // nothing known of it
+        try {
+            Changes.apply(30);
+            change(false, 174664365L); // from 31 on
+            change(false, 416031865L);
+            // Of an APEX, not of the system: ENFORCE_READ_ONLY_JAVA_DCL, after 33.
+            change(false, 218865702L);
+            change(false, 210856463L);
+            change(true, 209888056L);
+            Changes.apply(31);
+            change(true, 174664365L);
+            Changes.apply(34);
+            change(true, 218865702L);
+        } finally {
+            Changes.apply(37);
         }
     }
 
@@ -301,6 +348,10 @@ public final class AppTest {
 
     private static void denied(String permission) {
         assert APP.checkSelfPermission(permission) == PackageManager.PERMISSION_DENIED : permission;
+    }
+
+    private static void change(boolean on, long number) {
+        assert Compatibility.isChangeEnabled(number) == on : number + (on ? " is off" : " is on");
     }
 
     private static void equal(Object expected, Object actual) {

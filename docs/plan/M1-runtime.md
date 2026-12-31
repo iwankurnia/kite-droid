@@ -163,7 +163,7 @@ Proof: Manager.java (`Screen`, `finish`, `opened`), App.java (`launch`), Outside
 - the test app opens a second screen, gets its result, rotates (size change) and comes back with its text field's content kept
 
 ## M1.7 Its first picture
-Status: open
+Status: done
 Needs: M1.6
 Model: Sonnet
 Proof: App.java (`picture`), Win.java (constructor), Stage.java

@@ -6,11 +6,13 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
+import java.util.Arrays;
 
 /**
  * A screen that writes down every step of its life. Extras it is started with: {@code finishAtOnce} closes it
- * inside {@code onCreate}, {@code passOn} does so after opening the second screen, and {@code marked} puts
- * something in its saved state that says when it is written to a parcel.
+ * inside {@code onCreate}, {@code passOn} does so after opening the second screen, {@code askAtOnce} asks for
+ * two permissions there, and {@code marked} puts something in its saved state that says when it is written to
+ * a parcel.
  */
 public class Recording extends Activity {
     void say(String what) {
@@ -29,6 +31,17 @@ public class Recording extends Activity {
         if (getIntent().getBooleanExtra("finishAtOnce", false)) {
             finish();
         }
+        if (getIntent().getBooleanExtra("askAtOnce", false)) {
+            // One that the app holds, being of the normal level, and one that a phone would ask about.
+            requestPermissions(
+                    new String[] {"android.permission.INTERNET", "android.permission.CAMERA"}, 5);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        say("permissions(" + request + "," + Arrays.toString(results) + ")");
     }
 
     @Override

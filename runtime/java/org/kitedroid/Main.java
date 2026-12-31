@@ -3,12 +3,19 @@ package org.kitedroid;
 import android.app.ActivityThread;
 import android.app.Application;
 import android.content.pm.FeatureInfo;
+import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Looper;
 import android.os.ServiceManager;
 import android.util.ArrayMap;
 import android.util.Log;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.Registry;
@@ -16,6 +23,7 @@ import org.kitedroid.start.AppStart;
 import org.kitedroid.start.BadPackage;
 import org.kitedroid.start.Features;
 import org.kitedroid.start.StartFailed;
+import org.kitedroid.window.PictureWindow;
 
 /**
  * The first class of ours that runs inside Android's runtime.
@@ -23,6 +31,7 @@ import org.kitedroid.start.StartFailed;
  * <pre>
  * Main [--stay]                               no app: say that Android is there
  * Main --app PACKAGE.apk [--until POINT]      start that app and open its first screen
+ * Main --app PACKAGE.apk --picture FILE.png   draw the first screen into that file, and end
  * </pre>
  *
  * <pre>
@@ -37,6 +46,8 @@ public final class Main {
     private static final int BAD_PACKAGE = 4;
     /** The app did not get through its start. */
     private static final int START_FAILED = 5;
+    /** There is no picture: the screen could not be drawn, or the app closed before it was. */
+    private static final int NO_PICTURE = 6;
 
     private static final String TAG = "kite-droid";
 
@@ -50,7 +61,9 @@ public final class Main {
         }
         Log.i(TAG, "boot image in use: " + System.getProperty(BootImage.PROPERTY));
         if (args.length > 1 && args[0].equals("--app")) {
-            start(new File(args[1]), args.length > 3 && args[2].equals("--until") ? args[3] : "");
+            boolean option = args.length > 3;
+            File picture = option && args[2].equals("--picture") ? new File(args[3]) : null;
+            start(new File(args[1]), option && args[2].equals("--until") ? args[3] : "", picture);
         } else {
             sayHello(args.length > 0 && args[0].equals("--stay"));
         }
@@ -79,8 +92,9 @@ public final class Main {
      * Starts the app, opens its first screen and runs its main thread until the last screen closes.
      *
      * @param until {@code application} or {@code screen} to end there, once what led to it is done
+     * @param picture where to draw the first screen before ending, or null
      */
-    private static void start(File apk, String until) {
+    private static void start(File apk, String until, File picture) {
         long begun = System.nanoTime();
         try {
             AppStart start = AppStart.prepare(features());
@@ -89,7 +103,7 @@ public final class Main {
             if (until.equals("application")) {
                 endWhenIdle();
             } else {
-                open(start.screens(), until.equals("screen"), begun);
+                open(start.screens(), until.equals("screen"), picture, begun);
             }
         } catch (BadPackage bad) {
             give(BAD_PACKAGE, "cannot start this file: " + bad.getMessage(), bad);
@@ -99,18 +113,53 @@ public final class Main {
         Looper.loop();
     }
 
-    private static void open(ScreenStack screens, boolean untilShown, long begun) {
+    private static void open(ScreenStack screens, boolean untilShown, File picture, long begun) {
         screens.whenFirstShown(() -> {
             said("first screen resumed", begun);
-            if (untilShown) {
+            if (picture != null) {
+                PictureWindow.take(screens.configuration(), drawn -> save(drawn, picture, begun));
+            } else if (untilShown) {
                 endWhenIdle();
             }
         });
-        screens.whenLastClosed(Main::endWhenIdle);
+        // With a picture asked for, ending without one is a failure.
+        screens.whenLastClosed(picture == null ? Main::endWhenIdle : () -> {
+            System.err.println("kite-droid: the app closed its last screen before the picture was drawn");
+            System.exit(NO_PICTURE);
+        });
         if (!screens.open()) {
             System.out.println("kite-droid: the app has no screen to open");
+            if (picture != null) {
+                System.exit(NO_PICTURE);
+            }
             endWhenIdle();
         }
+    }
+
+    private static void save(Bitmap drawn, File picture, long begun) {
+        try (OutputStream out = new FileOutputStream(picture)) {
+            drawn.compress(Bitmap.CompressFormat.PNG, 100, out);
+        } catch (IOException error) {
+            give(NO_PICTURE, "cannot write the picture to " + picture + ": " + error.getMessage(), error);
+        }
+        said("picture drawn", begun);
+        System.out.printf(Locale.ROOT, "kite-droid: own memory %.1f MB%n", ownMemory());
+        endWhenIdle();
+    }
+
+    /** Memory that no other process shares, in MB of 1024 kB, as tools/measure.py counts private dirty. */
+    private static double ownMemory() {
+        Path file = Path.of("/proc/self/smaps_rollup");
+        try {
+            for (String line : Files.readAllLines(file)) {
+                if (line.startsWith("Private_Dirty:")) {
+                    return Long.parseLong(line.replaceAll("[^0-9]", "")) / 1024.0;
+                }
+            }
+        } catch (IOException error) {
+            throw new UncheckedIOException("cannot read " + file, error);
+        }
+        throw new IllegalStateException(file + " does not say how much is private");
     }
 
     /** Says it, with the time since the process began to start the app. */

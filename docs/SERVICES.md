@@ -10,7 +10,9 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | Service | Must be answered | With | Otherwise |
 |---|---|---|---|
 | display | `getDisplayInfo`, `getDisplayIds` | size, real density, one mode, `presentationDeadlineNanos`, a unique name | no window, or 0-sized |
-| window session | `addToDisplay*`, `relayout*`, `remove` | M2.3 | nothing is laid out |
+| window manager | `openSession` | the window session below | no window can be added |
+| window session | `addToDisplay*` | an `AddWindowResult`: code 0, visible, in touch mode, the frames (T44) | the app runs and never draws |
+| window session | `relayout*`, `remove` | frames from Android's `WindowLayout`, the whole screen and no bars; surfaces come with M2.3 | windows of size 0 |
 | input | `getInputDeviceIds`, `getInputDevice` | one device, -1, with a **full** keyboard map | Backspace, Delete and arrows do nothing |
 | input method | the current method, `startInput` | none; the desktop side sends text | an app waits for a keyboard |
 | locale | `get*Locales` | the desktop's languages | null crash |
@@ -21,6 +23,8 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | permission manager, permission checker | `checkPermission`, `checkUidPermission`, `getPermissionRequestState` | what a rule grants (`Grants`), later also the door | "granted" (T62, T25) |
 | activity manager (permissions) | `checkPermission*`, `checkUriPermission*` | the same rules; only the app's own provider's addresses | "granted" (T62) |
 | task manager, client controller | start, finish, results, the screen's task, caller, orientation and saved state | `screens/ScreenStack`; this app's own screens alone (M4.5 adds the outside) | nothing opens; unanswered, every screen is the root of task 0 and wants landscape |
+| task manager (permission dialog) | `startActivity` of `REQUEST_PERMISSIONS` | the result at once, no window: granted what is held, refused the rest; the person is asked from M6 | `requestPermissions` throws (T75) |
+| sensors (native, not Java) | libsensor's methods | a device without sensors (`runtime/native/sensors.c`); a service of ours in M6.5 | the app stands still for five minutes (T74) |
 | app operations | `checkOperation*`, `noteOperation*`, `startOperation*`, `noteProxyOperation*`, `checkPackage` | as the permission it belongs to; those the owner of a phone switches on are off (`Grants`) | "allowed": drawing over other apps, all files |
 | activity manager | services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M7 | most apps |
 | alarm | set, cancel | M7.5 | WhatsApp stops |

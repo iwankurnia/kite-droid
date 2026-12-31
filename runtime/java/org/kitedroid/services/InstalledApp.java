@@ -36,6 +36,11 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
         return new InstalledApp(info, Map.copyOf(filters), Grants.of(info, new PlatformPermissions()));
     }
 
+    /** Whether the app has this permission now, as {@link Grants} decides. */
+    public boolean holds(String permission) {
+        return grants.holds(permission);
+    }
+
     /** The activity of this class that may be started, or null. */
     public ActivityInfo activity(String className) {
         ActivityInfo found = named(info.activities, className);

@@ -13,6 +13,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.widget.EditText;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -73,9 +77,16 @@ public final class ScreensTest {
                 modes[ActivityInfo.LAUNCH_SINGLE_INSTANCE_PER_TASK]);
     }
 
-    public void testTheAppsIconOpensItsScreen() {
+    public void testTheAppsIconOpensItsScreen() throws IOException {
         closeAll();
         said(() -> screens.open(), "Main.create", "Main.start", "Main.resume");
+        // Its window is there, with nothing to draw on: no thread of Android's graphics may be at work.
+        try (DirectoryStream<Path> tasks = Files.newDirectoryStream(Path.of("/proc/self/task"))) {
+            for (Path task : tasks) {
+                String thread = Files.readString(task.resolve("comm")).strip();
+                assert !thread.equals("RenderThread") : "a render thread is at work";
+            }
+        }
     }
 
     public void testASecondScreenAndItsAnswer() {
@@ -259,6 +270,18 @@ public final class ScreensTest {
         Activity other = screen("Second");
         said(() -> other.startActivity(named("Resizing")), "Second.pause", "Resizing.create",
                 "Resizing.start", "Resizing.resume", "Second.stop", "Second.save", "Second.parcelled");
+    }
+
+    /** Nobody can be asked yet: what the app holds is granted, the rest refused, and no window opens. */
+    public void testAskingForAPermissionIsAnsweredAtOnce() {
+        Activity first = opened();
+        String[] asked = {"android.permission.INTERNET", "android.permission.CAMERA"};
+        said(() -> first.requestPermissions(asked, 9),
+                "Main.pause", "Main.permissions(9,[0, -1])", "Main.resume");
+        // Asked while the screen is being made, the answer comes once it is there.
+        said(() -> first.startActivity(second().putExtra("askAtOnce", true)),
+                "Main.pause", "Second.create", "Second.start", "Second.resume", "Second.pause",
+                "Second.permissions(5,[0, -1])", "Second.resume", "Main.stop", "Main.save");
     }
 
     public void testAnIntentWithoutAClassFindsTheAppsOwnScreen() {
