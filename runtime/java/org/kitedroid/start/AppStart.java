@@ -13,7 +13,6 @@ import android.content.pm.SystemFeaturesCache;
 import android.content.res.CompatibilityInfo;
 import android.content.res.Configuration;
 import android.ddm.DdmHandleAppName;
-import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.hardware.display.DisplayManagerGlobal;
 import android.os.Handler;
@@ -39,6 +38,7 @@ import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
+import org.kitedroid.window.AppConfiguration;
 
 /**
  * Starts an app as Android's {@code ActivityThread.handleBindApplication} does. The order is the whole
@@ -272,21 +272,9 @@ public final class AppStart {
     /** The configuration of the one screen, as the display service describes it. */
     private static Configuration configureScreen(ActivityThread thread) {
         DisplayInfo display = DisplayManagerGlobal.getInstance().getDisplayInfo(Display.DEFAULT_DISPLAY);
-        int width = display.logicalWidth;
-        int height = display.logicalHeight;
-        int density = display.logicalDensityDpi;
         Context system = thread.getSystemContext();
-        Configuration screen = new Configuration(system.getResources().getConfiguration());
-        Rect whole = new Rect(0, 0, width, height);
-        screen.windowConfiguration.setBounds(whole);
-        screen.windowConfiguration.setMaxBounds(whole);
-        screen.windowConfiguration.setAppBounds(whole);
-        screen.densityDpi = density;
-        screen.screenWidthDp = width * 160 / density;
-        screen.screenHeightDp = height * 160 / density;
-        screen.smallestScreenWidthDp = Math.min(screen.screenWidthDp, screen.screenHeightDp);
-        screen.orientation =
-                width > height ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
+        Configuration screen = AppConfiguration.sized(system.getResources().getConfiguration(),
+                display.logicalWidth, display.logicalHeight, display.logicalDensityDpi);
         ResourcesManager.getInstance().applyConfigurationToResources(screen, null);
         return screen;
     }

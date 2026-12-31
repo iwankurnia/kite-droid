@@ -10,4 +10,5 @@ public final class AddWindowResult {
     public boolean appVisible;
     public boolean inTouchMode;
     public WindowRelayoutResult relayoutResult;
+    public InputChannel inputChannel;
 }

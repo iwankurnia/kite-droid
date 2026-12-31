@@ -53,7 +53,7 @@ Proof: gl_bridge.h, gl_host.c
 - `hostlibs.py` lists a working set in containers of Debian 13, Ubuntu 24.04, Fedora and Arch (Mesa starts and names its renderer)
 
 ## M2.3 The window session: layout
-Status: open
+Status: done
 Needs: M1.7
 Model: Sonnet, then review
 Proof: Win.java (`session`, `place`, `focus`, `config`)
@@ -62,7 +62,7 @@ Proof: Win.java (`session`, `place`, `focus`, `config`)
 
 **Read** T15, T18, T19; Android's `WindowLayout.java`, `WindowManager.LayoutParams`
 
-**Files** `runtime/java/org/kitedroid/window/WindowSession.java`, `Placement.java`, `Focus.java`, `AppConfiguration.java`, `tests/unit/java/PlacementTest.java`
+**Files** `runtime/java/org/kitedroid/window/WindowSession.java`, `Placement.java`, `Focus.java`, `AppConfiguration.java`, `tests/runtime/java/PlacementTest.java`, `tests/runtime/window/WindowsTest.java`
 
 **Do**
 1. `Placement` is pure: screen size, parent frame, gravity, margins, flags and asked size in; frame out. Test with a table of cases (full screen, dialog, drop-down near the edge, `FLAG_LAYOUT_NO_LIMITS`, sub-windows).
@@ -74,6 +74,8 @@ Proof: Win.java (`session`, `place`, `focus`, `config`)
 **Watch out** `relayoutAsync` may come from another thread. The result object's fields differ between Android versions: use the real class, not positions.
 
 **Done when** `PlacementTest` passes; the test app's dialog, option menu and spinner appear in its picture at the right places, with darkening behind the dialog.
+
+**As built** The rules inside `Placement` are Android's own `WindowLayout`, not a copy of them, so its table runs inside Android and not on a plain JVM.
 
 ## M2.4 The graphics driver Android sees
 Status: open

@@ -25,7 +25,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
-import android.graphics.Rect;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -43,6 +42,7 @@ import java.util.Collections;
 import java.util.List;
 import org.kitedroid.Parcels;
 import org.kitedroid.services.InstalledApp;
+import org.kitedroid.window.AppConfiguration;
 
 /**
  * The activities of the app: which there are, in which tasks, and what each is to do next. It takes the part
@@ -56,6 +56,8 @@ import org.kitedroid.services.InstalledApp;
  */
 public final class ScreenStack {
     private static final String TAG = "kite-droid";
+    /** The {@link #level} of a screen that is not to be seen. */
+    public static final int HIDDEN = -1;
 
     private final ActivityThread thread;
     private final InstalledApp app;
@@ -78,6 +80,7 @@ public final class ScreenStack {
     private boolean opened;
     private Runnable whenEmpty = () -> {};
     private Runnable whenShown = () -> {};
+    private Runnable whenChanged = () -> {};
 
     public ScreenStack(ActivityThread thread, InstalledApp app, Configuration configuration) {
         this.thread = thread;
@@ -94,6 +97,11 @@ public final class ScreenStack {
     /** Runs on the main thread once, when a screen is resumed for the first time. */
     public synchronized void whenFirstShown(Runnable then) {
         whenShown = then;
+    }
+
+    /** Runs on the main thread each time the screens have come to rest. */
+    public synchronized void whenChanged(Runnable then) {
+        whenChanged = then;
     }
 
     /* What the app and the desktop ask for. */
@@ -332,18 +340,47 @@ public final class ScreenStack {
         return new Configuration(configuration);
     }
 
-    /** The window has another size, in pixels. */
-    public synchronized void resize(int width, int height) {
-        Configuration next = new Configuration(wanted);
-        Rect whole = new Rect(0, 0, width, height);
-        next.windowConfiguration.setBounds(whole);
-        next.windowConfiguration.setMaxBounds(whole);
-        next.windowConfiguration.setAppBounds(whole);
-        next.screenWidthDp = width * 160 / next.densityDpi;
-        next.screenHeightDp = height * 160 / next.densityDpi;
-        next.smallestScreenWidthDp = Math.min(next.screenWidthDp, next.screenHeightDp);
-        next.orientation =
-                width > height ? Configuration.ORIENTATION_LANDSCAPE : Configuration.ORIENTATION_PORTRAIT;
+    /** As that screen has it, which may be behind; for anything else, as it is now. Not to be changed. */
+    public synchronized Configuration configuration(IBinder token) {
+        Screen screen = screen(token);
+        return screen == null || screen.given == null ? configuration : screen.given;
+    }
+
+    /**
+     * How far up a screen lies: a greater number is nearer to the front. {@link #HIDDEN} for one that is not
+     * to be seen, and more than any screen's for a token that is no screen's.
+     */
+    public synchronized int level(IBinder token) {
+        Screen screen = screen(token);
+        if (screen == null) {
+            return Integer.MAX_VALUE;
+        }
+        if (screen.state != Screen.State.RESUMED && screen.state != Screen.State.PAUSED) {
+            return HIDDEN;
+        }
+        int level = 0;
+        for (LaunchRules.Task<Screen> task : tasks) {
+            int at = task.screens().indexOf(screen);
+            if (at >= 0) {
+                return level + at;
+            }
+            level += task.screens().size();
+        }
+        // On its way out: over the others until it is gone.
+        return level;
+    }
+
+    /** The level of the screen in front; when there is none, more than any has. */
+    public synchronized int frontLevel() {
+        Screen front = front();
+        return front == null || front.state == Screen.State.NOT_LAUNCHED
+                ? Integer.MAX_VALUE
+                : level(front.token);
+    }
+
+    /** The window has another size, in pixels, or another number of them to the inch. */
+    public synchronized void resize(int width, int height, int density) {
+        Configuration next = AppConfiguration.sized(wanted, width, height, density);
         if (wanted.diff(next) == 0) {
             return;
         }
@@ -471,12 +508,14 @@ public final class ScreenStack {
     /** One transaction towards what is wanted, and another step after it; on the main thread. */
     private void step() {
         Runnable then = null;
+        Runnable changed;
         synchronized (this) {
             if (pauseOne() || showFront() || stopOne() || destroyOne()) {
                 main.post(this::step);
                 return;
             }
             moving = false;
+            changed = whenChanged;
             Screen front = front();
             if (front != null && front.state == Screen.State.RESUMED && !opened) {
                 opened = true;
@@ -485,6 +524,7 @@ public final class ScreenStack {
                 then = whenEmpty;
             }
         }
+        changed.run();
         if (then != null) {
             then.run();
         }

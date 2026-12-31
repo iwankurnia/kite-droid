@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import org.kitedroid.Hidden;
 import org.kitedroid.screens.ScreenStack;
+import org.kitedroid.window.WindowSession;
 
 /**
  * Android's system services, inside the app's own process. Every name has one, every interface of one is a
@@ -45,6 +46,8 @@ public final class Registry {
     final CallLog calls = new CallLog();
     /** What the stand-ins know of the app. */
     private final AppHolder app;
+    /** Null where only some handlers were asked for, as tests do. */
+    private WindowSession windows;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -71,6 +74,7 @@ public final class Registry {
      */
     public static Registry install(Map<String, FeatureInfo> features) {
         AppHolder app = new AppHolder();
+        WindowSession windows = new WindowSession(app::screens);
         AtomicReference<Registry> made = new AtomicReference<>();
         Registry registry = install(app, List.of(
                 new PackageHandler(app, features),
@@ -80,7 +84,7 @@ public final class Registry {
                 new ActivityHandler(app),
                 new TaskHandler(app),
                 new ClientHandler(app),
-                new DisplayHandler(),
+                new DisplayHandler(app),
                 new InputHandler(),
                 new LocaleHandler(LocaleList.getDefault()),
                 new UsersHandler(),
@@ -88,8 +92,8 @@ public final class Registry {
                 new ThermalHandler(),
                 new AutofillHandler(),
                 new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),
-                // Only the app has windows, and it has none before its screens are there.
-                new WindowHandler(() -> app.screens().configuration())));
+                new WindowHandler(windows)));
+        registry.windows = windows;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
@@ -113,9 +117,10 @@ public final class Registry {
         app.hold(held);
     }
 
-    /** And the activity task services move these. */
+    /** And the activity task services move these, and the windows follow them. */
     public void shown(ScreenStack screens) {
         app.hold(screens);
+        screens.whenChanged(windows::screensChanged);
     }
 
     /** The stand-in for an interface that is not asked for by a service's name. */

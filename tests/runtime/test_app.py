@@ -19,6 +19,8 @@ pytestmark = pytest.mark.in_android
 
 MAIN = "org.kitedroid.Main"
 NAME = "org.kitedroid.hello"
+# What the Java tests that press on the app have in common.
+DRIVEN = ROOT / "tests/runtime/screens/Driven.java"
 FOLDERS = [Path("/data/user/0"), Path("/data/user_de/0"), Path("/data/app-lib")]
 
 
@@ -174,8 +176,13 @@ def test_what_android_tells_the_app(java_in_android, hello, tmp_path):
 
 
 def test_screens_follow_android(java_in_android, hello, tmp_path):
-    environment = java_in_android([ROOT / "tests/runtime/screens/ScreensTest.java"], tmp_path)
+    environment = java_in_android([DRIVEN, ROOT / "tests/runtime/screens/ScreensTest.java"], tmp_path)
     inside(environment, hello, "org.kitedroid.screens.ScreensTest", "")
+
+
+def test_windows_follow_android(java_in_android, hello, tmp_path):
+    environment = java_in_android([DRIVEN, ROOT / "tests/runtime/window/WindowsTest.java"], tmp_path)
+    inside(environment, hello, "org.kitedroid.window.WindowsTest", "")
 
 
 def remade(apk: Path, out: Path, change) -> Path:

@@ -286,9 +286,12 @@ def java_tests(java_in_android, tmp_path_factory) -> dict[str, str]:
 
 
 def run_java_tests(environment: dict[str, str], only: str = "") -> subprocess.CompletedProcess:
-    names = sorted(path.stem for path in (ROOT / "tests/runtime/java").glob("*Test.java"))
+    names = []
+    for path in sorted((ROOT / "tests/runtime/java").glob("*Test.java")):
+        package = re.search(r"^package (.+);", path.read_text(), re.MULTILINE)
+        names.append(f"{package[1]}.{path.stem}")
     command = [sys.executable, "platform/logd.py", "--level", "E", "--", "platform/start.sh"]
-    command += ["org.kitedroid.Runner", only, *(f"org.kitedroid.services.{name}" for name in names)]
+    command += ["org.kitedroid.Runner", only, *names]
     return subprocess.run(
         command,
         cwd=ROOT,

@@ -27,38 +27,11 @@ import org.kitedroid.start.Features;
 
 /**
  * The screens of the test app (tests/apps/hello), driven as a user and the app drive them, with every step of
- * their life compared as a whole list. The main thread runs its loop, as in an app; the tests run beside it
- * and hand each action over to it. tests/runtime/test_app.py runs this.
+ * their life compared as a whole list. tests/runtime/test_app.py runs this.
  */
-public final class ScreensTest {
-    private static final String NAME = "org.kitedroid.hello";
-
-    private static Application app;
-    private static ScreenStack screens;
-    private static List<String> said;
-    private static List<Activity> live;
-
+public final class ScreensTest extends Driven {
     public static void main(String[] args) throws Exception {
-        AppStart start = AppStart.prepare(Features.here(false));
-        app = start.bind(new File(System.getenv("KD_TEST_APK")));
-        screens = start.screens();
-        Class<?> events = app.getClassLoader().loadClass(NAME + ".Events");
-        said = list(events, "SAID");
-        live = list(events, "LIVE");
-        new Thread(() -> {
-            try {
-                Runner.main(new String[] {args[0], ScreensTest.class.getName()});
-            } catch (ReflectiveOperationException error) {
-                error.printStackTrace();
-                System.exit(1);
-            }
-        }, "tests").start();
-        Looper.loop();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> List<T> list(Class<?> holder, String field) throws ReflectiveOperationException {
-        return (List<T>) holder.getField(field).get(null);
+        drive(ScreensTest.class, args[0]);
     }
 
     public void testTheNumbersAreAndroids() {
@@ -152,7 +125,7 @@ public final class ScreensTest {
         Activity first = opened();
         said(() -> {
             Rect now = first.getResources().getConfiguration().windowConfiguration.getBounds();
-            screens.resize(now.width(), now.height());
+            screens.resize(now.width(), now.height(), density());
         });
     }
 
@@ -161,8 +134,8 @@ public final class ScreensTest {
         boolean wide = landscape(first);
         on(() -> {
             Rect now = first.getResources().getConfiguration().windowConfiguration.getBounds();
-            screens.resize(now.height(), now.width());
-            screens.resize(now.width(), now.height());
+            screens.resize(now.height(), now.width(), density());
+            screens.resize(now.width(), now.height(), density());
         });
         Activity last = screen("Main");
         on(() -> {
@@ -328,42 +301,8 @@ public final class ScreensTest {
 
     /* What the tests are made of. */
 
-    private static Intent named(String screen) {
-        return new Intent().setClassName(NAME, NAME + "." + screen + "Activity");
-    }
-
     private static Intent second() {
         return named("Second");
-    }
-
-    /** Runs it on the main thread, and waits until the screens have followed. */
-    private static void on(Runnable action) {
-        // Waiting on the main thread for the main thread would never end.
-        assert !Looper.getMainLooper().isCurrentThread() : "on() inside on()";
-        CountDownLatch done = new CountDownLatch(1);
-        Throwable[] failed = new Throwable[1];
-        new Handler(Looper.getMainLooper()).post(() -> {
-            try {
-                action.run();
-            } catch (RuntimeException | AssertionError error) {
-                failed[0] = error;
-            }
-            Looper.myQueue().addIdleHandler(() -> {
-                done.countDown();
-                return false;
-            });
-        });
-        try {
-            assert done.await(10, TimeUnit.SECONDS) : "the main thread did not come to rest";
-        } catch (InterruptedException error) {
-            throw new IllegalStateException(error);
-        }
-        if (failed[0] instanceof RuntimeException error) {
-            throw error;
-        }
-        if (failed[0] instanceof AssertionError error) {
-            throw error;
-        }
     }
 
     /** The action leads to exactly these steps. */
@@ -373,30 +312,6 @@ public final class ScreensTest {
         List<String> seen = new ArrayList<>();
         on(() -> seen.addAll(said));
         equal(List.of(steps), seen);
-    }
-
-    /** A screen under another may only be made once that one is gone, so this takes several rounds. */
-    private static void closeAll() {
-        for (int round = 0; round < 5; round++) {
-            on(() -> List.copyOf(live).forEach(Activity::finishAndRemoveTask));
-        }
-        on(() -> equal(List.of(), List.copyOf(live)));
-    }
-
-    /** Nothing but the first screen, freshly made. */
-    private static Activity opened() {
-        closeAll();
-        on(() -> screens.open());
-        return screen("Main");
-    }
-
-    private static Activity screen(String name) {
-        Activity[] found = new Activity[1];
-        on(() -> found[0] = live.stream()
-                .filter(activity -> activity.getClass().getSimpleName().equals(name + "Activity"))
-                .reduce((older, newer) -> newer)
-                .orElseThrow(() -> new AssertionError("no " + name + " in " + live)));
-        return found[0];
     }
 
     private static void found(Activity from, Intent intent) {
@@ -430,12 +345,12 @@ public final class ScreensTest {
         return configuration.orientation == Configuration.ORIENTATION_LANDSCAPE;
     }
 
-    private void turn() {
-        Rect now = app.getResources().getConfiguration().windowConfiguration.getBounds();
-        screens.resize(now.height(), now.width());
+    private static int density() {
+        return app.getResources().getConfiguration().densityDpi;
     }
 
-    private static void equal(Object expected, Object seen) {
-        assert expected.equals(seen) : "expected " + expected + ", got " + seen;
+    private void turn() {
+        Rect now = app.getResources().getConfiguration().windowConfiguration.getBounds();
+        screens.resize(now.height(), now.width(), density());
     }
 }

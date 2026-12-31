@@ -11,8 +11,11 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 |---|---|---|---|
 | display | `getDisplayInfo`, `getDisplayIds` | size, real density, one mode, `presentationDeadlineNanos`, a unique name | no window, or 0-sized |
 | window manager | `openSession` | the window session below | no window can be added |
+| window manager | `hasNavigationBar` | true, though it takes no room (T83) | no three dots in any action bar |
+| window manager | `getPreferredOptionsPanelGravity` | bottom, centred (T83) | menus without an action bar open in the middle |
 | window session | `addToDisplay*` | an `AddWindowResult`: code 0, visible, in touch mode, the frames (T44) | the app runs and never draws |
-| window session | `relayout*`, `remove` | frames from Android's `WindowLayout`, the whole screen and no bars; surfaces come with M2.3 | windows of size 0 |
+| window session | `addToDisplay*`, `inputChannel` | one end of `InputChannel.openInputChannelPair`, unless the window wants none | no touches or keys (M2.6) |
+| window session | `relayout*`, `remove` | frames from Android's `WindowLayout`, no bars; a window inside another counts from that one's frame, found by its token; surfaces come with M2.4 | windows of size 0, or menus in the corner |
 | input | `getInputDeviceIds`, `getInputDevice` | one device, -1, with a **full** keyboard map | Backspace, Delete and arrows do nothing |
 | input method | the current method, `startInput` | none; the desktop side sends text | an app waits for a keyboard |
 | locale | `get*Locales` | the desktop's languages | null crash |

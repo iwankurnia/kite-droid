@@ -81,6 +81,8 @@ of their group with the next free number, and never reuse a number.
 - **T81 A preloaded `sigaction` is not the last word.** ART's `libsigchain` offers one of its own and installs its handlers with the next one after itself, which is Bionic's: a preloaded library comes before it and is passed over. The bridge therefore redirects
   Bionic's own function. Whoever wraps handlers must give the real one back to those who ask: apps keep the old handler and call it, and would otherwise go round in a circle.
 - **T82 `ld.so` counts on zeros behind its own data.** Its first `malloc` takes the rest of its last page and does not clear it, because the kernel has. A loader of one's own that clears only what the program header names works with most builds of glibc,
+- **T83 Nothing answered is an answer too.** `hasNavigationBar` left at false means "this device has a menu key", and Android then leaves the three dots out of every action bar; `getPreferredOptionsPanelGravity` left at 0 puts a menu in the middle of the screen. Neither prints anything. When something is missing from an app's screen, look at `KD_CALLS=1` first.
+- **T84 Focus has no caller here.** On a phone the input system tells a window that it has the focus. Without it no field shows a cursor and no menu closes by a tap beside it. `ViewRootImpl.windowFocusChanged` is what that call ends in; tell the one that loses it first.
   by luck, and stops with Ubuntu 24.04's (`l->l_prev == NULL` in `dl-load.c`).
 
 ## Permissions and safety

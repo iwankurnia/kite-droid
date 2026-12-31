@@ -53,6 +53,9 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity android:name=".ThroughActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".WindowsActivity"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density" />
         <provider android:name=".NoteProvider" android:authorities="org.kitedroid.hello.notes"
             android:exported="false" />
         <service android:name=".TickService" android:exported="false" />
