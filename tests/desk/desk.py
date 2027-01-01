@@ -29,7 +29,8 @@ RENDER_NODE = Path("/dev/dri/renderD128")
 SIZE = (1280, 800)
 SCREEN = "HEADLESS-1"
 # How long any one part of the desktop may take to answer, in seconds.
-PATIENCE = 10
+# An upper limit only: more than one session may share the computer.
+PATIENCE = 20
 
 SWAY_CONFIG = """output {screen} resolution {width}x{height}
 default_border none

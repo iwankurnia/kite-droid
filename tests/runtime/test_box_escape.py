@@ -244,12 +244,13 @@ def test_no_other_process_is_seen_or_reached(boxes):
 
 
 def old_proc(words: list[str]) -> list[str]:
+    """Up to the gate, or the program runs before its box is ready."""
     at = words.index("--proc")
     # With the covers that lie on it.
     end = words.index("--remount-ro", at)
     while words[end + 1].startswith("/proc"):
         end += 2 if words[end + 2] != "--tmpfs" else 4
-    return [*words[:at], "--ro-bind", "/proc", "/proc", *words[words.index("/dev", end) - 1 :]]
+    return [*words[:at], "--ro-bind", "/proc", "/proc", *words[words.index("--file", end) - 2 :]]
 
 
 def test_no_process_can_be_traced(boxes):
@@ -547,3 +548,37 @@ def test_a_file_given_for_reading_stays_that_way(boxes, tmp_path, monkeypatch):
     # A file it may write never becomes a program that runs as the person for everybody.
     assert tried(write=True)[4:] == ["set-id", "-1"]
     assert tried((NO_FILTER,), write=True)[4:] == ["set-id", "0"]
+
+
+@pytest.mark.parametrize("seconds", [0, 0.3])
+def test_a_box_that_cannot_be_made_never_runs_its_program(boxes, monkeypatch, seconds):
+    receive = box._receive
+
+    def refused(ours):
+        receive(ours)[0].close()
+        # Early and late in what bubblewrap does meanwhile.
+        time.sleep(seconds)
+        raise Problem("made up")
+
+    with tempfile.TemporaryFile() as said:
+        monkeypatch.setattr(box, "_receive", refused)
+        for _ in range(5):
+            with pytest.raises(Problem, match="made up"):
+                box.start(
+                    boxes.described(),
+                    (PROBE, "call", str(CALLS["kill"]), "1", "0"),
+                    change=boxed.for_a_container,
+                    stdout=said,
+                    stderr=said,
+                )
+        monkeypatch.setattr(box, "_receive", receive)
+        # Closed the moment the gate opens, nothing of it stays either.
+        for _ in range(5):
+            command = ("/system/bin/sh", "-c", "sleep 1; echo ran")
+            running = box.start(
+                boxes.described(), command, change=boxed.for_a_container, stdout=said, stderr=said
+            )
+            running.close()
+        time.sleep(2)
+        said.seek(0)
+        assert b"ran" not in said.read() and os.fstat(said.fileno()).st_size == 0

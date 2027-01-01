@@ -1493,7 +1493,7 @@ class Installed(App):
             self.closing = self.killed = True
             self.answering.quiet()
             self._drop_window()
-            self.running.process.kill()
+            self.running.kill()
         return False
 
     def _shut(self) -> None:
@@ -1547,7 +1547,7 @@ class Installed(App):
         self._note(f"the link to it was closed: {life.clean(why, 1)}")
         if not self.shown:
             # The box's end says what happened; make sure that it comes.
-            self.running.process.kill()
+            self.running.kill()
             return
         self.answering.quiet()
         self._drop_window()
@@ -1561,7 +1561,7 @@ class Installed(App):
     def _kill(self) -> bool:
         del self.timers["end"]
         self.killed = True
-        self.running.process.kill()
+        self.running.kill()
         return False
 
     def _exited(self, *_: object) -> bool:
@@ -1647,7 +1647,7 @@ class Installed(App):
             connection.close("ended")
         if self.running:
             # Frozen or not, it ends; `thaw` lets go of what held it.
-            self.running.process.kill()
+            self.running.kill()
             self.running.process.wait()
             self.running.thaw()
             self.frozen = False

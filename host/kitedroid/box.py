@@ -4,6 +4,7 @@ docs/security.md says what each part is for. `arguments` turns a description int
 touches nothing; `start` runs it.
 """
 
+import contextlib
 import fcntl
 import os
 import platform
@@ -366,10 +367,18 @@ class Running:
         if self.pasta:
             self.pasta.close()
 
+    def kill(self) -> None:
+        """All of it at once. Safe to call when it has ended."""
+        if self.process.poll() is None:
+            # By itself the box would go only once `--die-with-parent` holds, which is late in its start.
+            if self.first:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(self.first, signal.SIGKILL)
+            _kill_group(self.process)
+
     def close(self) -> None:
         """Ends the box if it still runs. Safe to call twice."""
-        if self.process.poll() is None:
-            self.process.kill()
+        self.kill()
         self.process.wait()
         if self.pasta:
             self.pasta.close()
@@ -386,6 +395,12 @@ def make_data(folder: Path) -> None:
     folder.chmod(0o700)
     for name in (*DATA, SHADERS):
         Path(folder, name).mkdir(parents=True, exist_ok=True, mode=0o700)
+
+
+def _kill_group(process: subprocess.Popen) -> None:
+    """bubblewrap and the box it is still making, which leaves this group just before the app runs."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
 
 
 def start(
@@ -448,6 +463,7 @@ def start(
             stdin=subprocess.DEVNULL,
             env=outside,
             pass_fds=[*given, *keep],
+            process_group=0,
             **streams,
         )
         while given:
@@ -458,11 +474,14 @@ def start(
             # The gate is still shut: the network is there before the app is, or the app is not.
             pasta = _connect(first, Path(folder.name), streams)
     except BaseException:
-        # Before the gate opens, or the box would go on without its limits.
-        for one in (process, helper):
-            if one:
-                one.kill()
-                one.wait()
+        # Before the gate opens, or the box would go on without its limits: it outlives bubblewrap's own
+        # process, which alone is not enough to end.
+        if process:
+            _kill_group(process)
+            process.wait()
+        if helper:
+            helper.kill()
+            helper.wait()
         if pasta:
             pasta.close()
         if names:

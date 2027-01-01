@@ -42,6 +42,9 @@ class Running:
         self.process = subprocess.Popen(["sleep", "60"])
         self.log, self.other = socket.socketpair(type=socket.SOCK_DGRAM)
 
+    def kill(self):
+        self.process.kill()
+
     def close(self):
         self.log.close()
         self.other.close()

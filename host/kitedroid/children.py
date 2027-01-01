@@ -137,7 +137,7 @@ class Children:
         for watch in child.watches:
             if GLib.main_context_default().find_source_by_id(watch):
                 GLib.source_remove(watch)
-        child.running.process.kill()
+        child.running.kill()
         child.running.process.wait()
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             while piece := os.read(child.output, 65536):
