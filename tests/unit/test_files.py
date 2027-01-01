@@ -2,6 +2,7 @@
 
 import array
 import errno
+import hashlib
 import json
 import os
 import shutil
@@ -59,7 +60,15 @@ class App:
         self.state = folder / "state/kept.json"
         self.chooser = chooser or Chooser()
         basket = Wastebasket(self.home / ".local/share", [str(self.home)])
-        self.files = Files(Store(self.state), label, lambda kind: str(self.home / kind), basket, self.chooser)
+        self.cache = self.home / ".cache/thumbnails"
+        self.files = Files(
+            Store(self.state),
+            label,
+            lambda kind: str(self.home / kind),
+            basket,
+            self.chooser,
+            cache=str(self.cache),
+        )
         self.link, ours = socket.socketpair()
         self.link.setblocking(False)
         self.closed: list[str] = []
@@ -139,6 +148,23 @@ def folder(app):
     return top, app.pick(top)
 
 
+def part(kind: bytes, data: bytes) -> bytes:
+    """One part of a PNG; nothing here looks at its check sum."""
+    return len(data).to_bytes(4, "big") + kind + data + bytes(4)
+
+
+PICTURE = b"\x89PNG\r\n\x1a\n" + part(b"IHDR", bytes(13)) + part(b"IDAT", b"a picture") + part(b"IEND", b"")
+
+
+def picture_of(app, path: Path, content: bytes = PICTURE) -> Path:
+    """What a file manager leaves in the desktop's cache for this file."""
+    address = GLib.filename_to_uri(str(path), None).encode()
+    picture = app.cache / "normal" / f"{hashlib.md5(address, usedforsecurity=False).hexdigest()}.png"
+    picture.parent.mkdir(parents=True, exist_ok=True)
+    picture.write_bytes(content)
+    return picture
+
+
 def text(handle: int) -> str:
     with os.fdopen(handle, "r") as file:
         return file.read()
@@ -153,11 +179,13 @@ REQUESTS = {
     "rename": {"rel": "a.txt", "name": "b.txt"},
     "delete": {"rel": "a.txt"},
     "keep": {},
+    "thumbnail": {"rel": "a.txt"},
 }
 
 
 @pytest.mark.parametrize("do", REQUESTS)
 def test_a_request_with_the_right_key(app, folder, do):
+    picture_of(app, folder[0] / "a.txt")
     answer = app.ask(do, key=folder[1], **REQUESTS[do])
     assert answer["ok"], answer
 
@@ -178,6 +206,7 @@ REFUSED = {
     "make": ({"name": "../x"}, errno.EINVAL),
     "rename": ({"rel": "a.txt", "name": "sub"}, errno.EEXIST),
     "delete": ({"rel": ""}, errno.EINVAL),
+    "thumbnail": ({"rel": "sub"}, errno.ENOENT),
 }
 
 
@@ -743,3 +772,76 @@ def test_a_request_of_the_wrong_shape_closes(app, fields):
     context = GLib.MainContext.default()
     while not app.closed:
         context.iteration(True)
+
+
+def test_a_thumbnail_is_a_copy_the_app_cannot_write_back(app, folder):
+    top, key = folder
+    picture = picture_of(app, top / "a.txt")
+    assert app.ask("about", key=key, rel="a.txt")["file"]["thumb"]
+    assert "thumb" not in app.ask("about", key=key, rel="sub")["file"]
+    assert app.ask("thumbnail", key=key, rel="a.txt")["file"] is True
+    handle = app.handles.pop()
+    assert os.read(handle, 1000) == PICTURE
+    # Whatever the app does with what it was handed, the desktop's picture stays.
+    with open(f"/proc/self/fd/{handle}", "r+b") as again:
+        again.write(b"changed!!")
+    os.close(handle)
+    assert picture.read_bytes() == PICTURE
+    # Without the copy it would not: the picture itself, opened for reading, opens again for writing (T121).
+    held = os.open(picture, os.O_RDONLY)
+    with open(f"/proc/self/fd/{held}", "r+b") as again:
+        again.write(b"changed!!")
+    os.close(held)
+    assert picture.read_bytes() == b"changed!!" + PICTURE[9:]
+
+
+def test_a_thumbnail_does_not_tell_where_the_file_lies(app, folder):
+    top, key = folder
+    told = b"Thumb::URI\0" + (top / "a.txt").as_uri().encode()
+    words = part(b"tEXt", told) + part(b"iTXt", told) + part(b"zTXt", told) + part(b"eXIf", told)
+    picture = picture_of(app, top / "a.txt", PICTURE[:33] + words + PICTURE[33:] + told)
+    assert picture.read_bytes().count(b"file://") == 5
+    assert app.ask("thumbnail", key=key, rel="a.txt")["ok"]
+    handle = app.handles.pop()
+    assert os.read(handle, 10_000) == PICTURE
+    os.close(handle)
+
+
+@pytest.mark.parametrize("content", [b"", b"no picture", PICTURE[:-3], PICTURE[:40], PICTURE[:33]])
+def test_a_thumbnail_that_is_no_whole_picture_is_not_given(app, folder, content):
+    picture_of(app, folder[0] / "a.txt", content)
+    assert app.ask("thumbnail", key=folder[1], rel="a.txt")["errno"] == errno.ENOENT and not app.handles
+
+
+def test_a_picture_older_than_the_file_is_not_shown(app, folder):
+    top, key = folder
+    picture = picture_of(app, top / "a.txt")
+    os.utime(picture, (0, 0))
+    assert "thumb" not in app.ask("about", key=key, rel="a.txt")["file"]
+    assert app.ask("thumbnail", key=key, rel="a.txt")["errno"] == errno.ENOENT
+    assert not app.handles
+
+
+def test_a_link_in_the_thumbnail_cache_is_not_followed(app, folder, tmp_path):
+    top, key = folder
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"not for the app")
+    picture = picture_of(app, top / "a.txt")
+    picture.unlink()
+    picture.symlink_to(secret)
+    assert app.ask("thumbnail", key=key, rel="a.txt")["errno"] == errno.ENOENT
+    assert not app.handles
+    # Followed, it would hand that out.
+    assert picture.read_bytes() == b"not for the app"
+
+
+def test_a_thumbnail_of_a_name_with_signs_in_it(app, folder):
+    top, key = folder
+    odd = top / "a b#c?d%e\u00e9;(1).txt"
+    odd.write_text("x")
+    # The name GNOME's thumbnailer would give it, written out: GLib's own escaping, which leaves no ";".
+    address = f"file://{top}/a%20b%23c%3Fd%25e%C3%A9%3B(1).txt"
+    name = hashlib.md5(address.encode(), usedforsecurity=False).hexdigest()
+    (app.cache / "normal").mkdir(parents=True)
+    (app.cache / "normal" / f"{name}.png").write_bytes(b"odd")
+    assert app.ask("about", key=key, rel=odd.name)["file"]["thumb"]

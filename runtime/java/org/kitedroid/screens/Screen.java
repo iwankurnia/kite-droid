@@ -43,6 +43,11 @@ final class Screen implements LaunchRules.Placed {
     final List<ReferrerIntent> intents = new ArrayList<>();
 
     State state = State.NOT_LAUNCHED;
+    /**
+     * Stands for a question to the desktop's side ({@link Elsewhere}): it has no activity and no window, and
+     * what is under it is paused, not stopped, as the desktop's window lies over the app's.
+     */
+    boolean outside;
     boolean closing;
     /** The configuration it has; another one is current until this screen is next shown. */
     Configuration given;

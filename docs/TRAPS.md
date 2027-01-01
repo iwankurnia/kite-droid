@@ -173,6 +173,9 @@ of their group with the next free number, and never reuse a number.
 - **T119 The web view calls home by itself.** Forms in a page are described to `content-autofill.googleapis.com`, whatever the autofill manager says. It also needs `FLAG_INSTALLED` on its package and a list in `DisplayInfo.frameRateVelocityMapping`, and it always wants its drawing process (`isMultiProcessEnabled` is `true`).
 
 - **T123 The GTK file window under `wtype`:** Return in its name field and `-M shift` or `ctrl` do nothing. Press its buttons, and draw a band with the pointer to choose several. Its question whether to replace a file may need a second press of Save, and the screen does not rest while it is up.
+- **T124 Nothing may wait on the link's reader thread.** A `CompletableFuture` of `Link` completes there, and a further request from its callback waits for an answer that only that thread can read. Post to the main thread first (`files/Door.ask`).
+- **T125 An app is made anew right after its start,** as the desktop's window size comes: its log has `stopped` and a second `onCreate` before anyone did anything. A test looks at what came after its own press.
+- **T126 Apps look for a documents provider by its intent filter.** `DocumentsContract.isDocumentUri` (and so `DocumentFile`) asks `queryIntentContentProviders`, and `DocumentFile.canWrite` asks `checkCallingOrSelfUriPermission`: both must know of `org.kitedroid.files`.
 
 ## Changes within Android 17
 

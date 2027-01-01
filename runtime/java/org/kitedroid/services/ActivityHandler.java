@@ -1,5 +1,6 @@
 package org.kitedroid.services;
 
+import android.app.ContentProviderHolder;
 import android.content.Intent;
 import android.content.ComponentName;
 import android.app.IServiceConnection;
@@ -9,6 +10,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.IBinder;
 import java.util.List;
+import org.kitedroid.files.PickedFiles;
+import org.kitedroid.files.SharedFiles;
 
 /**
  * The activity service, as far as who may do what: {@code Context.checkSelfPermission} asks here, and an
@@ -18,10 +21,19 @@ final class ActivityHandler extends Handler {
     private final AppHolder app;
     private final DrawingProcesses drawing;
 
-    ActivityHandler(AppHolder app, DrawingProcesses drawing) {
+    private final SharedFiles files;
+
+    ActivityHandler(AppHolder app, DrawingProcesses drawing, SharedFiles files) {
         super(IActivityManager.class);
         this.app = app;
         this.drawing = drawing;
+        this.files = files;
+    }
+
+    /** The app's own providers are in its process already; ours of the picked files is asked for here. */
+    ContentProviderHolder getContentProvider(IApplicationThread caller, String opPackage, String name,
+            int userId, boolean stable) {
+        return files != null && PickedFiles.AUTHORITY.equals(name) ? files.provider() : null;
     }
 
     /** Services of the app's own come with M7; the web view's drawing process is the one there is. */
@@ -45,23 +57,23 @@ final class ActivityHandler extends Handler {
         return AppHolder.answer(app.runningAs(uid), permission);
     }
 
-    /** An app may open its own providers' addresses; there is nothing else it was ever handed. */
+    /** An app may open its own providers' addresses, and the picked files as far as it was given them. */
     int checkUriPermission(Uri uri, int pid, int uid, int mode, int userId, IBinder caller) {
-        return ownUri(uri, uid);
+        return mayOpen(uri, uid, mode);
     }
 
     int checkContentUriPermissionFull(Uri uri, int pid, int uid, int mode, int userId) {
-        return ownUri(uri, uid);
+        return mayOpen(uri, uid, mode);
     }
 
     int[] checkUriPermissions(List<?> uris, int pid, int uid, int mode, int userId, IBinder caller) {
-        return uris.stream().mapToInt(uri -> ownUri((Uri) uri, uid)).toArray();
+        return uris.stream().mapToInt(uri -> mayOpen((Uri) uri, uid, mode)).toArray();
     }
 
-    private int ownUri(Uri uri, int uid) {
+    private int mayOpen(Uri uri, int uid, int mode) {
         InstalledApp held = app.runningAs(uid);
-        return held != null && held.provider(uri.getAuthority()) != null
-                ? PackageManager.PERMISSION_GRANTED
-                : PackageManager.PERMISSION_DENIED;
+        boolean may = held != null
+                && (held.provider(uri.getAuthority()) != null || files != null && files.allows(uri, mode));
+        return may ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
     }
 }

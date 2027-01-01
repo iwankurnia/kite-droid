@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import org.kitedroid.Hidden;
+import org.kitedroid.files.SharedFiles;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.start.Features;
 import org.kitedroid.window.WindowSession;
@@ -53,6 +54,7 @@ public final class Registry {
     private WindowSession windows;
     private ConnectivityHandler connectivity;
     private DrawingProcesses drawing;
+    private SharedFiles files;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -88,14 +90,16 @@ public final class Registry {
             return system.getPackageManager();
         });
         DrawingProcesses drawing = new DrawingProcesses();
+        SharedFiles files = new SharedFiles();
         Registry registry = install(app, List.of(
                 connectivity,
                 web,
-                new PackageHandler(app, features, web),
+                new PackageHandler(app, features, web, files),
                 new PermissionHandler(app),
                 new PermissionCheckerHandler(app),
                 new AppOpsHandler(app),
-                new ActivityHandler(app, drawing),
+                new ActivityHandler(app, drawing, files),
+                new UriGrantsHandler(files),
                 new TaskHandler(app),
                 new ClientHandler(app),
                 new DisplayHandler(app),
@@ -111,6 +115,7 @@ public final class Registry {
         registry.windows = windows;
         registry.connectivity = connectivity;
         registry.drawing = drawing;
+        registry.files = files;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
@@ -127,6 +132,11 @@ public final class Registry {
     /** The web view's drawing processes; null where only some handlers were asked for. */
     public DrawingProcesses drawingProcesses() {
         return drawing;
+    }
+
+    /** The person's files; null where only some handlers were asked for. */
+    public SharedFiles files() {
+        return files;
     }
 
     /** The window service's side; null where only some handlers were asked for. */
@@ -147,11 +157,17 @@ public final class Registry {
     /** From now on the package and permission services know this app: the only one there is. */
     public void installed(InstalledApp held) {
         app.hold(held);
+        if (files != null) {
+            files.installed(held.application());
+        }
     }
 
     /** And the activity task services move these, and the windows follow them. */
     public void shown(ScreenStack screens) {
         app.hold(screens);
+        if (files != null) {
+            screens.elsewhere(files.pickers());
+        }
         screens.whenChanged(windows::screensChanged);
     }
 

@@ -4,19 +4,20 @@
 
 ## State (2027-01-01)
 
-**M0 to M3, M4.1 and M4.2 are built; M4.3 is next** (`tools/plan.py next`). M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M3 and M4.1 to M4.3 are built** (two real apps wait for M4.4 and M7.3, see the step); **M4.4 is next.** M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
 - `kite-droid install`, `list`, `info`, `run`, `stop`, `logs`, `remove`, `doctor`, `settings`, each with `--json`; installed apps in the desktop's menu.
 - An app runs in its own box ([security.md](security.md)) and keeps its data: windows, dialogs, menus, pictures inside a window, the graphics chip, typing, dark mode, text size, title and colour.
 - A network with the computer itself closed to apps; web pages, drawn in a second box; crashes and hangs are said.
-- The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, and the desktop's own file window (`backends/`, `portal.py`) for `pick`, tried with a made-up app. No Android app asks yet (M4.3).
+- The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, and the desktop's own file window (`backends/`, `portal.py`) for `pick`.
+- Android's side (`runtime/java/org/kitedroid/files/`): open, save, choose folder, get content and photo pickers; a documents provider over the keys; kept addresses over restarts; thumbnails the desktop already has.
 - What is made on the computer (`setup.py`): once, anew after an update of Android's parts, each app's code then at its next start. A window with Cancel after 2 s.
 
 ## What does not
 
-- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no files in apps yet** (M4.3, M4.4), **no permission questions** (refused at once, M6), **no sensors** (M6.5).
+- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no `/sdcard`, media lists or own `Pictures`** (M4.4), **no permission questions** (refused at once, M6), **no sensors** (M6.5).
 - **No services, receivers or pending intents:** with the last screen the app ends (M7). K-9 Mail's first start waits for one for ever.
 - No content providers: every read of a setting logs `Failed to find provider info for settings` (M7).
 - No YUV buffers (video, camera: M4, M5). No ARM apps (M12).
@@ -29,6 +30,8 @@
 
 - A refused `pick` is `cancelled` or an error with `errno`: Android's pickers answer "nothing chosen" to both.
 - M4.5 and M6 add to `backends/base.py`; `portal.Portal` is per app and answers later.
+- A picker is a screen without an activity (`Screen.outside`): the caller is paused, not stopped. Where its asker finishes, it goes too, but the desktop's window stays until answered (no request takes it away); a further `pick` gets `EBUSY`.
+- `UriTable` is the app's own side of grants: it protects nothing, the door does.
 - Read-only files cost one `bwrap` for each `open`, in the app's file thread: measure before M4.4 shows many.
 - The app's folders in Pictures and so on are remembered in `apps/<id>/kept.json`; after a reinstall the app gets "Name (2)".
 - Not tried: `readonly.py` under Ubuntu's AppArmor profile or on NixOS; the file window of GNOME's or KDE's portal, on X11, and a window that belongs to an app's under a desktop that blocks the parent.
@@ -38,6 +41,7 @@
 Everything was tried in containers, mostly on the hidden sway desktop. Organic Maps alone was also tried against the real internet.
 
 - `doctor` on the owner's laptop says MISSING: `gir1.2-gtk-4.0` is not installed, so the helper cannot open windows there.
+- KeePassDX chose a place and a keyfile and opened a file in the desktop's window; no app's kept address was seen over a restart but our own. Drag-selecting photos in the picker with `EXTRA_PICK_IMAGES_MAX` was tried with one file only.
 - The menu, systemd's socket, a token raising a window, an on-screen keyboard, minimising, the title bar's colour, the windows of crashes, hangs and preparation.
 - NetworkManager, systemd-networkd, a VPN, no IPv6, `pasta` under AppArmor; a real website over https; a page's video or sound.
 - Ubuntu with AppArmor's namespace limit, rootless Docker, a desktop without portals; AMD or NVIDIA; the memory limit (needs systemd).
@@ -61,7 +65,7 @@ Everything was tried in containers, mostly on the hidden sway desktop. Organic M
 
 ## The real apps
 
-Last seen at M1.7 and M2: Fossify Notes, Markor, KeePassDX, Aegis, AntennaPod, Tasks, NewPipe and Breezy Weather draw their first screen (290 to 500 ms; 46 to 67 MB of own memory on the processor, about 20 MB more on the chip). K-9 Mail does not (M7). Organic Maps' map view works when installed. Only first screens were seen; almost nothing was pressed.
+On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop's window. Last seen at M1.7 and M2: Fossify Notes, Markor, KeePassDX, Aegis, AntennaPod, Tasks, NewPipe and Breezy Weather draw their first screen (290 to 500 ms; 46 to 67 MB of own memory on the processor, about 20 MB more on the chip). K-9 Mail does not (M7). Organic Maps' map view works when installed. Only first screens were seen; almost nothing was pressed.
 
 ## Waiting for the owner
 
@@ -104,5 +108,6 @@ Last seen at M1.7 and M2: Fossify Notes, Markor, KeePassDX, Aegis, AntennaPod, T
 - **2027-01-01** M3.3: installing. The ten real apps and our own install in boxes; a broken, changed, unsigned, foreign, older or ARM-only package, a full disk and a killed installer leave the old version starting. M2.7 stays open: the map view needs a download.
 - **2027-01-01** M3.7: web pages in apps, drawn in a second box; nine desktop tests on a computer of their own. The web view asked a Google server about a page's form; refused by name. Surprises: T116 to T119. Waits for review.
 - **2027-01-01** M4.2: the desktop's file window. The GTK one answers "other" when closed by its title bar (T122), so after any end without a choice the next window waits for a press in the app. All of the home folder cannot be given: it holds the apps' data.
+- **2027-01-01** M4.3: Android's pickers and the provider. A pick after a restart hung the link's own reader (T124). KeePassDX and Markor stop at services and `/sdcard`.
 - **2027-01-01** M4.1: the door. A descriptor opened for reading could be turned into one that writes, from inside a real box too (T121). The protocol gained `next` for long lists, `left` for many picks and `errno`.
 - **2027-01-01** M3.8: preparing on the computer (`setup.py`, `progress.py`), shaders kept with the app. The boot image made here equals the one for all processors. The compiler spins under the 2 GiB limit (T120).

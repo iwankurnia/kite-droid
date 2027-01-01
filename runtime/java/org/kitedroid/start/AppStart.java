@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 import org.kitedroid.Hidden;
+import org.kitedroid.files.SharedFiles;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.ConnectivityHandler;
 import org.kitedroid.services.DrawingProcesses;
@@ -179,6 +180,10 @@ public final class AppStart {
 
     public DrawingProcesses drawingProcesses() {
         return registry.drawingProcesses();
+    }
+
+    public SharedFiles files() {
+        return registry.files();
     }
 
     public WindowSession windows() {

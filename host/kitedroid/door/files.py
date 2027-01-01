@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from ..messages import FileRequest
 from ..paths import Problem
-from . import beneath, readonly
+from . import beneath, readonly, thumbnails
 from .store import Entry, Made, Store
 from .trash import Wastebasket
 
@@ -150,9 +150,12 @@ class Files:
         chooser: Chooser | None = None,
         run: AtOnce | None = None,
         reserved: tuple[str, ...] = (),
+        cache: str = "",
     ) -> None:
         """`folders` says where the person's folder for one of `OWN` is. `label` names the app's folders in
         them. Nothing in the `reserved` folders can be picked, nor a folder that holds one of them."""
+        # Where the desktop keeps its thumbnails (thumbnails.py); "" for none.
+        self.cache = cache
         self.reserved = tuple(os.path.realpath(one) for one in reserved)
         self.store, self.folders, self.wastebasket, self.chooser = store, folders, wastebasket, chooser
         self.run = run or AtOnce()
@@ -204,8 +207,10 @@ class Files:
             reply(self._refusal(request.id, _no(errno.EBUSY)), None)
 
     def _answered(self, request: FileRequest) -> Answer:
-        if request.do == "open":
-            return {"id": request.id, "ok": True, "file": True}, self._open(request)
+        if request.do in ("open", "thumbnail"):
+            # First, so that the answer says there is a file only when there is one.
+            handle = getattr(self, f"_{request.do}")(request)
+            return {"id": request.id, "ok": True, "file": True}, handle
         return {"id": request.id, "ok": True, **getattr(self, f"_{request.do}")(request)}, None
 
     def _refusal(self, number: int, error: Exception) -> dict:
@@ -301,7 +306,22 @@ class Files:
     def _one(self, key: str, entry: Entry, rel: str) -> dict:
         with self._opened(entry, rel, os.O_PATH) as held:
             name = rel.rstrip("/").rpartition("/")[2] or os.path.basename(entry.path)
-            return _about(key, rel, name, os.fstat(held), entry.write)
+            return self._told(key, rel, name, held, entry.write)
+
+    def _told(self, key: str, rel: str, name: str, held: int, write: bool) -> dict:
+        """What is said of an open file, with `thumb` where the desktop has a picture of it."""
+        status = os.fstat(held)
+        about = _about(key, rel, name, status, write)
+        if stat.S_ISREG(status.st_mode) and thumbnails.found(self.cache, held):
+            about["thumb"] = True
+        return about
+
+    def _thumbnail(self, request: FileRequest) -> int:
+        with self._opened(self._entry(request.key), request.rel, os.O_PATH) as held:
+            picture = thumbnails.found(self.cache, held)
+            if not picture:
+                raise _no(errno.ENOENT)
+        return thumbnails.copy(picture)
 
     def _about(self, request: FileRequest) -> dict:
         return {"file": self._one(request.key, self._entry(request.key), request.rel)}
@@ -320,7 +340,7 @@ class Files:
             try:
                 # From the top again, so that a link is judged as it will be when it is opened.
                 with self._opened(entry, rel, os.O_PATH) as held:
-                    about = _about(request.key, rel, name, os.fstat(held), entry.write)
+                    about = self._told(request.key, rel, name, held, entry.write)
             except (OSError, Refused):
                 continue
             room -= len(json.dumps(about)) + 1

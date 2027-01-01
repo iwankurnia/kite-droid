@@ -61,7 +61,7 @@ CURSORS = frozenset(
     ]
 )
 # What an app may ask about files (docs/PROTOCOL.md, "Files").
-FILE_REQUESTS = ("pick", "open", "about", "list", "make", "rename", "delete", "keep", "kept")
+FILE_REQUESTS = ("pick", "open", "about", "list", "make", "rename", "delete", "keep", "kept", "thumbnail")
 OPEN_MODES = ("r", "w", "wt", "wa", "rw", "rwt")
 PICK_KINDS = ("open", "save", "folder")
 TEXT_AT_MOST = 4096

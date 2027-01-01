@@ -13,12 +13,15 @@ import android.content.pm.ParceledListSlice;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.provider.DocumentsContract;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.kitedroid.Parcels;
+import org.kitedroid.files.PickedFiles;
+import org.kitedroid.files.SharedFiles;
 
 /**
  * The package service of a phone that has this one app and no other. Every answer is a copy, as it would be
@@ -32,12 +35,16 @@ final class PackageHandler extends Handler {
     private final WebViewHandler web;
     private final Map<String, FeatureInfo> features;
 
-    PackageHandler(AppHolder app, Map<String, FeatureInfo> features, WebViewHandler web) {
+    private final SharedFiles files;
+
+    PackageHandler(AppHolder app, Map<String, FeatureInfo> features, WebViewHandler web,
+            SharedFiles files) {
         super(IPackageManager.class);
         this.app = app;
         // Not Map.copyOf: Android's ArrayMap cannot be turned into an array of its entries.
         this.features = new HashMap<>(features);
         this.web = web;
+        this.files = files;
     }
 
     /** The web view is seen beside the app, as a package of the system's is, once it was asked for. */
@@ -116,6 +123,10 @@ final class PackageHandler extends Handler {
         if (held == null) {
             return new ArrayList<>();
         }
+        // Apps ask before they start a picker. It is the desktop's window, so no activity of anybody's.
+        if (files != null && SharedFiles.answers(intent, held.name())) {
+            return List.of(picker());
+        }
         boolean defaultOnly = (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0;
         return held.activitiesFor(intent, type, defaultOnly).stream()
                 .map(found -> Parcels.copy(found, ResolveInfo.CREATOR))
@@ -155,7 +166,34 @@ final class PackageHandler extends Handler {
                 : null;
     }
 
+    /** {@code DocumentsContract.isDocumentUri} looks for a documents provider this way. */
+    ParceledListSlice<ResolveInfo> queryIntentContentProviders(Intent intent, String type, long flags,
+            int userId) {
+        List<ResolveInfo> found = new ArrayList<>();
+        ProviderInfo ours = files == null ? null : files.providerInfo();
+        if (ours != null && DocumentsContract.PROVIDER_INTERFACE.equals(intent.getAction())) {
+            ResolveInfo one = new ResolveInfo();
+            one.providerInfo = ours;
+            found.add(one);
+        }
+        return new ParceledListSlice<>(found);
+    }
+
+    private static ResolveInfo picker() {
+        ResolveInfo one = new ResolveInfo();
+        one.activityInfo = new ActivityInfo();
+        one.activityInfo.packageName = "org.kitedroid.files";
+        one.activityInfo.name = "org.kitedroid.files.Question";
+        one.activityInfo.exported = true;
+        one.activityInfo.applicationInfo = new ApplicationInfo();
+        one.activityInfo.applicationInfo.packageName = one.activityInfo.packageName;
+        return one;
+    }
+
     ProviderInfo resolveContentProvider(String authority, long flags, int userId) {
+        if (files != null && PickedFiles.AUTHORITY.equals(authority)) {
+            return files.providerInfo();
+        }
         InstalledApp held = app.get();
         ProviderInfo found = held == null ? null : held.provider(authority);
         return found == null ? null : Parcels.copy(found, ProviderInfo.CREATOR);

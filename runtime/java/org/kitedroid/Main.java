@@ -159,6 +159,7 @@ public final class Main {
         Life.join(link, start.screens());
         link.on("network", start.connectivity().changed);
         start.drawingProcesses().join(link);
+        start.files().join(link);
         InputEvents.join(link, start.windows());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))

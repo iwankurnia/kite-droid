@@ -48,7 +48,7 @@ Proof: scripts/door.py (`do_pick`)
 **Done when** desk tests: open one, open several, save new, save over an old one, save in an unwritable folder, choose a folder, cancel, app closes during the question.
 
 ## M4.3 Files on Android's side
-Status: open
+Status: done
 Needs: M4.2
 Model: Sonnet, then review
 Proof: Docs.java, Outside.java (pickers)
@@ -68,7 +68,9 @@ Proof: Docs.java, Outside.java (pickers)
 
 **Watch out** An app may invent an address: unknown keys give `FileNotFoundException`, as on Android, never "permission denied" with details.
 
-**Done when** the test app reads, writes, appends and lists; KeePassDX makes a vault in Documents, and opens it again after a restart; Markor opens a folder and edits a file in it.
+**Done when** the test app reads, writes, appends and lists, also after a restart. (KeePassDX's vault is checked in M7.3, Markor's folder in M4.4.)
+
+**Where it stands (2027-01-01):** built, and the test app does all of it (`tests/desk/test_documents.py`, our own app `tests/apps/docs`). The two real apps cannot do their part yet: KeePassDX writes its vault in a foreground service (M7), so the file chosen in the desktop's window stays empty; Markor asks for all of `/sdcard` and uses no picker (M4.4, the old way). Try both again then.
 
 ## M4.4 The person's pictures, videos, music and downloads
 Status: open
@@ -90,7 +92,7 @@ Proof: Shelf.java
 
 **Watch out** Many apps write SQL into `selection`. Use Android's own `SQLiteQueryBuilder` on a table inside the app's process, filled with only what is allowed; never pass their SQL to the desktop side.
 
-**Done when** Fossify Gallery shows 1,000 made-up pictures within 1 s of opening; Fossify Music lists songs with titles; a new file appears without a restart; without permission both lists are empty.
+**Done when** Fossify Gallery shows 1,000 made-up pictures within 1 s of opening; Fossify Music lists songs with titles; a new file appears without a restart; without permission both lists are empty; Markor opens a folder and edits a file in it.
 
 ## M4.5 Links, sharing and opening with other programs
 Status: open

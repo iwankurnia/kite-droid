@@ -40,7 +40,7 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | thermal | registering listeners: true | | WebView stops |
 | WebView update | which package provides web pages | the image's own | no web pages |
 | autofill | the `ResultReceiver` gets an answer | 0 | the first text field waits five seconds |
-| uri grants | persisted permissions | M4.3 | files forgotten after a restart |
+| uri grants | persisted permissions (`files/UriTable`, `services/UriGrantsHandler`); only for the picked files' provider | done, M4.3 | files forgotten after a restart |
 
 ## Features to claim
 

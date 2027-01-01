@@ -188,7 +188,7 @@ anybody who can start it.
 
 An app knows a picked file or folder only by a random key (`host/kitedroid/door/`). The desktop side opens everything by `openat2`: below a picked
 folder no link or `..` leads out, and on the way to what was picked no link at all is followed, so one put there later is refused. Without `openat2` it
-refuses. What changes a folder is done by an open folder and a plain name. Only files and folders are handed over or listed.
+refuses. What changes a folder is done by an open folder and a plain name. Only files and folders are handed over or listed. A thumbnail is one the desktop had already made of that very file, handed over as a copy in memory without the texts in it, which name the file's whole path: never the file of the cache, which the app could open again for writing.
 
 A file for reading only is handed over from a read-only mount that `bwrap` makes for it; opened read-only alone, the app could open it again for
 writing (T121). The app's own folders among the person's are only ones made for it, never a folder of the same name that was there.

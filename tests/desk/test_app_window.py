@@ -62,7 +62,12 @@ def family(pid: int) -> list[int]:
     """The process and all that it started."""
     found = [pid]
     for task in Path(f"/proc/{pid}/task").iterdir():
-        for child in (task / "children").read_text().split():
+        try:
+            children = (task / "children").read_text().split()
+        except (FileNotFoundError, ProcessLookupError):
+            # The thread has ended since it was listed.
+            continue
+        for child in children:
             found += family(int(child))
     return found
 

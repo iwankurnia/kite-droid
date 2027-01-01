@@ -85,6 +85,8 @@ public final class ScreenStack {
     private Runnable whenChanged = () -> {};
     private BiConsumer<String, Integer> whenDescribed = (title, colour) -> {};
     private Runnable whenAway = () -> {};
+    /** Null until the app is shown: then no intent leaves the app. */
+    private Elsewhere elsewhere;
     private String toldTitle = "";
     private int toldColour;
 
@@ -93,6 +95,11 @@ public final class ScreenStack {
         this.app = app;
         this.configuration = new Configuration(configuration);
         this.wanted = this.configuration;
+    }
+
+    /** Who answers what the app cannot. */
+    public synchronized void elsewhere(Elsewhere other) {
+        elsewhere = other;
     }
 
     /** Runs on the main thread when the last screen is destroyed. */
@@ -164,7 +171,7 @@ public final class ScreenStack {
 
     private void tellDescription() {
         Screen front = front();
-        if (front == null) {
+        if (front == null || front.outside) {
             return;
         }
         String title = front.title == null ? "" : front.title;
@@ -203,6 +210,10 @@ public final class ScreenStack {
         Intent copy = Parcels.copy(intent, Intent.CREATOR);
         if (PackageManager.ACTION_REQUEST_PERMISSIONS.equals(copy.getAction())) {
             return answerPermissions(copy, screen(from), resultWho, requestCode);
+        }
+        Intent handedOut = elsewhere == null ? null : elsewhere.handedOut(copy, app.name());
+        if (handedOut != null) {
+            return ask(handedOut, screen(from), resultWho, requestCode);
         }
         ActivityInfo info;
         ComponentName component = copy.getComponent();
@@ -251,6 +262,32 @@ public final class ScreenStack {
                 .putExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_RESULTS, results);
         from.results.add(new ResultInfo(resultWho, requestCode, Activity.RESULT_OK, answer));
         move();
+        return ActivityManager.START_SUCCESS;
+    }
+
+    /** A screen that only waits for what the desktop's side says, on top of who asked. */
+    private int ask(Intent intent, Screen source, String resultWho, int requestCode) {
+        // Without anybody to take the answer there is nothing to ask for.
+        if (source == null || source.closing || requestCode < 0) {
+            return ActivityManager.START_INTENT_NOT_RESOLVED;
+        }
+        ActivityInfo info = new ActivityInfo();
+        info.name = "org.kitedroid.files.Question";
+        info.packageName = app.name();
+        info.taskAffinity = source.info.taskAffinity;
+        Screen screen = new Screen(++lastScreen, info, intent);
+        screen.outside = true;
+        screen.resultTo = source;
+        screen.resultWho = resultWho;
+        screen.requestCode = requestCode;
+        LaunchRules.Task<Screen> task = taskOf(source);
+        tasks.remove(task);
+        tasks.add(task);
+        task.screens().add(screen);
+        alive.add(screen);
+        away = false;
+        move();
+        elsewhere.ask(intent, (code, data) -> finish(screen.token, code, data, 0));
         return ActivityManager.START_SUCCESS;
     }
 
@@ -550,6 +587,11 @@ public final class ScreenStack {
             screen.resultTo.results.add(new ResultInfo(
                     screen.resultWho, screen.requestCode, screen.resultCode, screen.resultData));
         }
+        // A question whose asker is gone has nobody to answer to.
+        alive.stream()
+                .filter(other -> other.outside && other.resultTo == screen)
+                .toList()
+                .forEach(this::close);
     }
 
     private static void cancel(Screen to, String resultWho, int requestCode) {
@@ -616,6 +658,9 @@ public final class ScreenStack {
         for (Screen screen : alive) {
             if (screen != front && screen.state == Screen.State.RESUMED) {
                 screen.state = Screen.State.PAUSED;
+                if (screen.outside) {
+                    return true;
+                }
                 // Either on its way out, or left behind because the user went to another one.
                 send(new PauseActivityItem(screen.token, screen.closing, !screen.closing, true, false));
                 return true;
@@ -627,6 +672,10 @@ public final class ScreenStack {
     private boolean showFront() {
         Screen front = front();
         if (front == null) {
+            return false;
+        }
+        if (front.outside) {
+            front.state = Screen.State.RESUMED;
             return false;
         }
         List<ClientTransactionItem> items = new ArrayList<>();
@@ -694,7 +743,7 @@ public final class ScreenStack {
         List<Screen> order = new ArrayList<>();
         tasks.forEach(task -> order.addAll(task.screens()));
         for (Screen screen : topFirst(order)) {
-            if (screen != front && hidden && screen.state == Screen.State.PAUSED) {
+            if (screen != front && hidden && !screen.outside && screen.state == Screen.State.PAUSED) {
                 screen.state = Screen.State.STOPPED;
                 send(new StopActivityItem(screen.token));
                 return true;
@@ -705,6 +754,9 @@ public final class ScreenStack {
     }
 
     private boolean seeThrough(Screen screen) {
+        if (screen.outside) {
+            return true;
+        }
         boolean made = screen.state != Screen.State.NOT_LAUNCHED;
         Activity activity = made ? thread.getActivity(screen.token) : null;
         if (activity == null) {
@@ -720,7 +772,7 @@ public final class ScreenStack {
         }
         Screen screen = closing.remove(0);
         alive.remove(screen);
-        if (screen.state == Screen.State.NOT_LAUNCHED) {
+        if (screen.outside || screen.state == Screen.State.NOT_LAUNCHED) {
             return true;
         }
         send(new DestroyActivityItem(screen.token, true));

@@ -69,7 +69,7 @@ Proof: Manager.java (services, broadcasts, `sendIntentSender`)
 3. Pending intents, with the rules for changing them (`FLAG_IMMUTABLE`), equality and one-shot.
 4. Parts of an app with their own process run in a second process **in the same box**. Calls between them need real transport: use the experiment of M11.1 if it exists; until then put them into one process, and log that.
 
-**Done when** the test app's service cases match a table written from Android's documentation; AntennaPod keeps playing after its window is closed.
+**Done when** the test app's service cases match a table written from Android's documentation; AntennaPod keeps playing after its window is closed; KeePassDX makes a vault in Documents and opens it again after a restart.
 
 ## M7.4 Notifications
 Status: open

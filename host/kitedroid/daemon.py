@@ -142,7 +142,8 @@ def files_for(folder: Path, label: str, chooser: Chooser) -> Files:
     found = paths.find()
     reserved = tuple(str(one) for one in (found.data, found.config, found.state))
     store = Store(folder / "kept.json")
-    return Files(store, label, user_folder, basket, chooser, run=Worker(), reserved=reserved)
+    cache = os.path.join(GLib.get_user_cache_dir(), "thumbnails")
+    return Files(store, label, user_folder, basket, chooser, run=Worker(), reserved=reserved, cache=cache)
 
 
 def _pressed(message: dict) -> bool:
