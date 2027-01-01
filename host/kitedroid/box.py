@@ -50,6 +50,7 @@ PRELOADED = (
     "opensl",
     "codec",
     "media_jni",
+    "extractor",
 )
 ENVIRONMENT = {
     "ANDROID_ROOT": "/system",

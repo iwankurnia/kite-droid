@@ -623,6 +623,7 @@ WINDOW_TESTS = (
     "documents",
     "sound",
     "codecs",
+    "player",
 )
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]

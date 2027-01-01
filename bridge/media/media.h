@@ -36,3 +36,37 @@ int kd_media_copy(void *dec, void *frame, void *out, int w, int h, int kind);
 // width, height, bytes a line, kind, size low, size high, modifier low, modifier high, plain}. 0 if done.
 int kd_media_show(void *dec, void *frame, const int64_t *b);
 int64_t kd_media_shown(void *dec, int chip);
+
+// The reader: films and music files taken apart (M5.4). Android's side: runtime/native/extractor.c.
+// kd_media_in_open: opens a source. kind 0: a path; kind 1: an open file descriptor (fd) from offset, for
+// length bytes (0 = to the end). NULL and why on failure.
+void *kd_media_in_open(int kind, const char *path, int64_t fd, int64_t offset, int64_t length, char *why,
+                       int size);
+void kd_media_in_close(void *in);
+// kd_media_in_info: out[0] = tracks (pictures attached to a song are not tracks), out[1] = duration in us,
+// out[2] = bitrate, out[3] = start time in us. Returns 1 if open.
+int kd_media_in_info(void *in, int64_t *out);
+// kd_media_in_track: track t's facts. out[0] = kind (1 video, 2 audio, 3 subtitle, 0 other), out[1] = width
+// or sample rate, out[2] = height or channels, out[3] = rotation in degrees, out[4] = frame rate in
+// thousandths of a frame a second, out[5] = duration in us, out[6] = bitrate, out[7] = codec data size
+// (copied into extra, up to extra_size), out[8] = the Vorbis headers' three lengths (id, comment, setup),
+// out[9] = Android's PCM encoding for audio/raw. mime is the Android mime type. 0 if done.
+int kd_media_in_track(void *in, int t, int64_t *out, char *mime, int mime_size, void *extra, int extra_size);
+// kd_media_in_pick: selects (on = 1) or unselects (0) track t.
+int kd_media_in_pick(void *in, int t, int on);
+// kd_media_in_seek: moves to us. mode 0 = the sync sample before it, 1 = the one after, 2 = the closest.
+int kd_media_in_seek(void *in, int64_t us, int mode);
+// kd_media_in_next: reads the next sample of the picked tracks. out[0] = track, out[1] = time in us,
+// out[2] = size, out[3] = flags (1 = key frame), out[4] = decode time in us. Returns 1 if a sample came, 0
+// at the end. H.264 and HEVC samples are given with start codes (Annex B), as Android's decoders want them.
+int kd_media_in_next(void *in, int64_t *out);
+// kd_media_in_data: the bytes of the sample kd_media_in_next read, into out; returns the size copied.
+int kd_media_in_data(void *in, void *out, int size);
+// kd_media_in_tag: a tag of the file by its name (title, artist, album, ...), into out; returns its length,
+// or -1 if the file has no such tag.
+int kd_media_in_tag(void *in, const char *name, char *out, int size);
+// kd_media_in_cover: the picture attached to a song: its size (0 if none); its bytes into out if out is not
+// NULL, up to size.
+int kd_media_in_cover(void *in, void *out, int size);
+// kd_media_in_format: the container's name ("mov,mp4,m4a,3gp,3g2,mj2"), into out; returns its length.
+int kd_media_in_format(void *in, char *out, int size);

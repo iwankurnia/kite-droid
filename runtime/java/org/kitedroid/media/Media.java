@@ -35,6 +35,9 @@ public final class Media {
         Replace.install(android.media.AudioSystem.class);
         Replace.install(android.media.MediaCodec.class);
         Replace.install(android.media.MediaCodecList.class);
+        Replace.install(android.media.MediaExtractor.class);
+        Replace.install(android.media.MediaPlayer.class);
+        Replace.install(android.media.MediaMetadataRetriever.class);
     }
 
     /** The desktop's side, for the connection to play through. */

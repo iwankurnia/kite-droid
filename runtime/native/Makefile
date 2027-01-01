@@ -25,7 +25,7 @@ all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $
 	$(BUILD)/libkd_sensors.so $(BUILD)/libkd_crash.so $(BUILD)/libkd_bridge.so $(BUILD)/libkd_graphics.so \
 	$(BUILD)/libkd_redirect.so $(BUILD)/libGLES_kitedroid.so $(BUILD)/libkd_audio.so \
 	$(BUILD)/libkd_aaudio.so $(BUILD)/libkd_opensl.so $(BUILD)/libkd_codec.so \
-	$(BUILD)/libkd_media_jni.so
+	$(BUILD)/libkd_media_jni.so $(BUILD)/libkd_extractor.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 
@@ -90,6 +90,14 @@ $(BUILD)/libkd_codec.so: codec.c bridge.h graphics.h $(BUILD)/libkd_bridge.so in
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) codec.c $(BUILD)/libkd_bridge.so \
+		$(LIBC) $(BIONIC)/libdl.so -o $@
+
+# The reader: the desktop's libkd_media.so through the bridge, for MediaExtractor (docs/media.md).
+$(BUILD)/libkd_extractor.so: extractor.c bridge.h $(BUILD)/libkd_bridge.so include/bionic.h \
+		include/jni.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) extractor.c $(BUILD)/libkd_bridge.so \
 		$(LIBC) $(BIONIC)/libdl.so -o $@
 
 # Stands in for Android's libmedia_jni.so, which MediaCodec's static initializer loads (docs/media.md).

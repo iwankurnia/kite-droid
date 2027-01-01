@@ -1,9 +1,10 @@
 # How Android decodes films and sound
 
 `MediaCodec` decodes H.264, HEVC, VP8, VP9 and AV1, and MP3, AAC, FLAC, Vorbis and Opus. Video goes to the graphics
-chip where it can decode it (VA-API), on the processor otherwise; sound always on the processor. Built in M5.3; the
-code is in `bridge/media/`, `tools/container/build-media.sh`, `tools/container/media.Dockerfile` and
-`runtime/java/org/kitedroid/media/`.
+chip where it can decode it (VA-API), on the processor otherwise; sound always on the processor. `MediaExtractor`
+reads films and songs, `MediaPlayer` plays them, `MediaMetadataRetriever` gives titles, covers and pictures. Built
+in M5.3 and M5.4; the code is in `bridge/media/`, `tools/container/build-media.sh`,
+`tools/container/media.Dockerfile` and `runtime/java/org/kitedroid/media/`.
 
 ```
 app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on the processor
@@ -26,6 +27,16 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 | `tests/runtime/test_codecs.py` | the decoder tests: right pictures, right count, flush, sound, the chip, damaged data |
 | `tests/runtime/java/CodecTest.java` | the same path inside Android, as an app calls it: the list, a film to memory, a sound film, flush, end of stream |
 | `tests/apps/codec/` | a test app that calls `MediaCodec` and `MediaCodecList` in a window; `tests/desk/test_codecs.py` checks what it logged |
+| `bridge/media/demux.c` | the reader: a file or a range of it, or a `MediaDataSource`'s bytes, through FFmpeg's demuxers; tracks, formats with codec data, sample times, seeking, tags, cover |
+| `runtime/native/extractor.c` | Android's side of `Extractor.java` over the bridge |
+| `runtime/java/org/kitedroid/media/Extractor.java` | `MediaExtractor`'s native methods: sources (path, file with offset and length, `MediaDataSource`, internet address), tracks, formats, samples, seeking, tags, cover, file format |
+| `runtime/java/org/kitedroid/media/Player.java` | `MediaPlayer`'s native methods: states and callbacks, prepare, start, pause, stop, seek, looping, speed, next player, volume; the playing loop: extractor, decoders, `AudioTrack`, picture following the sound's clock |
+| `runtime/java/org/kitedroid/media/Metadata.java` | `MediaMetadataRetriever`'s native methods: tags, length, size, rotation, cover, a picture at a time or index, scaled, thumbnails |
+| `tests/runtime/test_demux.py` | the reader's tests: films in mp4, mkv, ts and webm, songs in mp3, flac, m4a, vorbis and opus, tags, cover, a file inside a file, junk |
+| `tests/runtime/java/ExtractorTest.java` | the same inside Android, as an app calls it: tracks and samples, seeking, a file with an offset, a `MediaDataSource`, an internet address and a playlist, junk |
+| `tests/runtime/java/PlayerTest.java` | `MediaPlayer` inside Android: prepare, length and size, a file with an offset, a `MediaDataSource`, prepareAsync, a film with no sound to its end, volume, looping, reset, junk |
+| `tests/runtime/java/MetadataTest.java` | `MediaMetadataRetriever` inside Android: title, artist, album, length and cover of songs, a film's size and length, pictures at a time and index, scaled, thumbnail, junk |
+| `tests/apps/player/` | a test app that plays `flash.mp4` in a `SurfaceView`; `tests/desk/test_player.py` checks the flash and the beep are under 20 ms apart |
 
 ## Choices
 
@@ -52,6 +63,34 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 - **Damaged data is normal.** A decoder error is reported to the app (`-5` from `kd_media_send`, or a frame the
   decoder refuses); it never ends the process. `tests/runtime/test_codecs.py` feeds corrupted and random data to every
   decoder and then decodes a clean film to show the process still works. Fuzzing for an hour per target is M10.
+
+## Reading and playing
+
+- **Reading happens in the app's process.** `demux.c` opens FFmpeg's demuxer over a file descriptor (or a range of
+  it), or over the bytes the app's `MediaDataSource` gives, and hands out tracks, formats with codec data, sample
+  times and packets. An internet address (`http://`, `https://`) or a playlist (`.m3u8`, `.m3u`) is fetched first by
+  the app's own `HttpURLConnection` into a temporary file in `/data` (the Android linker refuses `/tmp`, T57): an
+  HLS playlist's segments are fetched one by one and joined into one `.ts` file, which the demuxer then reads.
+  Subtitles (timed text) and playlists of several sound tracks are not implemented: the extractor and the player
+  take the first audio and the first video track.
+- **The player follows the sound's clock.** Audio is decoded and written to an `AudioTrack`; the track's heard
+  position (`getPlaybackHeadPosition`, from the bridge's `kd_sound_heard`, which counts the pipe's delay) is the
+  media clock, and a video frame is handed to the screen at its presentation time against that clock. Without
+  sound the clock is the wall clock from when playing started. Measured on `flash.mp4` in the desktop container:
+  the beep is heard 5.2 ms before the flash is shown, both times (the test's limit is 20 ms).
+- **Android's own Java keeps the states.** `Player.java` answers the native methods and runs the playing loop on a
+  thread of its own; the callbacks go through Android's `postEventFromNative`, which wants the player's
+  `WeakReference` and a non-zero `mNativeContext` (otherwise its `EventHandler` drops every event).
+- **A file descriptor is kept, not borrowed.** Android's `MediaPlayer.setDataSource(path)` opens a stream, passes
+  its descriptor to `_setDataSource` and closes it at once, so the player duplicates the descriptor
+  (`ParcelFileDescriptor.dup`) and closes its copy when the source changes or the player is released.
+- **The retriever decodes one frame at a time.** A picture at a time seeks the video track, decodes forward to the
+  frame wanted (the nearest key picture, or the nearest frame before the time for `OPTION_CLOSEST`), copies it out
+  as RGBA and turns and scales it as asked; a song has no picture. Tags come from the container's metadata, the
+  cover from its attached picture.
+- **The show log is the app's to ask for.** `Player.java` logs each shown frame's presentation time and the time
+  it was handed to the screen when the app sets the system property `kd.player.tell`; the test app does, and
+  `tests/desk/test_player.py` compares those times with the recorded silent speaker.
 
 ## Measured
 

@@ -1002,35 +1002,35 @@ public final class Codec {
     static native long nativeOpen(String mime, ByteBuffer extra, int extraSize, int width, int height,
             int chip, int pcm);
 
-    private static native void nativeClose(long dec);
+    static native void nativeClose(long dec);
 
-    private static native int nativeStart(long dec);
+    static native int nativeStart(long dec);
 
-    private static native int nativeFlush(long dec);
+    static native int nativeFlush(long dec);
 
-    private static native int nativeSend(long dec, ByteBuffer data, int size, long pts, int end);
+    static native int nativeSend(long dec, ByteBuffer data, int size, long pts, int end);
 
-    private static native long nativeGet(long dec, ByteBuffer info);
+    static native long nativeGet(long dec, ByteBuffer info);
 
-    private static native void nativeFree(long dec, long frame);
+    static native void nativeFree(long dec, long frame);
 
-    private static native int nativeSound(long dec, long frame, int index, int size);
+    static native int nativeSound(long dec, long frame, int index, int size);
 
-    private static native int nativeCopy(long dec, long frame, int index, int width, int height, int kind);
+    static native int nativeCopy(long dec, long frame, int index, int width, int height, int kind);
 
-    private static native ByteBuffer nativeInput(long dec, int index, int size);
+    static native ByteBuffer nativeInput(long dec, int index, int size);
 
-    private static native ByteBuffer nativeOutput(long dec, int index, int size);
+    static native ByteBuffer nativeOutput(long dec, int index, int size);
 
-    private static native int nativeTake(long dec, int index, int offset, ByteBuffer out, int size);
+    static native int nativeTake(long dec, int index, int offset, ByteBuffer out, int size);
 
-    private static native int nativeShow(long dec, long frame, Surface surface, int width, int height);
+    static native int nativeShow(long dec, long frame, Surface surface, int width, int height);
 
-    private static native long nativeShown(long dec, int chip);
+    static native long nativeShown(long dec, int chip);
 
     static native int nativeChip(String mime);
 
-    private static native String nativeProblem();
+    static native String nativeProblem();
 
     /** Calls at a given time, on a thread of its own: releaseOutputBuffer's time. */
     private static final class Screen {

@@ -70,7 +70,7 @@ Proof: kite_media.c, Codec.java, Codecs.java, Facts.java
 **Done when** made-up films in each format: right pictures (checked by number codes in the film), right count, seeking lands on the right one; 1080p60 H.264 on the chip with none late and under 20 % of one core.
 
 ## M5.4 Reading files and playing them
-Status: open
+Status: done
 Needs: M5.2, M5.3
 Model: Sonnet, then review
 Proof: Reader.java, Player.java, Media.java
