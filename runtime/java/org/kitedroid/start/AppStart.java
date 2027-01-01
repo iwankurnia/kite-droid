@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.TimeZone;
 import org.kitedroid.Hidden;
 import org.kitedroid.files.SharedFiles;
+import org.kitedroid.media.Media;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.ConnectivityHandler;
 import org.kitedroid.services.DrawingProcesses;
@@ -139,6 +140,8 @@ public final class AppStart {
         Stages stages = new Stages();
         prepareMainThread();
         Registry registry = stages.get("stand-in services", () -> Registry.install(features));
+        // Before anything of Android's asks for sound (docs/sound.md).
+        stages.run("sound", Media::install);
         // Before anything draws (T12).
         stages.run("shared settings block",
                 () -> ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create()));

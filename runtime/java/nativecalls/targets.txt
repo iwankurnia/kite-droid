@@ -5,4 +5,7 @@
 # same name and shape in our class (the Android object or class first), or answers 0/nothing where our class
 # has no such method. The table is made at build time and handed to RegisterNatives by Replace.java.
 #
-# android.media.AudioTrack = org.kitedroid.media.Track
+android.media.AudioTrack = org.kitedroid.media.Track
+android.media.SoundPool = org.kitedroid.media.Pool
+android.media.audiofx.AudioEffect = org.kitedroid.media.Effects
+android.media.AudioSystem = org.kitedroid.media.SystemAudio

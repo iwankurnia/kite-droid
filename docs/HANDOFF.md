@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M3, M4.1 to M4.3 and M5.1 are built** (two real apps wait for M4.4 and M7.3, see the step); **M4.4 is next** in the plan, M5.2 in the M5 worktree. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M3, M4.1 to M4.3 and M5.1 to M5.2 are built** (two real apps wait for M4.4 and M7.3, see the step); **M4.4 is next** in the plan, M5.3 in the M5 worktree. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -17,7 +17,7 @@
 
 ## What does not
 
-- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no `/sdcard`, media lists or own `Pictures`** (M4.4), **no permission questions** (refused at once, M6), **no sensors** (M6.5).
+- **No decoders, video or recording** (M5.3 to M5.6), **no camera, microphone or screen sharing** (M5, M6), **no `/sdcard`, media lists or own `Pictures`** (M4.4), **no permission questions** (refused at once, M6), **no sensors** (M6.5).
 - **No services, receivers or pending intents:** with the last screen the app ends (M7). K-9 Mail's first start waits for one for ever.
 - No content providers: every read of a setting logs `Failed to find provider info for settings` (M7).
 - No YUV buffers (video, camera: M4, M5). No ARM apps (M12).
@@ -118,4 +118,5 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M4.3: Android's pickers and the provider. A pick after a restart hung the link's own reader (T124). KeePassDX and Markor stop at services and `/sdcard`.
 - **2027-01-01** M4.1: the door. A descriptor opened for reading could be turned into one that writes, from inside a real box too (T121). The protocol gained `next` for long lists, `left` for many picks and `errno`.
 - **2027-01-01** M3.8: preparing on the computer (`setup.py`, `progress.py`), shaders kept with the app. The boot image made here equals the one for all processors. The compiler spins under the 2 GiB limit (T120).
+- **2027-01-01** M5.2: sound out. The door's `sound` (`door/sound.py`) gives an app a PipeWire connection that may play and nothing else; `bridge/sound.c` makes streams on it with a ring buffer and a real-time callback that only copies; `runtime/native/sound.c` and `media/{Track,Pool,Effects,SystemAudio}.java` answer `AudioTrack` (both modes, all rates and formats, position and timestamps, pause, flush, stop, volume), `SoundPool`, `AudioEffect` (accepted and remembered, T31) and `AudioSystem`; `services/AudioHandler.java` grants focus and volume 15 (T33); `runtime/native/{aaudio,opensl}.c` are `libaaudio.so` and `libOpenSLES.so` for apps in C and C++, preloaded with the other `libkd_*` libraries; an idle track closes its stream after 3 s; the volume control shows the app's name and icon (`application.icon-name` = `kite-droid-<app>`). `docs/sound.md`. Tests: `tests/desk/test_sound.py` (four rates 8, 44.1, 48, 96 kHz recorded from the silent speaker with no gap; the test app's ten-second 440 Hz tone through `AudioTrack`, three seconds through AAudio and through OpenSL ES; the volume control's name and icon; the stream closing after 3 s). Not verified here: Shattered Pixel Dungeon's music (no APK in this checkout) and CPU while silent (measured by hand, not a test). Surprises: the app's direct buffer was big-endian (byte-swapped samples); a library loaded with `System.load` is not seen by the app's native namespace, so `libkd_aaudio.so` and `libkd_opensl.so` are preloaded; the sound request must come after `hello`.
 - **2027-01-01** M5.1: `runtime/native/redirect.c` (5-byte jump, table within 2 GB, refusals by name) and `kd_redirect_natives` (`RegisterNatives`), with `tools/native_calls.py`, `runtime/java/nativecalls/targets.txt`, `Replace.java`, `runtime/native/include/jni.h`, `tests/runtime/native/redirect_test.c` and `tests/runtime/test_native_calls.py`. The table is made at build time from Android's real classes and our compiled classes; `Replace.install` hands a class to it. `@CriticalNative` classes are refused (their ABI has no `JNIEnv`). Both tests pass in the containers (`kd test RedirectTest`, `kd test native_calls`). Bionic leaves `d_ptr` unrelocated.

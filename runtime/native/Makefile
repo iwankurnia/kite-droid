@@ -23,7 +23,8 @@ LDFLAGS := -nostdlib -Wl,--hash-style=both,-z,max-page-size=16384,-z,defs
 .PHONY: all
 all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $(BUILD)/libkd_window.so \
 	$(BUILD)/libkd_sensors.so $(BUILD)/libkd_crash.so $(BUILD)/libkd_bridge.so $(BUILD)/libkd_graphics.so \
-	$(BUILD)/libkd_redirect.so $(BUILD)/libGLES_kitedroid.so
+	$(BUILD)/libkd_redirect.so $(BUILD)/libGLES_kitedroid.so $(BUILD)/libkd_audio.so \
+	$(BUILD)/libkd_aaudio.so $(BUILD)/libkd_opensl.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 
@@ -73,6 +74,28 @@ $(BUILD)/libkd_graphics.so: $(GRAPHICS) graphics.h bridge.h $(HWUI) $(BUILD)/lib
 	$(CC) $(CFLAGS) -I$(BUILD)/include $(LDFLAGS) -shared -Wl,-soname,$(@F) \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) $(GRAPHICS) $(BUILD)/libkd_bridge.so \
 		$(ANDROID_LIBRARIES)/liblog.so $(LIBC) $(BIONIC)/libdl.so -o $@
+
+# Sound: the desktop's libkd_sound.so through the bridge, for AudioTrack (docs/sound.md).
+$(BUILD)/libkd_audio.so: sound.c sound.h bridge.h $(BUILD)/libkd_bridge.so include/bionic.h \
+		include/jni.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) sound.c $(BUILD)/libkd_bridge.so \
+		$(LIBC) $(BIONIC)/libdl.so -o $@
+
+# AAudio and OpenSL ES: the same streams for apps in C and C++ (docs/sound.md). Their sonames are Android's
+# own names, so the app's native code finds ours before Android's own.
+$(BUILD)/libkd_aaudio.so: aaudio.c sound.h $(BUILD)/libkd_audio.so include/bionic.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,libaaudio.so \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES):$(BUILD) aaudio.c $(BUILD)/libkd_audio.so \
+		$(LIBC) $(BIONIC)/libdl.so -o $@
+
+$(BUILD)/libkd_opensl.so: opensl.c sound.h $(BUILD)/libkd_audio.so include/bionic.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,libOpenSLES.so \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES):$(BUILD) opensl.c $(BUILD)/libkd_audio.so \
+		$(BIONIC)/libm.so $(LIBC) $(BIONIC)/libdl.so -o $@
 
 # The name libEGL makes of the property ro.hardware.egl.
 $(BUILD)/libGLES_kitedroid.so: egl_entry.c $(BUILD)/libkd_graphics.so include/bionic.h Makefile

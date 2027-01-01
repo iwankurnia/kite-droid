@@ -111,7 +111,8 @@ public final class Registry {
                 new AutofillHandler(),
                 new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),
                 new WindowHandler(windows),
-                new InputMethodHandler(windows)));
+                new InputMethodHandler(windows),
+                new AudioHandler()));
         registry.windows = windows;
         registry.connectivity = connectivity;
         registry.drawing = drawing;

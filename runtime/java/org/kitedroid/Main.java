@@ -25,6 +25,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.kitedroid.link.Link;
+import org.kitedroid.media.Media;
 import org.kitedroid.link.Message;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.Registry;
@@ -160,6 +161,7 @@ public final class Main {
         link.on("network", start.connectivity().changed);
         start.drawingProcesses().join(link);
         start.files().join(link);
+        Media.join(link);
         InputEvents.join(link, start.windows());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))
@@ -167,6 +169,7 @@ public final class Main {
             JSONArray size = welcome.getJSONArray("size");
             start.screens().resize(size.getInt(0), size.getInt(1), welcome.getInt("density"),
                     welcome.optBoolean("dark"), (float) welcome.optDouble("font", 1));
+            Media.ready();
         } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {
             give(NO_DESKTOP, "the desktop's side did not answer: " + error, error);
         }

@@ -112,6 +112,13 @@ class UnknownRequest(Message):
 
 
 @dataclass
+class SoundRequest(Message):
+    """The app wants a PipeWire connection to play through (docs/sound.md)."""
+
+    id: int
+
+
+@dataclass
 class FileRequest(Message):
     """One of `FILE_REQUESTS`. Only the fields that `do` has are set; what a name may be is door/'s to say."""
 
@@ -480,6 +487,8 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             return Hello(number, _whole(about, "version", 1, NUMBER))
         if do == "child":
             return ChildRequest(number)
+        if do == "sound":
+            return SoundRequest(number)
         if do in FILE_REQUESTS:
             return _file_request(number, do, about)
         return UnknownRequest(number, do[:64])

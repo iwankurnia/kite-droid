@@ -141,17 +141,18 @@ def read_ours(folder: Path) -> dict[str, object]:
     return found
 
 
-def answer_for(android_name: str, ours, name: str, descriptor: str) -> str | None:
-    """Our static method of that name and shape, with the Android object or class first, if there is one."""
+def _answer(android_name: str, ours, name: str, descriptor: str, same_shape: bool) -> str | None:
     params, result = split_descriptor(descriptor)
     candidates = []
     for order, (method, method_descriptor, access) in enumerate(ours.methods):
         if method != name or not access & ACC_STATIC or access & ACC_NATIVE:
             continue
         our_params, our_result = split_descriptor(method_descriptor)
-        if len(our_params) != len(params) + 1 or our_params[1:] != params or our_result != result:
+        if len(our_params) < 1 or not our_params[0].startswith(("L", "[")):
             continue
-        if not our_params[0].startswith(("L", "[")):
+        if same_shape and (
+            len(our_params) != len(params) + 1 or our_params[1:] != params or our_result != result
+        ):
             continue
         first = our_params[0]
         # Prefer Object, then Class, then the Android class itself, over any other reference type.
@@ -162,6 +163,18 @@ def answer_for(android_name: str, ours, name: str, descriptor: str) -> str | Non
     if not candidates:
         return None
     return min(candidates)[2]
+
+
+def answer_for(android_name: str, ours, name: str, descriptor: str) -> str | None:
+    """Our static method of that name and shape, with the Android object or class first, if there is one.
+
+    When our class has one of that name in another shape, it answers the method the image has and the jar
+    does not (T73): the table registers our shape, and the image keeps the one it does not have.
+    """
+    exact = _answer(android_name, ours, name, descriptor, True)
+    if exact is not None:
+        return exact
+    return _answer(android_name, ours, name, descriptor, False)
 
 
 def wrapper(index: int, method: int, answer: Answer) -> list[str]:
@@ -223,10 +236,15 @@ def make(
         ]
         if not natives:
             continue
-        answers = [
-            Answer(name, descriptor, static, answer_for(android_name, our, name, descriptor))
-            for name, descriptor, static in natives
-        ]
+        answers = []
+        for name, descriptor, static in natives:
+            ours_descriptor = answer_for(android_name, our, name, descriptor)
+            if ours_descriptor is None:
+                answers.append(Answer(name, descriptor, static, None))
+                continue
+            params, result = split_descriptor(ours_descriptor)
+            registered = "(" + "".join(params[1:]) + ")" + result
+            answers.append(Answer(name, registered, static, ours_descriptor))
         total_methods += len(answers)
         total_answered += sum(1 for answer in answers if answer.ours is not None)
         lines.append(f"// {android_name} -> {our_name}")

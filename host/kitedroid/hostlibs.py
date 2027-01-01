@@ -51,6 +51,9 @@ CLIENT_MODULES = (
     "rt",
     "session-manager",
 )
+# Config files that a library reads by name, and where the desktop keeps them: place under /host, name,
+# folders in the order they count.
+CONFIGS = (("pipewire", "client.conf", ("etc/pipewire", "usr/share/pipewire")),)
 MAX_LINKS = 40
 
 
@@ -238,11 +241,22 @@ class Finder:
                     self.found.files[target] = real
                     self.add_needs(real)
 
+    def add_configs(self) -> None:
+        """The config files the libraries read by name: PipeWire's client.conf, without which no client
+        starts."""
+        for place, name, folders in CONFIGS:
+            for folder in folders:
+                path = self.inside(Path("/", folder, name))
+                if path.is_file():
+                    self.found.files[f"{place}/{name}"] = path
+                    break
+
     def everything(self) -> HostLibraries:
         for name in (LOADER, *NEEDED, *WELCOME):
             self.add(name)
         self.add_vendors()
         self.add_plugins()
+        self.add_configs()
         return self.found
 
 

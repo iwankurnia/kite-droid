@@ -1,0 +1,123 @@
+package org.kitedroid.sound;
+
+import android.app.Activity;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTimestamp;
+import android.media.AudioTrack;
+import android.os.Bundle;
+import android.util.Log;
+import android.widget.TextView;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Plays a 440 Hz tone: through AudioTrack for ten seconds (the default), or through AAudio or OpenSL ES for
+ * three seconds when the file "mode" in its own folder says so. It says what the track told it.
+ */
+public class MainActivity extends Activity {
+    private static final String TAG = "sound";
+    private static final int RATE = 48000;
+    private static final int SECONDS = 10;
+    private static final int SHORT_SECONDS = 3;
+    private static final double TONE = 440.0;
+    private static final Path HOME = Path.of("/data/user/0/org.kitedroid.sound");
+    private static final Path LIBRARY = Path.of("/data/app/org.kitedroid.sound/lib/x86_64/libsound.so");
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        setContentView(new TextView(this));
+        Thread player = new Thread(this::play, "player");
+        player.start();
+    }
+
+    private String mode() {
+        try {
+            Path file = HOME.resolve("mode");
+            if (Files.exists(file)) {
+                return Files.readString(file, StandardCharsets.UTF_8).trim();
+            }
+        } catch (IOException error) {
+            Log.i(TAG, "no mode: " + error);
+        }
+        return "track";
+    }
+
+    private void play() {
+        String mode = mode();
+        if (mode.equals("aaudio") || mode.equals("opensl")) {
+            System.load(LIBRARY.toString());
+            int frames = mode.equals("aaudio")
+                    ? Native.aaudioTone(RATE, (int) TONE, SHORT_SECONDS)
+                    : Native.openslTone(RATE, (int) TONE, SHORT_SECONDS);
+            Log.i(TAG, mode + " " + frames);
+            Log.i(TAG, "done");
+            return;
+        }
+        AudioManager manager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        AudioFocusRequest request = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
+                .build();
+        int focus = manager.requestAudioFocus(request);
+        Log.i(TAG, "focus " + focus + " volume " + manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                + " of " + manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        int bytes = 2 * 2;
+        int frames = RATE / 10;
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .build())
+                .setBufferSizeInBytes(frames * bytes)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build();
+        Log.i(TAG, "state " + track.getState() + " rate " + track.getSampleRate()
+                + " buffer " + track.getBufferSizeInFrames());
+        short[] block = new short[frames * 2];
+        double step = 2 * Math.PI * TONE / RATE;
+        for (int i = 0; i < frames; i++) {
+            short value = (short) (12000 * Math.sin(step * i));
+            block[2 * i] = value;
+            block[2 * i + 1] = value;
+        }
+        track.play();
+        int total = RATE * SECONDS;
+        int written = 0;
+        while (written < total) {
+            int took = track.write(block, 0, block.length, AudioTrack.WRITE_BLOCKING);
+            if (took <= 0) {
+                Log.i(TAG, "write stopped at " + written + ": " + took);
+                break;
+            }
+            written += took / 2;
+        }
+        AudioTimestamp stamp = new AudioTimestamp();
+        boolean timed = track.getTimestamp(stamp);
+        Log.i(TAG, "played " + written + " position " + track.getPlaybackHeadPosition()
+                + " timestamp " + timed + (timed ? " at " + stamp.framePosition : ""));
+        track.stop();
+        Log.i(TAG, "stopped");
+        // The track is still open: its stream must close by itself after three seconds of silence.
+        try {
+            Thread.sleep(8000);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
+        track.release();
+        manager.abandonAudioFocusRequest(request);
+        Log.i(TAG, "done");
+    }
+}

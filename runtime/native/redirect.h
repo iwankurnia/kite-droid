@@ -30,6 +30,7 @@ struct kd_native {
     void *function;
 };
 
-// RegisterNatives on `target` (a jclass), from a table generated at build time from the real class. 0 when
-// done, else JNI's error number; the exception it left pending is for the caller.
+// RegisterNatives on `target` (a jclass), from a table generated at build time from the real class. Each
+// method is registered on its own: one the image does not have (T73) is skipped, the rest are replaced. 0
+// when at least one was, -1 when none was.
 int kd_redirect_natives(void **env, void *target, const struct kd_native *table, int count);

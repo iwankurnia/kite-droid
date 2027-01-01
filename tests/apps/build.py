@@ -46,6 +46,8 @@ def compile_c(java, source: Path, library: Path) -> None:
     beside = f"-Wl,-rpath-link,{BIONIC}:{ANDROID_LIBRARIES},--allow-shlib-undefined"
     libraries = [ANDROID_LIBRARIES / "libandroid.so", ANDROID_LIBRARIES / "libnativewindow.so"]
     libraries += [ANDROID_LIBRARIES / "liblog.so", BIONIC / "libc.so"]
+    # Sound in C and C++: the box's own libaaudio.so and libOpenSLES.so answer these names (docs/sound.md).
+    libraries += [ANDROID_LIBRARIES / "libaaudio.so", ANDROID_LIBRARIES / "libOpenSLES.so", BIONIC / "libm.so"]
     command = ["gcc", *flags, *headers, linker, beside, *map(str, sorted(source.glob("*.c")))]
     java.run(*command, *map(str, libraries), "-o", str(library))
 
@@ -84,8 +86,11 @@ def compiled(name: str, version: int = 1) -> dict[str, tuple[zipfile.ZipInfo, by
         )
         classes = work / "classes"
         classes.mkdir()
+        stubs = work / "stubs"
+        stubs.mkdir()
+        java.compile_java(sorted((ROOT / "runtime/stubs").rglob("*.java")), stubs)
         sources = sorted([*(source / "java").rglob("*.java"), *generated.rglob("*.java")])
-        java.compile_java(sources, classes)
+        java.compile_java(sources, classes, (stubs,))
         java.dex(classes, work / "dex.jar")
         # As aapt2 packed them: the resource table must stay as it is, not compressed.
         with zipfile.ZipFile(linked) as parts:

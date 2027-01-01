@@ -273,16 +273,29 @@ KD_EXPORT int kd_redirect_library(const char *library, const struct kd_replaceme
     return 0;
 }
 
-// Android's jni.h: JNINativeInterface's RegisterNatives is at index 215 (four reserved entries come first).
+// Android's jni.h: JNINativeInterface's RegisterNatives is at index 215 (four reserved entries come first),
+// ExceptionClear at 17.
 struct native_method {
     const char *name;
     const char *signature;
     void *function;
 };
-enum { REGISTER_NATIVES = 215 };
+enum { REGISTER_NATIVES = 215, EXCEPTION_CLEAR = 17 };
 
+// One method at a time: the table is made from the jar we compile against, which is an older Android 17
+// than the image (T73), so a method the image no longer has must not keep the rest from being replaced.
+// 0 when at least one was replaced, -1 when none was.
 KD_EXPORT int kd_redirect_natives(void **env, void *target, const struct kd_native *table, int count) {
     void **functions = *env;
     int (*register_natives)(void *, void *, const struct native_method *, int) = functions[REGISTER_NATIVES];
-    return register_natives(env, target, (const struct native_method *)table, count);
+    void (*clear)(void *) = functions[EXCEPTION_CLEAR];
+    int replaced = 0;
+    for (int i = 0; i < count; i++) {
+        if (register_natives(env, target, (const struct native_method *)&table[i], 1) == 0) {
+            replaced++;
+        } else {
+            clear(env);
+        }
+    }
+    return replaced > 0 ? 0 : -1;
 }

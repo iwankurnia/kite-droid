@@ -117,6 +117,7 @@ typedef struct {
 } pthread_cond_t;
 struct timespec;
 int pthread_cond_broadcast(pthread_cond_t *condition);
+int pthread_cond_wait(pthread_cond_t *condition, pthread_mutex_t *lock);
 // `until` is on CLOCK_MONOTONIC. 0, or ETIMEDOUT.
 int pthread_cond_timedwait_monotonic_np(pthread_cond_t *condition, pthread_mutex_t *lock,
                                         const struct timespec *until);

@@ -1,0 +1,56 @@
+# How Android plays sound through the desktop's PipeWire
+
+Android's `AudioTrack`, `SoundPool`, AAudio and OpenSL ES play through the desktop's PipeWire. Each stream is a PipeWire
+playback stream named after the app, with the app's icon, so the desktop's volume control shows it. Built in M5.2; the code
+is in `host/kitedroid/door/sound.py`, `bridge/sound.c`, `runtime/native/sound.c`, `aaudio.c`, `opensl.c`, and
+`runtime/java/org/kitedroid/media/`.
+
+```
+app -> AudioTrack / SoundPool / AAudio / OpenSL ES
+         |  Java (media/Track.java, Pool.java) or C (aaudio.c, opensl.c)
+         v
+   libkd_audio.so (sound.c) -> bridge -> libkd_sound.so (bridge/sound.c) -> PipeWire -> speaker
+         ^
+   the door (host/kitedroid/door/sound.py): a PipeWire connection the app may play through and nothing else of
+```
+
+| File | Its job |
+|---|---|
+| `host/kitedroid/door/sound.py` | the door's `sound` request: a PipeWire connection for one app, playback only |
+| `bridge/sound.c` | the desktop's side: streams on that connection, the ring buffer, the real-time callback |
+| `runtime/native/sound.c` | the app's side: JNI for `Track`, and the C functions AAudio and OpenSL ES build on |
+| `runtime/native/aaudio.c` | `libaaudio.so` for apps in C and C++: builders, streams, data callbacks |
+| `runtime/native/opensl.c` | `libOpenSLES.so`: engine, output mix, audio player with a buffer queue |
+| `runtime/java/org/kitedroid/media/Track.java` | `AudioTrack`'s native methods: both modes, all rates and formats |
+| `runtime/java/org/kitedroid/media/Pool.java` | `SoundPool`: short sounds, WAV files, a stream of its own |
+| `runtime/java/org/kitedroid/media/Effects.java` | `AudioEffect`: accepted and remembered, they do nothing yet (T31) |
+| `runtime/java/org/kitedroid/media/SystemAudio.java` | `AudioSystem`'s native methods: volume 10 of 15, 48 kHz stereo |
+| `runtime/java/org/kitedroid/services/AudioHandler.java` | the audio service: focus granted, volume, ringer mode (T33) |
+
+## Choices
+
+- **One connection per app, from the door.** The app asks the door for a PipeWire connection (`sound` in
+  [PROTOCOL.md](PROTOCOL.md)); the door makes a PipeWire client whose permissions allow playback and nothing else, and hands
+  over its descriptor. Every stream of the app is a context on that descriptor (`pw_context_connect_fd`). The connection is
+  asked for in the background after `hello`, so native code (AAudio, OpenSL ES) has it before the app's first screen.
+- **The callback runs on PipeWire's real-time thread: nothing of the app's runs there.** `bridge/sound.c`'s `process()`
+  only copies from a ring buffer to PipeWire's buffers. The app's data callback (AAudio) or buffer queue (OpenSL ES) runs on
+  a thread of ours that fills the ring; no Java, no lock, no allocation on the real-time thread.
+- **One stream per track, closed when idle.** A track's stream is opened when it first plays and closed 3 s after it stops
+  or pauses (`Track.IDLE_MS`), so the speaker can sleep.
+- **Position and timestamps come from the stream.** `getPlaybackHeadPosition` and `getTimestamp` read how many frames the
+  desktop has actually played (`kd_audio_heard`), not how many were written.
+- **AAudio and OpenSL ES are ours by name.** `libkd_aaudio.so` and `libkd_opensl.so` carry the sonames `libaaudio.so` and
+  `libOpenSLES.so` and are preloaded with the other `libkd_*` libraries, so an app's native code finds them before
+  Android's own, which would look for a sound service that is not there. Input (microphone) is not there yet (M6).
+- **Effects are accepted and remembered** (T31): refusing `DynamicsProcessing` makes VLC give up its whole sound output.
+- **Focus is granted** (T33), and the greatest volume is 15, never 0.
+- **The desktop's volume control shows the app's name and icon**: the stream's `application.name`, `media.name` and
+  `node.description` are the app's label, and `application.icon-name` is `kite-droid-<app>` (the icon the desktop's menu
+  uses).
+
+## What is not there yet
+
+- No microphone or recording (M6); AAudio input streams fail with `AAUDIO_ERROR_NO_SERVICE`.
+- No decoders: apps hand us PCM; compressed formats wait for M5.3.
+- Effects do nothing; volume is the desktop's own mixer, not Android's stream volumes.

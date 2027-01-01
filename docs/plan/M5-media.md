@@ -23,7 +23,7 @@ Proof: route.h, ndk.h, Ndk.java, Gl.java (`quiet`, `sound`, `route`)
 **Done when** the test replaces two functions 8 bytes apart and calls both and their neighbours; a too short function is refused with its name.
 
 ## M5.2 Sound out
-Status: open
+Status: done
 Needs: M5.1, M3.5
 Model: Sonnet, then review
 Proof: kite_sound.c, sound.h, Gl.java (`sounds`), Effects.java
