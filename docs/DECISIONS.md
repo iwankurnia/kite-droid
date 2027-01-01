@@ -31,6 +31,7 @@ when it starts to be expensive to change.
 | Free GitHub machines | nothing | no | No: 16 GB of memory and 14 GB of disk, where Android asks for 64 and 400 |
 | The owner's laptop | nothing | no | No: 8 GB of memory, 82 GB of free disk |
 | **Each user's computer downloads Google's build** | nothing | - | **Chosen by the owner, 2027-01-01.** We pass nothing on. It breaks when Google deletes the build, so M9.3 prepares for that; the terms are between each user and Google, and do not clearly speak of daily use |
+| The Android 17 image of Google's SDK (`system-images;android-37.2;default;x86_64`) | nothing | not tried | **To be tried in M9.1a**, the owner's word of 2027-01-01. Kept for years, with checksums. The SDK may not be passed on, but its open-source parts follow their own licences alone (SDK licence 3.4, 3.5); Tinydroid ships a cut-down Android 11 image on that reading |
 | Google's system images for testing (GSI), on the developer site | nothing | not tried | No: the terms have to be accepted by each person and allow testing apps only, though open-source parts keep their own licences. Read on 2027-01-01 |
 | The community build of the proof (WayDroid-ATV) | nothing | no longer needed | No: one person's build |
 

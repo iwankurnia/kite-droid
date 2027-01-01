@@ -1,11 +1,36 @@
 # M9: Getting Android
 
 Each user's computer fetches Google's own ready-made Android from Google (D1, decided 2027-01-01). kite-droid's packages hold none of it. This milestone makes that one short, safe step, and
-prepares for the day Google deletes the build.
+prepares for the day Google deletes the build. First it looks at a second place to get it from, whose parts might go into our package (M9.1a, owner's word of 2027-01-01);
+if that is what the owner chooses, M9.2 to M9.4, M10.2 and M13.2 change with it.
+
+## M9.1a The Android 17 image of Google's SDK
+Status: open
+Needs: M3.8
+Model: Sonnet, then review
+Proof: -
+
+**Goal** Know whether Google's SDK image can take the place of the build server's, and whether its parts may go into our package.
+
+**Read** DECISIONS D1
+
+**Files** `platform/pins.toml`, `tools/kd`, `platform/unpack.py`, `docs/DECISIONS.md`, `docs/TRAPS.md`
+
+**Do**
+1. **Ask the owner first:** the download asks for the Android SDK licence to be accepted, which only the owner can do. Wait for the yes, or for the file.
+2. Take `system-images;android-37.2;default;x86_64` from https://dl.google.com/android/repository/sys-img/android/sys-img2-5.xml (revision 8, 1,070 MB); `aosp_atd` beside it is smaller, made for automated tests, and may lack parts such as the web view. Pin it with its checksum next to the present build, not in its place.
+3. Run `ApiCheck` and all tests on it. Compare with build 17174557: jars, libraries, web view, fonts, security patch.
+4. Go through the licences of what we would keep, from the image's own notices: for each part its licence, and whether it may be passed on. One that is not clearly open source is named and not kept.
+5. Write into D1 what was found, for and against: in our package, or fetched by each computer, and from which of the two places. **The owner decides.**
+
+**Watch out** The SDK licence forbids passing the SDK on (3.4) and says that parts under an open-source licence follow that licence alone (3.5). Tinydroid ships a cut-down Android 11 image on that
+reading. It is a reading, not legal advice: say so to the owner. Nothing of the image goes into the repository or a package before the decision.
+
+**Done when** all tests have run on the image, each difference is explained, and D1 has the comparison and the owner's word.
 
 ## M9.1 The list of files we really need
 Status: open
-Needs: M3.8
+Needs: M9.1a
 Model: Sonnet
 Proof: scripts/setup.sh
 
