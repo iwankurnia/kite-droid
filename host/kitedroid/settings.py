@@ -27,9 +27,11 @@ KNOWN = {
     "music": Setting(False, "the app gets your Music folder" + CHANGES),
     "documents": Setting(False, "the app gets your Documents folder" + CHANGES),
     "downloads": Setting(False, "the app gets your Downloads folder" + CHANGES),
+    "links": Setting(False, "the desktop offers the app for the links it claims, such as mailto:"),
 }
 # What can be set for one app only: saying yes for every app at once is not offered.
-ONLY_FOR_AN_APP = ("pictures", "videos", "music", "documents", "downloads")
+FOLDERS = ("pictures", "videos", "music", "documents", "downloads")
+ONLY_FOR_AN_APP = (*FOLDERS, "links")
 # What can be set for one app, in the app's own folder.
 FOR_AN_APP = ("network", *ONLY_FOR_AN_APP)
 WORDS = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}

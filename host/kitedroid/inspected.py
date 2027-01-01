@@ -21,6 +21,8 @@ MOST_PARTS = 100
 MOST_LISTED = 1000
 MOST_SIGNERS = 20
 LONGEST_LABEL = 100
+TYPE = re.compile(r"[a-z0-9*][a-z0-9.+_-]{0,99}/[a-z0-9*][a-z0-9.+_-]{0,99}")
+SCHEME = re.compile(r"mailto|tel|geo|http|https")
 ICON_BYTES = 1100 * 1024
 ICON_PIXELS = 512
 
@@ -56,6 +58,13 @@ class App:
     target_sdk: int
     permissions: tuple[str, ...]
     features: tuple[str, ...]
+    # The types its screens offer to open, to edit and to take when shared, such as "image/*"; those it
+    # takes several of at once; and the schemes of the links it claims.
+    opens: tuple[str, ...] = ()
+    edits: tuple[str, ...] = ()
+    sends: tuple[str, ...] = ()
+    sends_many: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -166,6 +175,11 @@ def _app(said) -> App:
         _number(said, "target_sdk"),
         _list(said, "permissions", NAMES, MOST_LISTED),
         _list(said, "features", NAMES, MOST_LISTED),
+        _list(said, "opens", TYPE, MOST_LISTED),
+        _list(said, "edits", TYPE, MOST_LISTED),
+        _list(said, "sends", TYPE, MOST_LISTED),
+        _list(said, "sends_many", TYPE, MOST_LISTED),
+        _list(said, "links", SCHEME, 10),
     )
 
 

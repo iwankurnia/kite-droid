@@ -134,6 +134,12 @@ public final class PackageReader {
     /** What a package file says of its app: the parts, and what each activity offers to do. */
     private record Parsed(PackageInfo info, Map<String, List<IntentFilter>> filters) {}
 
+    /** The intent filters of the package's activities, by class name, which Android's answer lacks. */
+    public static Map<String, List<IntentFilter>> filters(PackageManager packages, File apk)
+            throws BadPackage {
+        return parse(packages, apk).filters();
+    }
+
     /**
      * As {@code PackageManager.getPackageArchiveInfo} does it, which drops the intent filters on the way: so
      * the same is done here, and they are kept.

@@ -39,6 +39,7 @@ def part(split=None, version=1, signers=(ONE,), past=(), abis=(), package=APP, d
 def app(**more) -> dict:
     said = {"label": "Example", "version_name": "1.0", "min_sdk": 30, "target_sdk": 35}
     said |= {"labels": {}, "category": -1, "splash": 0}
+    said |= {"opens": [], "edits": [], "sends": [], "sends_many": [], "links": []}
     return {**said, "permissions": ["android.permission.CAMERA"], "features": [], **more}
 
 

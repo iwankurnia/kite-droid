@@ -54,7 +54,7 @@ def test_a_folder_that_must_not_be_given_is_not_shared(home):
 def test_the_folders_are_switched_for_one_app_and_are_off(tmp_path):
     loaded = settings.load(tmp_path / "settings.json")
     assert not any(loaded[name] for name in settings.ONLY_FOR_AN_APP)
-    assert set(settings.ONLY_FOR_AN_APP) == set(media.KINDS)
+    assert set(settings.FOLDERS) == set(media.KINDS)
 
 
 def test_the_box_has_the_shared_folders_and_no_way_to_write_into_one_for_reading(home):

@@ -103,6 +103,18 @@ lets an app save its own pictures without asking.
 
 The desktop side opens everything with `openat2` and `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`, so the kernel refuses every way out of a picked folder.
 
+## Links, sharing and opening (M4.5)
+
+| Request | Fields | Files | What it does |
+|---|---|---|---|
+| `open-uri` | `uri` | | open an address with the desktop's program: http, https, mailto, tel and geo only |
+| `open-file` | `name`, `mime` | one | open a copy of the file with a program the person chooses |
+| `share` | `text`, `subject`, `files:[{name,mime}]` | up to 16 | show the share window |
+
+The answer is `ok`, or `why` not. Each is done only after a press by the person in the app's window in the last five seconds, and one press does one thing. Files go out as read-only copies with cleaned names, of listed kinds only (none that a desktop runs), 256 MiB a file and 512 MiB in all; a copy is removed after a day, when the next copy is made or a helper starts. They lie on the disk, not in memory. Of a `mailto:` address only the receivers, the subject and the text are kept.
+
+Event to the app `open`: `uri`, or `files` (as `pick` answers them), with `send`, `text` and `subject` where it was shared. It comes once the app has shown something. The app may write a file only if the person opened it with the app and its manifest says it edits that type.
+
 ## Sound out (M5)
 
 | Request | Fields | Answer |
@@ -136,4 +148,3 @@ app two seconds and then ends its box, because the app may still hold an open ca
 | from the app | request `unnotify`: `tag` | remove it |
 | from the app | event `service`: `kind`, `on` | a foreground service runs or has ended: do not freeze |
 | from the app | request `wake-at`: `token`, `time`, `exact` | wake me then, even if I am not running |
-| from the app | request `open-uri`: `uri` or a `key` | open a link or file with a desktop program; http, https, mailto, tel and geo only |

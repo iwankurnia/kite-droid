@@ -1,6 +1,9 @@
 package org.kitedroid.tools;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -34,7 +37,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -71,6 +76,12 @@ public final class Inspect {
     private static final long UNPACKED = 1L << 30;
 
     private static final Pattern LIBRARY = Pattern.compile("lib/([^/]+)/(lib[A-Za-z0-9_.+-]{1,200}\\.so)");
+
+    /** The links that can be claimed besides the web's. */
+    private static final Set<String> LINKS = Set.of("mailto", "tel", "geo");
+    private static final Pattern TYPE =
+            Pattern.compile("[a-z0-9*][a-z0-9.+_-]{0,99}/[a-z0-9*][a-z0-9.+_-]{0,99}");
+    private static final int TYPES = 200;
 
     private Inspect() {}
 
@@ -220,7 +231,7 @@ public final class Inspect {
                 features.put(feature.name);
             }
         }
-        return new JSONObject()
+        JSONObject said = new JSONObject()
                 .put("label", label)
                 .put("labels", labels(assets, info))
                 .put("category", info.applicationInfo.category)
@@ -230,6 +241,80 @@ public final class Inspect {
                 .put("target_sdk", info.applicationInfo.targetSdkVersion)
                 .put("permissions", permissions)
                 .put("features", features);
+        offers(said, info, PackageReader.filters(system.getPackageManager(), apk));
+        return said;
+    }
+
+    /**
+     * What the app's screens offer to others: the types to open, to edit and to take when shared, and the
+     * schemes of the links they claim. Only screens that other apps may start count.
+     */
+    private static void offers(JSONObject said, PackageInfo info, Map<String, List<IntentFilter>> filters)
+            throws JSONException {
+        Set<String> opens = new TreeSet<>();
+        Set<String> edits = new TreeSet<>();
+        Set<String> sends = new TreeSet<>();
+        Set<String> many = new TreeSet<>();
+        Set<String> links = new TreeSet<>();
+        for (ActivityInfo activity : info.activities == null ? new ActivityInfo[0] : info.activities) {
+            if (!activity.exported || !activity.enabled) {
+                continue;
+            }
+            for (IntentFilter filter : filters.getOrDefault(activity.name, List.of())) {
+                Set<String> types = types(filter);
+                Set<String> schemes = new TreeSet<>();
+                for (int i = 0; i < filter.countDataSchemes(); i++) {
+                    schemes.add(filter.getDataScheme(i));
+                }
+                boolean files = schemes.isEmpty() || schemes.contains("content") || schemes.contains("file");
+                if (filter.hasAction(Intent.ACTION_VIEW)) {
+                    if (files) {
+                        opens.addAll(types);
+                    }
+                    for (String scheme : schemes) {
+                        // An app for the pages of one site claims no links: only one that takes any.
+                        boolean web = scheme.equals("http") || scheme.equals("https");
+                        boolean claimed = web
+                                ? filter.countDataAuthorities() == 0 && types.isEmpty()
+                                : LINKS.contains(scheme);
+                        if (claimed) {
+                            links.add(scheme);
+                        }
+                    }
+                }
+                if (filter.hasAction(Intent.ACTION_SENDTO)) {
+                    schemes.stream().filter("mailto"::equals).forEach(links::add);
+                }
+                if (files && filter.hasAction(Intent.ACTION_EDIT)) {
+                    edits.addAll(types);
+                }
+                if (filter.hasAction(Intent.ACTION_SEND)) {
+                    sends.addAll(types);
+                }
+                if (filter.hasAction(Intent.ACTION_SEND_MULTIPLE)) {
+                    many.addAll(types);
+                }
+            }
+        }
+        said.put("opens", new JSONArray(opens))
+                .put("edits", new JSONArray(edits))
+                .put("sends", new JSONArray(sends))
+                .put("sends_many", new JSONArray(many))
+                .put("links", new JSONArray(links));
+    }
+
+    /** As a manifest writes them, in lower case; one that cannot be a type is left out. */
+    private static Set<String> types(IntentFilter filter) {
+        Set<String> found = new TreeSet<>();
+        for (int i = 0; i < filter.countDataTypes() && found.size() < TYPES; i++) {
+            // Android keeps "image/*" as "image".
+            String type = filter.getDataType(i).toLowerCase(Locale.ROOT);
+            type = type.contains("/") ? type : type + "/*";
+            if (TYPE.matcher(type).matches()) {
+                found.add(type);
+            }
+        }
+        return found;
     }
 
     // As Android's own package manager does it for a file that is not installed.

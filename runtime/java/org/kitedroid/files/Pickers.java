@@ -15,6 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.kitedroid.link.Message;
 import org.kitedroid.screens.Elsewhere;
+import org.kitedroid.screens.Outside;
 
 /** Android's "open", "save as", "choose folder" and photo pickers, answered by the desktop's file window. */
 final class Pickers implements Elsewhere {
@@ -29,9 +30,17 @@ final class Pickers implements Elsewhere {
     private final Door door;
     private final UriTable given;
 
+    private final Outside out;
+
     Pickers(Door door, UriTable given) {
+        this.out = new Outside(door::ask);
         this.door = door;
         this.given = given;
+    }
+
+    @Override
+    public boolean takes(Intent asked, String ownPackage) {
+        return door.joined() && out.takes(asked, ownPackage);
     }
 
     @Override

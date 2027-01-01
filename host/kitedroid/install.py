@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import bundles, icons, inspected
+from . import bundles, icons, inspected, settings
 from .desktop_entry import Menu
 from .library import Library, package_files, sync_tree
 from .paths import Problem
@@ -23,6 +23,8 @@ LARGEST_FILE = 4 * 1024**3
 LARGEST_MADE = 2 * 1024**3
 ABI = "x86_64"
 PIECE = 1024 * 1024
+# The lists of inspected.py that tell what an app offers to others.
+OFFERS = ("opens", "edits", "sends", "sends_many", "links")
 
 
 class Changed(Problem):
@@ -43,6 +45,8 @@ class Summary:
     debug_key: bool
     permissions: tuple[str, ...]
     old_version_name: str | None
+    # The types it says it can edit: a file of one of these that is opened with it may be written.
+    changes: tuple[str, ...] = ()
 
 
 def install(
@@ -110,6 +114,7 @@ def _install(file, library, toolbox, confirm, menu, work: Path) -> str | None:
         app.debug_key,
         said.app.permissions,
         old["version_name"] if old else None,
+        said.app.edits,
     )
     if not confirm(summary):
         return None
@@ -133,7 +138,8 @@ def _take_over(library, app: str, judged: Path | None, made: Path, menu, info: d
             raise Changed(f"{app} was changed while this was being installed. Try again.")
         library.add(app, made)
         if menu:
-            menu.add(app, info, library.current(app))
+            links = settings.load(library.folder(app) / "settings.json")["links"]
+            menu.add(app, info, library.current(app), links)
 
 
 def prepare_again(app: str, library: Library, toolbox: Toolbox) -> None:
@@ -272,6 +278,7 @@ def _write_info(made: Path, summary: Summary, said, base: int, toolbox: Toolbox)
         "debug_key": summary.debug_key,
         "permissions": list(summary.permissions),
         "features": list(said.app.features),
+        **{name: list(getattr(said.app, name)) for name in OFFERS},
         "target_sdk": said.app.target_sdk,
         # The prepared code belongs to this Android: it is made again for another.
         "android": toolbox.parts.version,

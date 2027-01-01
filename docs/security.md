@@ -209,6 +209,12 @@ Pictures, videos, music, documents and downloads are each switched on for one ap
 - An app that may write a folder may also put links into it that point anywhere. kite-droid does not follow them; the person's other programs may.
 - A folder switched off while the app runs stays until the app is closed.
 
+## Links, sharing and opening
+
+What an app sends out is chosen by the app in every part, so the desktop's side decides (`outward.py`, `door/opening.py`): the press it saw itself, the scheme, the name and kind of a file, its size. Nothing reaches a shell. A file leaves as a copy; the app's own file descriptor is never handed on. A `mailto:` address loses `attach` and every other field but those of RFC 6068: some mail programs would attach a file of the person's. Addresses go to the portal, files with its question of which program; the share window is the helper's own, one at a time, its buttons dead for a second, with Cancel focused. Text files and pictures can still carry an attack on the program that opens them.
+
+What comes in is only what the person chose: a file on the command line or from a desktop entry, or what they picked in the share window. The entry's line to run holds nothing of the package's but its checked id; types are matched against a strict pattern; a link's scheme is offered only after `kite-droid settings links on APP`. Files in hidden places of the home folder, in `bin` and in kite-droid's own folders are not handed over this way. An app given a file for writing can change it in place.
+
 ## Installing a package
 
 A package file is hostile until proven otherwise.

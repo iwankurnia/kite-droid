@@ -1,6 +1,7 @@
 package org.kitedroid.docs;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.UriPermission;
@@ -10,6 +11,8 @@ import android.graphics.Bitmap;
 import android.graphics.Point;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.OpenableColumns;
@@ -58,6 +61,20 @@ public class MainActivity extends Activity {
         button(grid, "Kept", this::kept);
         button(grid, "Release", this::release);
         button(grid, "Wrong", this::wrong);
+        button(grid, "Link", () -> view(Uri.parse("https://example.org/kite?a=1&b=%24(x)")));
+        button(grid, "Read", () -> startActivity(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(Given.address("notes.txt"), "text/plain")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
+        button(grid, "Share", () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                .setType("image/png")
+                .putExtra(Intent.EXTRA_STREAM, Given.address("picture.png"))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "With what?")));
+        button(grid, "Later", () -> new Handler(Looper.getMainLooper())
+                .postDelayed(() -> view(Uri.parse("https://example.org/later")), 7000));
+        button(grid, "Twice", () -> {
+            view(Uri.parse("https://example.org/first"));
+            view(Uri.parse("https://example.org/second"));
+        });
         setContentView(grid);
         say("ready");
     }
@@ -69,6 +86,15 @@ public class MainActivity extends Activity {
         button.setTextSize(20);
         button.setOnClickListener(pressed -> attempt(name, job));
         grid.addView(button);
+    }
+
+    private void view(Uri uri) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            say("started " + uri.getScheme());
+        } catch (ActivityNotFoundException error) {
+            say("nothing opens " + uri.getScheme());
+        }
     }
 
     private static Intent open() {

@@ -125,6 +125,24 @@ class UnknownRequest(Message):
     do: str
 
 
+# What goes to the desktop's programs (outward.py).
+OUTWARD = ("open-uri", "open-file", "share")
+SHARED_AT_MOST = 12_000
+SUBJECT_AT_MOST = 998
+
+
+@dataclass
+class OutwardRequest(Message):
+    """`named` holds a name and a type for each of `files`, in their order."""
+
+    id: int
+    do: str
+    uri: str = ""
+    text: str = ""
+    subject: str = ""
+    named: tuple[tuple[str, str], ...] = ()
+
+
 @dataclass
 class PermitRequest(Message):
     """The app wants the person asked for some of their folders."""
@@ -261,10 +279,10 @@ def _list(about: dict, name: str, low: int, high: int) -> list[dict]:
     return value
 
 
-def _text(about: dict, name: str, missing: str | None = None) -> str:
+def _text(about: dict, name: str, missing: str | None = None, most: int = TEXT_AT_MOST) -> str:
     value = about.get(name, missing)
-    if not isinstance(value, str) or len(value) > TEXT_AT_MOST:
-        raise BadMessage(f"{name} is not a text of up to {TEXT_AT_MOST} characters")
+    if not isinstance(value, str) or len(value) > most:
+        raise BadMessage(f"{name} is not a text of up to {most} characters")
     return value
 
 
@@ -486,6 +504,24 @@ EVENTS = {
 }
 
 
+def _outward(number: int, do: str, about: dict, waiting: deque[int]) -> OutwardRequest:
+    request = OutwardRequest(number, do)
+    named = []
+    if do == "open-uri":
+        request.uri = _text(about, "uri", most=2 * TEXT_AT_MOST)
+    elif do == "open-file":
+        named = [about]
+    else:
+        request.text = _text(about, "text", "", SHARED_AT_MOST)
+        request.subject = _text(about, "subject", "")[:SUBJECT_AT_MOST]
+        named = _list(about, "files", 0, FILES_AT_MOST)
+    request.named = tuple((_text(one, "name", ""), _text(one, "mime", "")) for one in named)
+    if len(request.named) > len(waiting):
+        raise BadMessage(f"{do} came without its files")
+    request.files = tuple(waiting.popleft() for _ in request.named)
+    return request
+
+
 def parse(line: bytes, waiting: deque[int]) -> Message | None:
     """The message in this line, with its files taken from `waiting`. None for an event we do not know."""
     if len(line) > LINE_AT_MOST:
@@ -505,6 +541,8 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             return Hello(number, _whole(about, "version", 1, NUMBER))
         if do == "child":
             return ChildRequest(number)
+        if do in OUTWARD:
+            return _outward(number, do, about, waiting)
         if do == "permit":
             what = about.get("what")
             if not isinstance(what, list) or not 1 <= len(what) <= len(PERMIT_KINDS):

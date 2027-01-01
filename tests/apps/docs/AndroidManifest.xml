@@ -11,5 +11,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <provider android:name=".Given" android:authorities="org.kitedroid.docs.given"
+            android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

@@ -1,5 +1,6 @@
 package org.kitedroid;
 
+import android.content.Intent;
 import android.app.ActivityThread;
 import android.app.Application;
 import android.content.pm.FeatureInfo;
@@ -160,6 +161,12 @@ public final class Main {
         link.on("network", start.connectivity().changed);
         start.drawingProcesses().join(link);
         start.files().join(link);
+        link.on("open", about -> {
+            Intent intent = start.files().opened(about);
+            if (intent != null) {
+                start.screens().received(intent);
+            }
+        });
         InputEvents.join(link, start.windows());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))

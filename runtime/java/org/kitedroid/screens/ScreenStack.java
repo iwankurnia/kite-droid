@@ -198,6 +198,15 @@ public final class ScreenStack {
         return false;
     }
 
+    /** What the desktop hands the app: a file or a link it was opened with, or what another app shared. */
+    public void received(Intent intent) {
+        intent.setPackage(app.name()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int said = start(intent, intent.getType(), null, null, -1);
+        if (said < ActivityManager.START_SUCCESS) {
+            Log.w("kite-droid", "the app has no screen for " + intent.getAction() + " " + intent.getType());
+        }
+    }
+
     /**
      * {@code startActivity} and {@code startActivityForResult}.
      *
@@ -234,7 +243,16 @@ public final class ScreenStack {
                                     < Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
                     .toList();
             if (found.isEmpty()) {
-                return ActivityManager.START_INTENT_NOT_RESOLVED;
+                if (elsewhere == null || !elsewhere.takes(copy, app.name())) {
+                    return ActivityManager.START_INTENT_NOT_RESOLVED;
+                }
+                Screen source = screen(from);
+                // What is done outside says nothing back.
+                if (source != null && !source.closing && requestCode >= 0) {
+                    cancel(source, resultWho, requestCode);
+                    move();
+                }
+                return ActivityManager.START_SUCCESS;
             }
             info = found.get(0).activityInfo;
             copy.setComponent(new ComponentName(app.name(), info.name));

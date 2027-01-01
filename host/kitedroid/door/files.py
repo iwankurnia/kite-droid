@@ -168,6 +168,8 @@ class Files:
         clean = "".join(one for one in label if one.isprintable() and one != "/")
         self.label = clean.strip().lstrip(".").strip()[:LABEL_AT_MOST]
         self.picked: dict[str, Entry] = {}
+        # What the person opened the app with, or shared with it: as picked, but gone when the app ends.
+        self.opened: dict[str, Entry] = {}
         # One file window at a time.
         self.question: Question | None = None
         # The last one ended without a choice: no further one until the person has done something in the app's
@@ -255,7 +257,7 @@ class Files:
     def _entry(self, key: str, change: bool = False) -> Entry:
         if key.startswith("own.") and key[4:] in OWN:
             return Entry(self._own(key[4:]), True, True)
-        entry = self.picked.get(key) or self.store.kept.get(key)
+        entry = self.picked.get(key) or self.store.kept.get(key) or self.opened.get(key)
         if not entry:
             raise Refused(errno.EACCES, "nobody picked this")
         if change and not entry.write:
@@ -456,13 +458,44 @@ class Files:
         if request.off:
             self.store.drop(request.key)
         elif not request.key.startswith("own."):
-            self.store.keep(request.key, self._entry(request.key))
+            if request.key not in self.opened:
+                self.store.keep(request.key, self._entry(request.key))
         else:
             self._entry(request.key)
         return {}
 
     def _kept(self, request: FileRequest) -> dict:
         return {"keys": list(self.store.kept)}
+
+    # --- what the app is opened with ---
+
+    def _hidden(self, path: str) -> bool:
+        """In a hidden place of the home folder, or in `bin`: what is written there, the computer may run.
+        The person's own pick in the desktop's window may be one; a file on a command line may not."""
+        home = os.path.realpath(os.path.expanduser("~"))
+        if not _inside(path, home):
+            return False
+        first = os.path.relpath(path, home).split(os.sep)[0]
+        return first.startswith(".") or first == "bin"
+
+    def offer(self, path: str, write: bool, ours: bool = False) -> dict | None:
+        """A key for a file that the person, or kite-droid's own share window, gives the app; None where it
+        cannot be given. `ours` is a copy that we made of what was shared. Called in the app's file
+        thread."""
+        path = os.path.realpath(path)
+        if not ours and (self.off_limits(path, False) or self._hidden(path)):
+            return None
+        try:
+            status = os.stat(path)
+        except (OSError, ValueError):
+            return None
+        name = os.path.basename(path)
+        if not stat.S_ISREG(status.st_mode) or not _fits_in_a_line(name):
+            return None
+        write = write and os.access(path, os.W_OK)
+        key = secrets.token_hex(16)
+        self.opened[key] = Entry(path, write, False)
+        return _about(key, "", name, status, write)
 
     # --- the person's choice ---
 

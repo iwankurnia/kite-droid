@@ -5,6 +5,7 @@ Only choosing files is asked for so far; the rest is named here so that it is ad
 
 import abc
 from collections.abc import Callable
+from pathlib import Path
 
 from ..door.files import Pick
 
@@ -19,6 +20,18 @@ class Backend(abc.ABC):
         """Shows the desktop's file window. Later, on the main loop, `done(paths)` gets each chosen path with
         whether it may be written, an empty list where the person cancelled; `done(None, why)` where no window
         could be shown. Gives back what takes the window away again."""
+
+    @abc.abstractmethod
+    def open_uri(self, uri: str) -> None:
+        """Has the desktop open a checked address."""
+
+    @abc.abstractmethod
+    def open_file(self, path: Path) -> None:
+        """Has the desktop open a copy of ours, asking the person which program."""
+
+    @abc.abstractmethod
+    def compose_email(self, subject: str, body: str, files: list[Path]) -> None:
+        """Opens a new message in the person's mail program."""
 
     def ask_permission(self, what: str, done: Callable[[bool], None]) -> Callable[[], None]:
         """Asks the person whether the app may use the camera or the microphone (M6)."""

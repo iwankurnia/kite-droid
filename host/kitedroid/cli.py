@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import client, doctor, icons, install, logs, paths, progress, settings, setup
+from . import client, doctor, icons, incoming, install, logs, paths, progress, settings, setup
 from .desktop_entry import Menu
 from .library import Library, StillRunning
 from .paths import Problem, check_app_id
@@ -32,7 +32,9 @@ def parser() -> Parser:
     def add(name: str, text: str) -> argparse.ArgumentParser:
         return commands.add_parser(name, help=text, description=text.capitalize() + ".", parents=[common])
 
-    add("run", "start an app, or bring it forward").add_argument("app", metavar="ID")
+    command = add("run", "start an app, or bring it forward, and open files or links with it")
+    command.add_argument("app", metavar="ID")
+    command.add_argument("files", metavar="FILE", nargs="*", help="a file, or a link")
     command = add("stop", "end an app")
     command.add_argument("app", metavar="ID")
     command.add_argument("--now", action="store_true", help="do not wait for it to save")
@@ -75,6 +77,10 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
         if value is None:
             raise Problem(f"Say what {name} shall be: `kite-droid settings {name} on` or `off`.")
         settings.change(file, name, value)
+        if name == "links":
+            # The desktop reads from the entry what the app is offered for.
+            info = library.info(app)
+            menu_of(where).add(app, info, library.current(app), settings.load(file)["links"])
     values = settings.load(file)
     if app is not None:
         values = {key: values[key] for key in settings.FOR_AN_APP}
@@ -85,7 +91,7 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
     else:
         for key, on in values.items():
             print(f"{key}: {'on' if on else 'off'}  ({settings.KNOWN[key].means})")
-        if name in settings.ONLY_FOR_AN_APP:
+        if name in settings.FOLDERS:
             print("It counts from the app's next start: close the app if it is open.")
     return 0
 
@@ -105,6 +111,8 @@ def describe(summary: install.Summary) -> str:
     lines.append(f"Signed by: {summary.signer} ({summary.fingerprint[:16]}…)")
     if summary.debug_key:
         lines.append("Warning: signed with a developer's test key; anybody can make one of those.")
+    if summary.changes:
+        lines.append(f"Can change the files you open with it: {', '.join(summary.changes)}")
     lines.append("May ask for:" if summary.permissions else "Asks for no permissions.")
     lines += [f"  {name.removeprefix('android.permission.')}" for name in summary.permissions]
     return "\n".join(lines)
@@ -216,10 +224,11 @@ def make_ready(
     return True
 
 
-def run_run(app: str, as_json: bool) -> int:
+def run_run(app: str, as_json: bool, files: tuple[str, ...] = ()) -> int:
     where = paths.find()
     library = Library(where.apps)
     info = library.info(check_app_id(app))
+    opened = incoming.words(files)
     # Done before the helper is asked, which must not be held up.
     parts = setup.ready(where)
     if parts is None or info.get("android") != parts.version:
@@ -229,7 +238,8 @@ def run_run(app: str, as_json: bool) -> int:
             if not make_ready(where, library, app):
                 return 1
     token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID", "")
-    client.ask(where, {"do": "run", "app": app, "token": token[: client.TOKEN_AT_MOST]})
+    for item in opened or [{}]:
+        client.ask(where, {"do": "run", "app": app, "token": token[: client.TOKEN_AT_MOST], **item})
     if as_json:
         print(json.dumps({"running": app}))
     return 0
@@ -291,7 +301,7 @@ def main(words: list[str]) -> int:
         if arguments.command == "info":
             return run_info(arguments.app, as_json)
         if arguments.command == "run":
-            return run_run(arguments.app, as_json)
+            return run_run(arguments.app, as_json, tuple(arguments.files))
         if arguments.command == "stop":
             return run_stop(arguments.app, arguments.now, as_json)
         if arguments.command == "logs":

@@ -1,6 +1,9 @@
 """Every Linux desktop: by what the desktop portals offer."""
 
+import os
+import sys
 from collections.abc import Callable
+from pathlib import Path
 
 from gi.repository import GLib
 
@@ -103,6 +106,43 @@ class Generic(Backend):
 
         self.parent(named)
         return withdraw
+
+    def _with_parent(self, then: Callable) -> None:
+        """`then(parent, done)`, where `done(problem)` lets go of the window's name."""
+
+        def named(handle: str, give_up: Callable[[], None]) -> None:
+            def done(problem: str) -> None:
+                give_up()
+                if problem:
+                    print(f"kite-droidd: the desktop did not open it: {problem}", file=sys.stderr, flush=True)
+
+            then(handle, done)
+
+        self.parent(named)
+
+    def open_uri(self, uri: str) -> None:
+        self._with_parent(lambda parent, done: self.portal.open_uri(parent, uri, done))
+
+    def open_file(self, path: Path) -> None:
+        def send(parent: str, done: Callable[[str], None]) -> None:
+            handle = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+            try:
+                self.portal.open_file(parent, handle, done)
+            finally:
+                os.close(handle)
+
+        self._with_parent(send)
+
+    def compose_email(self, subject: str, body: str, files: list[Path]) -> None:
+        def send(parent: str, done: Callable[[str], None]) -> None:
+            handles = [os.open(path, os.O_RDONLY | os.O_CLOEXEC) for path in files]
+            try:
+                self.portal.compose_email(parent, subject, body, handles, done)
+            finally:
+                for handle in handles:
+                    os.close(handle)
+
+        self._with_parent(send)
 
     def close(self) -> None:
         self.portal.close()

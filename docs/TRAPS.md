@@ -196,3 +196,6 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T114 What is sent to many comes back.** An app's UDP to `224.0.0.x`, sent on by `pasta`, reaches the computer's own listeners (mDNS among them). Closing the computer's addresses is not enough.
 - **T115 `pasta` needs `/dev/net/tun`** and, as user 0 in our containers, `--runas 0:0`. Its `--help` ends in the middle in Debian 13's build: read the manual.
 - **T120 `dex2oat` in a box without systemd spins for ever:** it reserves more than the 2 GiB that `RLIMIT_DATA` allows there, and asks again and again, at full processor load and with no word. The preparing box has 6 GiB (`setup.LIMITS`).
+- **T131 A desktop entry's `MimeType` offers nothing until the list beside it is written anew.** GIO finds programs by type in `mimeinfo.cache`: `desktop_entry.Menu` runs `update-desktop-database` where there is one.
+- **T132 Markor opens no file before it has the storage permission**, not even one handed to it by a `content:` address: it shows "Storage permission required". `kite-droid settings documents on` gives it.
+- **T133 `IntentFilter` keeps `image/*` as `image`.** `Inspect` writes the `/*` back.

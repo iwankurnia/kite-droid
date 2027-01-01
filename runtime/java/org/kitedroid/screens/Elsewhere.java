@@ -14,6 +14,12 @@ public interface Elsewhere {
      */
     Intent handedOut(Intent asked, String ownPackage);
 
+    /**
+     * Hands an intent that none of the app's screens answers to the desktop: a link, a file, or something
+     * shared. False where it is not one that goes out.
+     */
+    boolean takes(Intent asked, String ownPackage);
+
     /** Asks; `answered` runs later on the main thread, once, with an {@code Activity.RESULT_*} and data. */
     void ask(Intent intent, BiConsumer<Integer, Intent> answered);
 

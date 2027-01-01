@@ -49,6 +49,7 @@ from . import (
     connectivity,
     hostlibs,
     icons,
+    incoming,
     life,
     logs,
     messages,
@@ -58,10 +59,11 @@ from . import (
     permissions,
     settings,
     setup,
+    share,
 )
 from .backends.generic import Generic
 from .connection import READ_LAST, Connection, Descriptor
-from .door import media
+from .door import media, opening
 from .door.files import OWN, Chooser, Files, Pick
 from .door.store import Store
 from .door.trash import Wastebasket
@@ -73,11 +75,13 @@ from .messages import (
     FileRequest,
     Hello,
     Message,
+    OutwardRequest,
     PermitRequest,
     Pong,
     Present,
     UnknownRequest,
 )
+from .outward import Outward, Shared
 from .paths import Problem, check_app_id
 from .portal import Portal
 from .theme import Theme
@@ -180,6 +184,7 @@ class App:
         self.desktop: Generic | None = None
         self.permissions: permissions.Permissions | None = None
         self.notices: list[life.Notice] = []
+        self.sharing: share.Window | None = None
         self.welcomed = False
         self.greeted = False
         self.listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -205,12 +210,16 @@ class App:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.path)
 
-    def open_files(self, folder: Path, label: str, asked: tuple[str, ...] | None = None) -> None:
+    def open_files(
+        self, folder: Path, label: str, asked: tuple[str, ...] | None = None, outgoing: Path | None = None
+    ) -> None:
         """The door to the person's files, with the desktop's file window for this app. `asked` is what the
         app asks for in its manifest, None where nothing says."""
         self.desktop = Generic(Portal(self.app_id), label, self._name_window)
         self.files = files_for(folder, label, self.desktop.choose_files)
         self.files.later = _later
+        copies = opening.Copies(outgoing or folder.parent / "outgoing")
+        self.outward = Outward(copies, self.files.run, self.desktop, self._share)
         # Which of the person's folders, decided once: a running app keeps what it began with.
         kept = folder / "settings.json"
         allowed = settings.load(kept)
@@ -232,6 +241,52 @@ class App:
             media.Shown(path, f"{androids[kind]}/{os.path.basename(path)}", True)
             for kind, path in own.items()
         ]
+
+    def targets(self, shared: Shared) -> list[tuple[str, str]]:
+        """The installed apps that take what is shared; only the helper knows any."""
+        return []
+
+    def deliver_to(self, app: str, item: incoming.Item) -> None:
+        """Starts another app with what was shared."""
+
+    def _share(self, shared: Shared) -> bool:
+        """The share window, or False where one is open already."""
+        if share.Window.is_open():
+            return False
+        copies = [path for path, _ in shared.files]
+        item = incoming.Item(
+            paths=tuple(map(str, copies)), send=True, ours=True, text=shared.text, subject=shared.subject
+        )
+        self.sharing = share.Window(
+            life.clean(self.title, 1),
+            shared,
+            self.targets(shared),
+            lambda app: self.deliver_to(app, item),
+            partial(self._save_shared, copies),
+            lambda: self.desktop.compose_email(shared.subject, shared.text, copies),
+        )
+        return True
+
+    def _save_shared(self, copies: list[Path]) -> None:
+        def chosen(folders: list[tuple[str, bool]] | None, why: str = "") -> None:
+            if not folders:
+                return
+
+            def job() -> str:
+                try:
+                    opening.copy_into(folders[0][0], copies)
+                except OSError as error:
+                    return error.strerror or "it failed"
+                return ""
+
+            def done(problem: str) -> None:
+                if problem:
+                    print(f"kite-droidd: nothing saved: {problem}", file=sys.stderr, flush=True)
+
+            self.files.run(job, done)
+
+        question = Pick("folder", False, (), "", headline="Choose the folder to save to")
+        self.desktop.choose_files(question, chosen)
 
     def _ask(
         self, asked: tuple[str, ...] | None, kind: str, done: Callable[[str], None]
@@ -302,6 +357,9 @@ class App:
     def close_files(self) -> None:
         if self.permissions:
             self.permissions.close()
+        if self.sharing:
+            # Its buttons need the app's part of the desktop, which goes now.
+            self.sharing.close()
         if self.files:
             self.files.close()
         if self.desktop:
@@ -319,6 +377,7 @@ class App:
     def _send(self, message: dict) -> None:
         if self.files and _pressed(message):
             self.files.touched()
+            self.outward.pressed()
         # Nothing before the answer to `hello`.
         if self.welcomed and self.connection:
             self.connection.send(message)
@@ -346,6 +405,12 @@ class App:
                 self.files.handle(message, self._reply)
             else:
                 self._reply({"id": message.id, "ok": False, "why": "no files here", "errno": 0}, None)
+        elif isinstance(message, OutwardRequest):
+            if self.files:
+                self.outward.take(message, lambda answer: self._reply(answer, None))
+            else:
+                message.close()
+                self._reply({"id": message.id, "ok": False, "why": "no files here"}, None)
         elif isinstance(message, UnknownRequest):
             self.connection.send({"id": message.id, "ok": False, "why": "unknown", "errno": 0})
         else:
@@ -442,6 +507,9 @@ class Installed(App):
         # Starts that were asked for while it was closing: what starts it once it has gone, and whom to
         # answer if it is stopped instead.
         self.after: list[tuple[Callable[[], None], Callable[[dict], None]]] = []
+        # What is to be handed over once the app shows something, and the types it says it can edit.
+        self.to_open: list[incoming.Item] = []
+        self.edits: list[str] = []
         library = helper.library
         sockets = helper.folder / "apps"
         sockets.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -459,7 +527,8 @@ class Installed(App):
             )
             try:
                 asked = tuple(info.get("permissions", ()))
-                self.open_files(library.folder(app), info["label"], asked)
+                self.open_files(library.folder(app), info["label"], asked, helper.outgoing)
+                self.edits = list(info.get("edits", []))
                 self.window = self.open_window(token)
                 icon = version / "icons/128.png"
                 self.window.splash(str(icon) if icon.is_file() else None, info.get("splash", 0))
@@ -639,6 +708,55 @@ class Installed(App):
         self._answer({"ok": True})
         if self.networked:
             self.connection_changed(self.helper.connection_state())
+        waiting, self.to_open = self.to_open, []
+        for item in waiting:
+            self.hand_over(item)
+
+    def targets(self, shared: Shared) -> list[tuple[str, str]]:
+        mimes = [mime for _, mime in shared.files] or ["text/plain"]
+        kind = "sends_many" if len(shared.files) > 1 else "sends"
+        found = []
+        for app in self.helper.library.installed():
+            info = self.helper.library.info(app)
+            if app != self.app and incoming.takes(info.get(kind, []), mimes):
+                found.append((app, life.clean(str(info.get("label", app)), 1)))
+        return sorted(found, key=lambda one: one[1].casefold())
+
+    def deliver_to(self, app: str, item: incoming.Item) -> None:
+        def answer(said: dict) -> None:
+            if not said.get("ok"):
+                print(f"kite-droidd: {app} did not take it: {said.get('why')}", file=sys.stderr, flush=True)
+
+        self.helper.run(app, "", answer, item)
+
+    def hand_over(self, item: incoming.Item) -> None:
+        """A link, files or text for the app: once it shows something, so that they lie on top of it."""
+        if not self.shown:
+            self.to_open.append(item)
+        elif item.uri:
+            self._tell_of({"ev": "open", "uri": item.uri})
+        else:
+
+            def job() -> list[dict]:
+                found = []
+                for path in item.paths:
+                    write = not item.send and incoming.takes(self.edits, [incoming.mime_of(path)])
+                    if about := self.files.offer(path, write, item.ours):
+                        found.append(about)
+                    else:
+                        print(f"kite-droidd: a file was not given to {self.app}", file=sys.stderr, flush=True)
+                return found
+
+            def done(found: list[dict]) -> None:
+                if found or item.text:
+                    extra = {"send": True, "text": item.text, "subject": item.subject} if item.send else {}
+                    self._tell_of({"ev": "open", "files": found, **extra})
+
+            self.files.run(job, done)
+
+    def _tell_of(self, event: dict) -> None:
+        if self.connection and not self.closing:
+            self.connection.send(event)
 
     def _slow(self) -> bool:
         del self.timers["start"]
@@ -910,6 +1028,8 @@ class Helper:
         self.theme = Theme()
         self.apps: dict[str, Installed] = {}
         self.idle = 0
+        self.outgoing = log_folder.parent / "outgoing"
+        opening.Copies(self.outgoing).sweep()
         self.listening = listening
         GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, listening.fileno(), GLib.IOCondition.IN, self._accept)
         self._rest()
@@ -993,7 +1113,7 @@ class Helper:
             elif what == "run":
                 token = request.get("token")
                 token = token if isinstance(token, str) and token.isprintable() else ""
-                self.run(name, token[: client.TOKEN_AT_MOST], answer)
+                self.run(name, token[: client.TOKEN_AT_MOST], answer, self._item(name, request))
             else:
                 answer({"ok": False, "why": "this helper does not know how to do that"})
         except Problem as problem:
@@ -1005,12 +1125,29 @@ class Helper:
         finally:
             self._rest()
 
-    def run(self, name: str, token: str, answer: Callable[[dict], None]) -> None:
+    def _item(self, app: str, request: dict) -> incoming.Item | None:
+        """What `kite-droid` wants the app to be given, checked again: any program of the person's can talk
+        to this socket."""
+        if "uri" in request:
+            uri = opening.address(request["uri"])
+            claimed = self.library.info(app).get("links", [])
+            if not uri or uri.partition(":")[0] not in claimed:
+                raise Problem("This app does not take such a link.")
+            return incoming.Item(uri=uri)
+        if "path" in request:
+            path = request["path"]
+            if not isinstance(path, str) or not path.startswith("/") or "\0" in path:
+                raise Problem("That is not a file.")
+            return incoming.Item(paths=(path,))
+        return None
+
+    def run(
+        self, name: str, token: str, answer: Callable[[dict], None], item: incoming.Item | None = None
+    ) -> None:
         app = self.apps.get(name)
         if app and app.closing:
             # It is saving what it has: started anew once it has gone.
-            again = {"do": "run", "app": name, "token": token}
-            app.after.append((lambda: self.take(again, answer), answer))
+            app.after.append((lambda: self.run(name, token, answer, item), answer))
             return
         if app and not app.failed and app.window:
             app.window.activate(token)
@@ -1018,6 +1155,8 @@ class Helper:
             if app:
                 self.forget(app)
             app = self.apps[name] = Installed(self, name, token)
+        if item:
+            app.hand_over(item)
         app.ask(answer)
 
     def end(self) -> None:

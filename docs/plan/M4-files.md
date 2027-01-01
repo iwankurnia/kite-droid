@@ -97,7 +97,7 @@ Proof: Shelf.java
 Built (2027-01-01). Pictures, videos and music are asked for when the app requests the permission ("Let X see your Pictures folder?", with "Choose another folder", "Don't allow" and "Allow"; one question at a time, its buttons dead for the first second). Documents and downloads are only switched with `kite-droid settings documents|downloads on APP`, which switches the other three too. All are off until the person says yes, and count from the app's next start. An app with all files access may also write into what it is shown.
 
 ## M4.5 Links, sharing and opening with other programs
-Status: open
+Status: done
 Needs: M4.3
 Model: Sonnet, then review
 Proof: Outside.java, Manager.java (`startActivity`)

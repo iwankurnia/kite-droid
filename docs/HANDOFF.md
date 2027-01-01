@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M3 and M4.1 to M4.4 are built** (one real app waits for M7.3); **M4.5 is next.** M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M3 and M4.1 to M4.5 are built** (one real app waits for M7.3); **M4.6 is next.** M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -14,12 +14,15 @@
 - The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, and the desktop's own file window (`backends/`, `portal.py`) for `pick`.
 - Android's side (`runtime/java/org/kitedroid/files/`): open, save, choose folder, get content and photo pickers; a documents provider over the keys; kept addresses over restarts; thumbnails the desktop already has.
 - The person's folders (`door/media.py`, `files/MediaShelf.java`): an app that requests pictures, videos or music has the person asked (`permissions.py`), and `kite-droid settings pictures on APP` (also `videos`, `music`, `documents`, `downloads`) switches them by hand; seen from the next start: as `/sdcard` and as MediaStore, new files without a restart. An app saves its own into `Pictures/<name>` and `DownloadManager` into `Downloads/<name>` without a switch.
+- Links and files leave an app after a press (`outward.py`, `door/opening.py`, `screens/Outside.java`), sharing has its own window (`share.py`), and the desktop opens files and links with an app (`incoming.py`, `kite-droid run ID FILE...`, `MimeType=` in the entry; `kite-droid settings links on APP` offers it for its links). Markor edits a file of the desktop's in place, once it has the storage permission (`settings documents on`).
 - What is made on the computer (`setup.py`): once, anew after an update of Android's parts, each app's code then at its next start. A window with Cancel after 2 s.
 
 ## What does not
 
 - **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no permission questions beyond those three folders** (refused at once, M6), **no sensors** (M6.5).
 - **No services, receivers or pending intents:** with the last screen the app ends (M7). K-9 Mail's first start waits for one for ever.
+- `resolveActivity` and `queryIntentActivities` still name no program for what goes outside: an app that asks first does not offer it.
+- A file refused when the desktop opens it with an app is only said in the helper's log. "Save to a folder", "Copy" and "E-mail" of the share window were never pressed, nor a real mail program.
 - No content providers: every read of a setting logs `Failed to find provider info for settings` (M7).
 - No YUV buffers (video, camera: M4, M5). No ARM apps (M12).
 - Nothing puts Android's parts where the command looks for them (`paths.android`: `system/`, `apex/`, `product/`, `kite-droid.jar`, `native/`, `bridge/`, and `prepared/` only if carried); where they come from is D1, M9 and M10. The layout is our choice, not the plan's.
@@ -116,3 +119,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M4.1: the door. A descriptor opened for reading could be turned into one that writes, from inside a real box too (T121). The protocol gained `next` for long lists, `left` for many picks and `errno`.
 - **2027-01-01** M3.8: preparing on the computer (`setup.py`, `progress.py`), shaders kept with the app. The boot image made here equals the one for all processors. The compiler spins under the 2 GiB limit (T120).
 - **2027-01-01** M4.4: the person's folders, MediaStore and downloads. Gallery, Music and Markor do what the step asks. T127 to T130. Writable files now come on a mount of their own too: their descriptors named the real path. Then, on the starting session's word, the question for pictures, videos and music (`permit`, `permissions.py`). `kd test lint` also reads `.worktrees/`: with another session's worktree there, shellcheck, line length and home paths fail on its files.
+- **2027-01-01** M4.5: links, sharing, opening with other programs. The desktop lists programs by type from `mimeinfo.cache` (T131); Markor opens nothing without the storage permission, even a file handed to it (T132).

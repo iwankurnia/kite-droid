@@ -8,13 +8,20 @@ import android.content.UriPermission;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.ProviderInfo;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.kitedroid.Hidden;
 import org.kitedroid.link.Link;
 import org.kitedroid.screens.Elsewhere;
+import org.kitedroid.screens.Outside;
 
 /** The app's side of the person's files: the one thing of this package that the stand-in services know. */
 public final class SharedFiles {
@@ -32,6 +39,31 @@ public final class SharedFiles {
     public void join(Link link) {
         door.join(link);
         link.on("media", about -> mediaChanged());
+    }
+
+    /**
+     * The intent for what the desktop hands the app (`open` of docs/PROTOCOL.md), or null where it holds
+     * nothing; the app is given the files' keys as for picked ones.
+     */
+    public Intent opened(JSONObject about) {
+        JSONArray files = about.optJSONArray("files");
+        List<Uri> uris = new ArrayList<>();
+        Set<String> types = new LinkedHashSet<>();
+        boolean write = true;
+        for (int i = 0; files != null && i < files.length(); i++) {
+            JSONObject file = files.optJSONObject(i);
+            String id = PickedFiles.idOf(file);
+            uris.add(DocumentsContract.buildDocumentUri(PickedFiles.AUTHORITY, id));
+            types.add(PickedFiles.mimeOf(file));
+            given.give(PickedFiles.keyOf(id), file.optBoolean("write"), false);
+            write &= file.optBoolean("write");
+        }
+        Intent intent = Outside.received(about, uris, List.copyOf(types));
+        if (intent != null && !uris.isEmpty()) {
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | (write ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0));
+        }
+        return intent;
     }
 
     private void mediaChanged() {

@@ -12,6 +12,8 @@ from gi.repository import Gio, GLib
 NAME = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
 CHOOSER = "org.freedesktop.portal.FileChooser"
+OPEN_URI = "org.freedesktop.portal.OpenURI"
+EMAIL = "org.freedesktop.portal.Email"
 # How long the portal has to take a request. The person's answer to it may take as long as it likes.
 CALL_SECONDS = 30
 MISSING = "there is no file window on this desktop (install xdg-desktop-portal and one of its back ends)"
@@ -146,6 +148,63 @@ class Portal:
 
         self._connected(connected)
         return request.withdraw
+
+    # --- what is handed to other programs ---
+
+    def open_uri(self, parent: str, uri: str, done: Callable[[str], None]) -> None:
+        """`done(problem)` once the portal has taken the address; "" is no problem."""
+        params = lambda: GLib.Variant("(ssa{sv})", (parent, uri, {}))
+        self._tell(OPEN_URI, "OpenURI", params, "(o)", [], done)
+
+    def open_file(self, parent: str, handle: int, done: Callable[[str], None]) -> None:
+        """Opens the file with a program that the person chooses. `handle` stays the caller's."""
+        params = lambda: GLib.Variant("(sha{sv})", (parent, 0, {"ask": GLib.Variant("b", True)}))
+        self._tell(OPEN_URI, "OpenFile", params, "(o)", [handle], done)
+
+    def compose_email(
+        self, parent: str, subject: str, body: str, handles: list[int], done: Callable[[str], None]
+    ) -> None:
+        options = {"subject": GLib.Variant("s", subject), "body": GLib.Variant("s", body)}
+        if handles:
+            options["attachment_fds"] = GLib.Variant("ah", list(range(len(handles))))
+        params = lambda: GLib.Variant("(sa{sv})", (parent, options))
+        self._tell(EMAIL, "ComposeEmail", params, "(o)", handles, done)
+
+    def _tell(self, interface, method, params, reply, handles, done) -> None:
+        """A request whose outcome nobody waits for, with files beside it."""
+        carried = Gio.UnixFDList.new()
+        for handle in handles:
+            carried.append(handle)  # a duplicate of its own
+
+        def answered(bus: Gio.DBusConnection, result: Gio.AsyncResult) -> None:
+            try:
+                bus.call_with_unix_fd_list_finish(result)
+            except GLib.Error as error:
+                done(error.message)
+            else:
+                done("")
+
+        def connected(problem: str) -> None:
+            if problem:
+                done(problem)
+                return
+            flags = Gio.DBusCallFlags.NONE
+            kind = GLib.VariantType(reply)
+            self.bus.call_with_unix_fd_list(
+                NAME,
+                PATH,
+                interface,
+                method,
+                params(),
+                kind,
+                flags,
+                CALL_SECONDS * 1000,
+                carried,
+                None,
+                answered,
+            )
+
+        self._connected(connected)
 
     def _ask(self, request: _Request, method: str, parent: str, title: str, options: dict) -> None:
         token = f"kd{secrets.token_hex(8)}"
