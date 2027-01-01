@@ -416,10 +416,8 @@ def test_an_audio_film_decodes_to_its_tone(lib, mime, name, parse):
     lib.kd_media_close(dec)
 
 
-CHIP = Path("/dev/dri/renderD128")
-
-
-@pytest.mark.skipif(not CHIP.exists(), reason="no graphics chip here")
+@pytest.mark.in_android
+@pytest.mark.needs_gpu
 def test_the_chip_says_what_it_can_decode(lib):
     assert lib.kd_media_chip(b"video/avc") == 1
     out = (ctypes.c_int * 32)()
@@ -430,7 +428,8 @@ def test_the_chip_says_what_it_can_decode(lib):
     assert limits[0] >= 1920 and limits[1] >= 1080, list(limits)
 
 
-@pytest.mark.skipif(not CHIP.exists(), reason="no graphics chip here")
+@pytest.mark.in_android
+@pytest.mark.needs_gpu
 def test_1080p60_h264_on_the_chip_is_not_late_and_cheap(lib):
     packets = h264_packets((FILMS / "h264_1080p60.h264").read_bytes())
     assert len(packets) == 60

@@ -15,6 +15,10 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 | `bridge/media/decode.c` | opening a decoder, sending data, getting frames, sound out, the list of codecs |
 | `bridge/media/chip.c` | the chip's decoder and copier: what it can decode, its profiles and limits, a decoded surface into a window's buffer |
 | `bridge/media/frames.c` | a frame into the app's bytes (NV12, I420, RGBA) and into a window's buffer |
+| `runtime/native/codec.c` | Android's side: the native methods of `Codec.java` over the bridge, and a picture into an app's Surface |
+| `runtime/java/org/kitedroid/media/Codec.java` | `MediaCodec`'s native methods: states, buffers, format changes, flush, end of stream, timing |
+| `runtime/java/org/kitedroid/media/CodecList.java` | `MediaCodecList`'s native methods: the codecs, the chip's first |
+| `runtime/java/org/kitedroid/media/CodecFacts.java` | what each codec can do, as `MediaCodecInfo` tells it |
 | `tools/container/build-media.sh` | builds the slim FFmpeg and dav1d from the pinned tarballs into `build/media` |
 | `tools/container/media.Dockerfile` | the image that builds them and makes the test films (it has ffmpeg for that only) |
 | `tests/runtime/make_films.py` | makes the made-up films: every picture carries its number as eight bars, the sound is a 440 Hz tone |

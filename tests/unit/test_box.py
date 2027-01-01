@@ -92,6 +92,7 @@ def test_the_whole_command_line():
             "audio",
             "aaudio",
             "opensl",
+            "codec",
         )
     )
     assert dict(zip(rest[1::3], rest[2::3], strict=False)) == {

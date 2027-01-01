@@ -33,6 +33,8 @@ public final class Media {
         Replace.install(SoundPool.class);
         Replace.install(AudioEffect.class);
         Replace.install(android.media.AudioSystem.class);
+        Replace.install(android.media.MediaCodec.class);
+        Replace.install(android.media.MediaCodecList.class);
     }
 
     /** The desktop's side, for the connection to play through. */

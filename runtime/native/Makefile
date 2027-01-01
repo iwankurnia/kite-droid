@@ -24,7 +24,7 @@ LDFLAGS := -nostdlib -Wl,--hash-style=both,-z,max-page-size=16384,-z,defs
 all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $(BUILD)/libkd_window.so \
 	$(BUILD)/libkd_sensors.so $(BUILD)/libkd_crash.so $(BUILD)/libkd_bridge.so $(BUILD)/libkd_graphics.so \
 	$(BUILD)/libkd_redirect.so $(BUILD)/libGLES_kitedroid.so $(BUILD)/libkd_audio.so \
-	$(BUILD)/libkd_aaudio.so $(BUILD)/libkd_opensl.so
+	$(BUILD)/libkd_aaudio.so $(BUILD)/libkd_opensl.so $(BUILD)/libkd_codec.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 
@@ -81,6 +81,14 @@ $(BUILD)/libkd_audio.so: sound.c sound.h bridge.h $(BUILD)/libkd_bridge.so inclu
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) sound.c $(BUILD)/libkd_bridge.so \
+		$(LIBC) $(BIONIC)/libdl.so -o $@
+
+# Decoders: the desktop's libkd_media.so through the bridge, for MediaCodec (docs/media.md).
+$(BUILD)/libkd_codec.so: codec.c bridge.h graphics.h $(BUILD)/libkd_bridge.so include/bionic.h \
+		include/jni.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) codec.c $(BUILD)/libkd_bridge.so \
 		$(LIBC) $(BIONIC)/libdl.so -o $@
 
 # AAudio and OpenSL ES: the same streams for apps in C and C++ (docs/sound.md). Their sonames are Android's

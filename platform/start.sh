@@ -26,7 +26,7 @@ boot=${KD_BOOT:-/data/boot}
 # inside, so the app's own native code finds ours before Android's own (docs/sound.md).
 preload=
 for library in libkd_crash.so libkd_binder.so libkd_memory.so libkd_window.so libkd_sensors.so \
-    libkd_bridge.so libkd_graphics.so libkd_audio.so libkd_aaudio.so libkd_opensl.so; do
+    libkd_bridge.so libkd_graphics.so libkd_audio.so libkd_aaudio.so libkd_opensl.so libkd_codec.so; do
     if [ ! -f "$KD_NATIVE/$library" ]; then
         echo "start.sh: $KD_NATIVE/$library is not there: run tools/kd build" >&2
         exit 2

@@ -9,3 +9,5 @@ android.media.AudioTrack = org.kitedroid.media.Track
 android.media.SoundPool = org.kitedroid.media.Pool
 android.media.audiofx.AudioEffect = org.kitedroid.media.Effects
 android.media.AudioSystem = org.kitedroid.media.SystemAudio
+android.media.MediaCodec = org.kitedroid.media.Codec
+android.media.MediaCodecList = org.kitedroid.media.CodecList
