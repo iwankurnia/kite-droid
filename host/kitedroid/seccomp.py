@@ -94,6 +94,8 @@ UNIX, IPV4, IPV6, NETLINK, NETLINK_ROUTE = 1, 2, 10, 16, 0
 TERMINAL_REQUESTS = (0x5412, 0x541C, 0x5423)
 # What a program asks with to learn its personality without changing it.
 ONLY_ASKING = 0xFFFFFFFF
+# sys/stat.h: S_ISUID and S_ISGID.
+SET_ID = 0o6000
 
 # linux/bpf_common.h
 LOAD, EQUAL, AT_LEAST, ABOVE, ANY_BIT, RETURN = 0x20, 0x15, 0x35, 0x25, 0x45, 0x06
@@ -176,7 +178,27 @@ def _personality() -> _Program:
     return program
 
 
-CLOSER = {"clone": _clone, "socket": _socket, "ioctl": _ioctl, "personality": _personality}
+def _mode(number: int) -> _Program:
+    """For the calls that change a file's mode, the argument `number`: no set-user-ID or set-group-ID. Of a
+    file of the person's that the app may write it would make a program that runs as the person, for every
+    user of the computer."""
+    program = _Program()
+    program.load_argument(number)
+    program.answer_if(ANY_BIT, SET_ID, FORBIDDEN)
+    program.answer(ALLOW)
+    return program
+
+
+CLOSER = {
+    "clone": _clone,
+    "socket": _socket,
+    "ioctl": _ioctl,
+    "personality": _personality,
+    "chmod": lambda: _mode(1),
+    "fchmod": lambda: _mode(1),
+    "fchmodat": lambda: _mode(2),
+    "fchmodat2": lambda: _mode(2),
+}
 
 
 def program() -> list[tuple[int, int, int, int]]:

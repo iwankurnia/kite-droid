@@ -8,6 +8,11 @@
 //     probe low NUMBER     a call without arguments through the 32-bit way into the kernel
 //     probe fork           how many processes can be had
 //
+// for the door (docs/PROTOCOL.md, "Files"):
+//
+//     probe door LINE      sends LINE to the desktop side, and with the file that comes back tries to write
+//                          to it and to change its mode: prints what each gave
+//
 // and for tests/runtime/test_network.py:
 //
 //     probe fetch NAME PORT [4|6]    for each address of the name, what a connection to it gave
@@ -113,6 +118,57 @@ static void fetch(const char *name, const char *port, int family) {
     }
 }
 
+// sys/socket.h, as the kernel has it.
+struct part {
+    void *base;
+    unsigned long length;
+};
+struct message {
+    void *name;
+    unsigned name_length;
+    struct part *parts;
+    unsigned long count;
+    void *control;
+    unsigned long control_length;
+    int flags;
+};
+struct rights {
+    unsigned long length;
+    int level, type, fd;
+};
+
+static long given(long result) { return result < 0 ? -errno : result; }
+
+static int door(const char *line) {
+    struct {
+        unsigned short family;
+        char path[32];
+    } to = {1, "/kite/desktop"};
+    int link = socket(1, 1, 0);
+    if (connect(link, &to, sizeof to))
+        return printf("no door %d\n", errno), 1;
+    int length = 0;
+    while (line[length])
+        length++;
+    if (write(link, line, length) != length || write(link, "\n", 1) != 1)
+        return 1;
+    char answer[512] = {0};
+    struct part part = {answer, sizeof answer - 1};
+    struct rights rights = {0};
+    struct message message = {.parts = &part, .count = 1};
+    message.control = &rights;
+    message.control_length = sizeof rights;
+    long had = syscall(47, link, &message, 0); // recvmsg
+    if (had <= 0 || message.control_length < 20)
+        return printf("no file: %s\n", answer), 1;
+    char again[32];
+    snprintf(again, sizeof again, "/proc/self/fd/%d", rights.fd);
+    printf("write %ld\n", given(syscall(2, again, 1)));        // open, O_WRONLY
+    printf("mode %ld\n", given(syscall(91, rights.fd, 0666))); // fchmod
+    printf("set-id %ld\n", given(syscall(91, rights.fd, 04755)));
+    return 0;
+}
+
 static int run(int argc, char **argv, char **environment) {
     (void)environment;
     if (argc < 2)
@@ -121,6 +177,11 @@ static int run(int argc, char **argv, char **environment) {
     if (what[0] == 'f' && what[1] == 'e' && argc > 3) {
         fetch(argv[2], argv[3], argc > 4 ? (argv[4][0] == '4' ? 2 : 10) : 0);
         return 0;
+    }
+    if (what[0] == 'd' && argc > 2) {
+        int failed = door(argv[2]);
+        fflush(NULL);
+        return failed;
     }
     if (what[0] == 'c')
         calls(argc - 2, argv + 2);

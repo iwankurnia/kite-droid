@@ -184,6 +184,18 @@ Ubuntu lets only programs with an AppArmor profile make user spaces. Our package
 profile is missing. The profile gives that one program the right that every program has on Debian, Fedora and Arch, and with it
 anybody who can start it.
 
+## Files
+
+An app knows a picked file or folder only by a random key (`host/kitedroid/door/`). The desktop side opens everything by `openat2`: below a picked
+folder no link or `..` leads out, and on the way to what was picked no link at all is followed, so one put there later is refused. Without `openat2` it
+refuses. What changes a folder is done by an open folder and a plain name. Only files and folders are handed over or listed.
+
+A file for reading only is handed over from a read-only mount that `bwrap` makes for it; opened read-only alone, the app could open it again for
+writing (T121). The app's own folders among the person's are only ones made for it, never a folder of the same name that was there.
+
+**Not covered:** with a file it may write, an app may also change that file's times and mode, though never to set-user-ID (the system call filter). Each app's file work has a
+thread of its own: a network folder or stick that hangs holds up that app's files, and no other app.
+
 ## Installing a package
 
 A package file is hostile until proven otherwise.

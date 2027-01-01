@@ -53,11 +53,16 @@ from . import (
     settings,
     setup,
 )
-from .connection import READ_LAST, Connection
+from .connection import READ_LAST, Connection, Descriptor
+from .door.files import OWN, Files
+from .door.store import Store
+from .door.trash import Wastebasket
+from .door.worker import Worker
 from .library import Library, package_files
 from .messages import (
     BadMessage,
     ChildRequest,
+    FileRequest,
     Hello,
     Message,
     Pong,
@@ -112,6 +117,21 @@ def _after(seconds: int, then: Callable[[], None]) -> Callable[[], None]:
     return lambda: timer[0] and GLib.source_remove(timer[0])
 
 
+def user_folder(kind: str) -> str:
+    """The person's folder for pictures, videos, music or downloads, by the desktop's settings."""
+    special = {"Pictures": "PICTURES", "Videos": "VIDEOS", "Music": "MUSIC", "Downloads": "DOWNLOAD"}
+    found = GLib.get_user_special_dir(getattr(GLib.UserDirectory, f"DIRECTORY_{special[kind]}"))
+    return found or os.path.join(GLib.get_home_dir(), kind)
+
+
+def files_for(folder: Path, label: str) -> Files:
+    """The door for one app, which remembers in `folder`. The desktop's file window comes with M4.2."""
+    home = GLib.get_home_dir()
+    own = [home, *(user_folder(kind) for kind in OWN)]
+    basket = Wastebasket(Path(GLib.get_user_data_dir()), own)
+    return Files(Store(folder / "kept.json"), label, user_folder, basket, run=Worker())
+
+
 class App:
     """One app's socket, connection and window."""
 
@@ -120,6 +140,7 @@ class App:
         self.path, self.app_id, self.title, self.gone = path, app_id, title, gone
         self.connection: Connection | None = None
         self.window: AppWindow | None = None
+        self.files: Files | None = None
         self.welcomed = False
         self.greeted = False
         self.listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -169,12 +190,24 @@ class App:
             raise BadMessage("something before hello")
         elif isinstance(message, ChildRequest):
             self.child(message.id)
+        elif isinstance(message, FileRequest):
+            if self.files:
+                self.files.handle(message, self._reply)
+            else:
+                self._reply({"id": message.id, "ok": False, "why": "no files here", "errno": 0}, None)
         elif isinstance(message, UnknownRequest):
             self.connection.send({"id": message.id, "ok": False, "why": "unknown", "errno": 0})
         else:
             self.window.take(message)
             if isinstance(message, Present):
                 self.drawn()
+
+    def _reply(self, answer: dict, handle: int | None) -> None:
+        carried = None if handle is None else Descriptor(handle)
+        if self.connection:
+            self.connection.send(answer, carried)
+        elif carried:
+            carried.close()
 
     def drawn(self) -> None:
         """The app has sent a picture."""
@@ -192,7 +225,7 @@ class App:
                 "id": hello.id,
                 "ok": True,
                 "version": min(hello.version, messages.VERSION),
-                "features": [],
+                "features": ["files"] if self.files else [],
                 "density": state["density"],
                 "size": [state["w"], state["h"]],
                 "dark": state["dark"],
@@ -264,6 +297,7 @@ class Installed(App):
                 lambda _: None,
             )
             try:
+                self.files = files_for(library.folder(app), info["label"])
                 self.window = self.open_window(token)
                 icon = version / "icons/128.png"
                 self.window.splash(str(icon) if icon.is_file() else None, info.get("splash", 0))
@@ -442,8 +476,8 @@ class Installed(App):
     # --- what the app says, and what it is told ---
 
     def _take(self, message: Message) -> None:
-        if self.closing:
-            # Nobody sees it any more; it has only to save and go.
+        # Nobody sees it any more; it has only to save and go.
+        if self.closing and not (isinstance(message, FileRequest) and message.do != "pick"):
             message.close()
         elif isinstance(message, Pong):
             self.answering.answered(message.n)
@@ -602,6 +636,8 @@ class Installed(App):
                 GLib.source_remove(watch)
         self.watches.clear()
         self.answering.quiet()
+        if self.files:
+            self.files.close()
         if self.names:
             self.names.close()
             self.names = None
@@ -926,7 +962,13 @@ def main() -> int:
             loop.quit()
 
     theme = Theme()
-    apps.update(App(*given, theme, gone) for given in arguments.app)
+    for socket_path, app_id, title in arguments.app:
+        app = App(socket_path, check_app_id(app_id), title, theme, gone)
+        # Beside the socket, in a folder for each app.
+        folder = Path(socket_path).parent / app_id
+        folder.mkdir(exist_ok=True, mode=0o700)
+        app.files = files_for(folder, title)
+        apps.add(app)
     print("kite-droidd: listening", flush=True)
     loop.run()
     return 0

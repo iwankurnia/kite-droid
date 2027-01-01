@@ -7,6 +7,7 @@ that came with it; `close` gives them up. Anything wrong is a `BadMessage`, and 
 import fcntl
 import json
 import os
+import re
 import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
@@ -59,6 +60,13 @@ CURSORS = frozenset(
         "zoom-out",
     ]
 )
+# What an app may ask about files (docs/PROTOCOL.md, "Files").
+FILE_REQUESTS = ("pick", "open", "about", "list", "make", "rename", "delete", "keep", "kept")
+OPEN_MODES = ("r", "w", "wt", "wa", "rw", "rwt")
+PICK_KINDS = ("open", "save", "folder")
+TEXT_AT_MOST = 4096
+MIMES_AT_MOST = 64
+MIME = re.compile(r"[A-Za-z0-9.+_-]{1,64}/(\*|[A-Za-z0-9.+_-]{1,64})")
 FIELDS = ("text", "number", "phone", "uri", "email", "password", "pin")
 SERIAL = 2**63 - 1
 
@@ -101,6 +109,24 @@ class ChildRequest(Message):
 class UnknownRequest(Message):
     id: int
     do: str
+
+
+@dataclass
+class FileRequest(Message):
+    """One of `FILE_REQUESTS`. Only the fields that `do` has are set; what a name may be is door/'s to say."""
+
+    id: int
+    do: str
+    key: str = ""
+    rel: str = ""
+    name: str = ""
+    mode: str = "r"
+    folder: bool = False  # `dir` in the message
+    off: bool = False
+    start: int = 0  # `from` in the message
+    kind: str = "open"
+    many: bool = False
+    mimes: tuple[str, ...] = ()
 
 
 @dataclass
@@ -211,6 +237,58 @@ def _list(about: dict, name: str, low: int, high: int) -> list[dict]:
     if not all(isinstance(item, dict) for item in value):
         raise BadMessage(f"{name} holds something that is not an object")
     return value
+
+
+def _text(about: dict, name: str, missing: str | None = None) -> str:
+    value = about.get(name, missing)
+    if not isinstance(value, str) or len(value) > TEXT_AT_MOST:
+        raise BadMessage(f"{name} is not a text of up to {TEXT_AT_MOST} characters")
+    return value
+
+
+def _yes(about: dict, name: str) -> bool:
+    value = about.get(name, False)
+    if not isinstance(value, bool):
+        raise BadMessage(f"{name} is not true or false")
+    return value
+
+
+def _one_of(about: dict, name: str, among: tuple[str, ...]) -> str:
+    value = _text(about, name)
+    if value not in among:
+        raise BadMessage(f"{name} is none of {', '.join(among)}")
+    return value
+
+
+def _file_request(number: int, do: str, about: dict) -> FileRequest:
+    request = FileRequest(number, do)
+    if do == "pick":
+        request.kind = _one_of(about, "kind", PICK_KINDS)
+        request.many = _yes(about, "many")
+        request.name = _text(about, "name", "")
+        mimes = about.get("mimes", [])
+        if not isinstance(mimes, list) or len(mimes) > MIMES_AT_MOST:
+            raise BadMessage(f"mimes is not a list of up to {MIMES_AT_MOST}")
+        if not all(isinstance(one, str) for one in mimes):
+            raise BadMessage("mimes holds something that is not a text")
+        # "*/*" and what is no type at all would only narrow the choice by mistake.
+        request.mimes = tuple(one for one in mimes if MIME.fullmatch(one))
+        return request
+    if do == "kept":
+        return request
+    request.key = _text(about, "key")
+    if do == "keep":
+        request.off = _yes(about, "off")
+        return request
+    request.rel = _text(about, "rel", "")
+    if do == "open":
+        request.mode = _one_of({"mode": "r", **about}, "mode", OPEN_MODES)
+    elif do == "list":
+        request.start = _whole({"from": 0, **about}, "from", 0, NUMBER)
+    elif do in ("make", "rename"):
+        request.name = _text(about, "name")
+        request.folder = do == "make" and _yes(about, "dir")
+    return request
 
 
 def _fourcc(about: dict) -> int:
@@ -402,6 +480,8 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             return Hello(number, _whole(about, "version", 1, NUMBER))
         if do == "child":
             return ChildRequest(number)
+        if do in FILE_REQUESTS:
+            return _file_request(number, do, about)
         return UnknownRequest(number, do[:64])
     kind = about.get("ev")
     if not isinstance(kind, str):

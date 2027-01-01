@@ -4,6 +4,7 @@ Each is tried twice: in the box as it is, and in one with that protection taken 
 Without the second half a way that never works, for whatever other reason, would look like a protection.
 """
 
+import json
 import os
 import signal
 import socket
@@ -11,7 +12,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,7 +24,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "host"), str(ROOT / "tools")]
 
 import boxed
-from kitedroid import box, seccomp
+from kitedroid import box, messages, seccomp
+from kitedroid.door import readonly
+from kitedroid.door.files import Files
+from kitedroid.door.store import Entry, Store
+from kitedroid.door.trash import Wastebasket
 from kitedroid.paths import Problem
 
 pytestmark = pytest.mark.in_android
@@ -488,3 +495,53 @@ def test_androids_settings_need_the_stand_in(boxes):
     ask = ("/system/bin/getprop", "ro.product.model")
     assert boxes.run(*ask).strip() == "kite-droid"
     assert boxes.run(*ask, settings={"LD_PRELOAD": ""}).strip() == ""
+
+
+def answering(desktop: socket.socket, files: Files) -> None:
+    """The desktop's side for one request: the door as it is, and the file sent along as daemon.py does."""
+    link, _ = desktop.accept()
+    with link:
+        request = messages.parse(link.makefile("rb").readline().rstrip(b"\n"), deque())
+
+        def reply(answer: dict, handle: int | None) -> None:
+            handles = [] if handle is None else [handle]
+            socket.send_fds(link, [json.dumps(answer).encode() + b"\n"], handles)
+            for one in handles:
+                os.close(one)
+
+        files.handle(request, reply)
+        link.recv(1)  # until the app has gone
+
+
+def test_a_file_given_for_reading_stays_that_way(boxes, tmp_path, monkeypatch):
+    """A descriptor opened for reading can be opened again through `/proc`, for writing."""
+    letter = tmp_path / "letter"
+    line = json.dumps({"id": 1, "do": "open", "key": "k"})
+
+    def tried(taken=(), write: bool = False) -> list[str]:
+        letter.write_text("as it was")
+        letter.chmod(0o644)
+        files = Files(Store(tmp_path / "kept.json"), "Probe", str, Wastebasket(tmp_path, []))
+        files.picked["k"] = Entry(str(letter), write, False)
+        path = tmp_path / "app.sock"
+        path.unlink(missing_ok=True)
+        with socket.socket(socket.AF_UNIX) as desktop:
+            desktop.bind(str(path))
+            desktop.listen()
+            thread = threading.Thread(target=answering, args=(desktop, files), daemon=True)
+            thread.start()
+            said = boxes.run(PROBE, "door", line, taken=taken, link=path).split()
+            thread.join(timeout=10)
+        return said
+
+    assert tried() == ["write", "-30", "mode", "-30", "set-id", "-1"]
+    assert letter.stat().st_mode & 0o777 == 0o644
+    # Without the read-only view, both work.
+    monkeypatch.setattr(readonly, "reopen", os.dup)
+    said = tried()
+    assert int(said[1]) >= 0 and said[3] == "0"
+    assert letter.stat().st_mode & 0o7777 == 0o666
+
+    # A file it may write never becomes a program that runs as the person for everybody.
+    assert tried(write=True)[4:] == ["set-id", "-1"]
+    assert tried((NO_FILTER,), write=True)[4:] == ["set-id", "0"]

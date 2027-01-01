@@ -115,6 +115,9 @@ of their group with the next free number, and never reuse a number.
 - **T30 The desktop's own name for the app.** The portal knows a program outside a sandbox only if it registers itself first (`org.freedesktop.host.portal.Registry`, xdg-desktop-portal 1.19 or later), on a bus connection of its own per app.
   Without it, one yes or no counts for all apps.
 
+- **T121 A descriptor opened for reading is not one that only reads.** Whoever holds it can open `/proc/self/fd/N` again for writing, or `fchmod` it,
+  wherever the file is theirs, from inside a box too. Both are refused only for a file opened on a read-only mount (`door/readonly.py`).
+
 ## Media
 
 - **T31 Effects.** VLC gives up its whole sound output if the `DynamicsProcessing` effect is refused. Accept effects and remember their settings even when they do nothing yet.

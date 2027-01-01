@@ -3,7 +3,7 @@
 Open, save, share, links, copy and paste, through the desktop's own windows. An app never sees a path outside its own folder.
 
 ## M4.1 The door
-Status: open
+Status: done
 Needs: M3.2
 Model: Sonnet, then review
 Proof: scripts/door.py (`App`, `beneath`, `do_*`), Door.java

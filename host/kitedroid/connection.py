@@ -18,7 +18,24 @@ UNSENT_AT_MOST = 1024 * 1024
 # What an app says is read after all else, drawing too: GLib starts nothing of a lower priority while
 # something of a higher one is ready, so an app that never stops talking would freeze every window.
 READ_LAST = GLib.PRIORITY_DEFAULT_IDLE
+# An app that asks for files and does not read must not fill the helper's table of open files.
+CARRIED_AT_MOST = 64
 ANCILLARY = socket.CMSG_SPACE((messages.FILES_AT_MOST + 1) * array.array("i").itemsize)
+
+
+class Descriptor:
+    """An open file on its way to the app."""
+
+    def __init__(self, handle: int) -> None:
+        self.handle = handle
+
+    def fileno(self) -> int:
+        return self.handle
+
+    def close(self) -> None:
+        if self.handle >= 0:
+            os.close(self.handle)
+            self.handle = -1
 
 
 class Connection:
@@ -37,14 +54,14 @@ class Connection:
         self.files: deque[int] = deque()
         self.unsent = bytearray()
         # Sockets to go with what is unsent: where their message begins in it, and the socket.
-        self.sending: deque[tuple[int, socket.socket]] = deque()
+        self.sending: deque[tuple[int, socket.socket | Descriptor]] = deque()
         self.writing = 0
         link.setblocking(False)
         self.reading = GLib.unix_fd_add_full(
             READ_LAST, link.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read
         )
 
-    def send(self, message: dict, carried: socket.socket | None = None) -> None:
+    def send(self, message: dict, carried: socket.socket | Descriptor | None = None) -> None:
         """`carried` goes with the message and is closed once it is on its way, or given up."""
         if not self.link:
             if carried:
@@ -57,6 +74,8 @@ class Connection:
             self.close("the app does not read")
         elif not self.writing:
             self._write()
+        if len(self.sending) > CARRIED_AT_MOST:
+            self.close("the app does not take its files")
 
     def close(self, why: str) -> None:
         if not self.link:

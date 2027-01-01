@@ -202,6 +202,13 @@ def test_the_other_ways_in_lead_nowhere():
         ("ioctl", (0, 0x541C), False),
         ("personality", (0xFFFFFFFF,), True),
         ("personality", (0x0040000,), False),
+        ("chmod", (0, 0o755), True),
+        ("chmod", (0, 0o4755), False),
+        ("fchmod", (0, 0o1777), True),
+        ("fchmod", (0, 0o2755), False),
+        ("fchmodat", (0, 0, 0o644), True),
+        ("fchmodat", (0, 0, 0o4755), False),
+        ("fchmodat2", (0, 0, 0o6755, 0), False),
     ],
 )
 def test_calls_that_are_looked_at_closely(name, arguments, allowed):
