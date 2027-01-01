@@ -317,7 +317,7 @@ def test_unanswered_calls_are_printed_on_request(java_tests):
     asked = run_java_tests({**java_tests, "KD_CALLS": "1"}, only)
     assert silent.returncode == asked.returncode == 0, asked.stdout + asked.stderr
     assert "unanswered calls:" not in silent.stdout
-    assert re.search(r" \d+  IClipboard\.hasPrimaryClip\n", asked.stdout), asked.stdout
+    assert re.search(r" \d+  IActivityManager\.getRunningAppProcesses\n", asked.stdout), asked.stdout
 
 
 if __name__ == "__main__":

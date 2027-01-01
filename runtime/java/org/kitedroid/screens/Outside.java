@@ -40,13 +40,38 @@ public final class Outside {
         this.ask = ask;
     }
 
+    /** The package that stands for the desktop where an app asks who would answer. */
+    public static final String PACKAGE = "org.kitedroid.outside";
+
+    /** Whether such an intent would go out, for an app that asks before it offers a button. */
+    public static boolean would(Intent asked) {
+        String action = asked.getAction();
+        if (action == null || asked.getComponent() != null) {
+            return false;
+        }
+        Uri data = asked.getData();
+        String scheme = data == null || data.getScheme() == null
+                ? null
+                : data.getScheme().toLowerCase(java.util.Locale.ROOT);
+        return switch (action) {
+            case Intent.ACTION_VIEW, Intent.ACTION_SENDTO, Intent.ACTION_DIAL ->
+                    scheme != null && SCHEMES.contains(scheme);
+            case Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> true;
+            default -> false;
+        };
+    }
+
     /** Whether this is one that goes out, which is then on its way. */
     public boolean takes(Intent asked, String ownPackage) {
         Intent wanted = Intent.ACTION_CHOOSER.equals(asked.getAction())
                 ? asked.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class)
                 : asked;
-        if (wanted == null || wanted.getComponent() != null || wanted.getPackage() != null
-                || wanted.getAction() == null) {
+        // An app that asked who would answer may then name the desktop's stand-in.
+        String named = wanted == null ? null
+                : wanted.getComponent() != null
+                        ? wanted.getComponent().getPackageName()
+                        : wanted.getPackage();
+        if (wanted == null || named != null && !named.equals(PACKAGE) || wanted.getAction() == null) {
             return false;
         }
         Uri data = wanted.getData();
@@ -157,7 +182,8 @@ public final class Outside {
         return file;
     }
 
-    private static String nameOf(Uri uri) {
+    /** What a provider calls the file behind this address. */
+    public static String nameOf(Uri uri) {
         try (Cursor cursor = resolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME},
                 null, null, null)) {
             if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) {
@@ -168,7 +194,7 @@ public final class Outside {
         return last == null ? "" : last;
     }
 
-    private static String typeOf(Uri uri) {
+    public static String typeOf(Uri uri) {
         String type = resolver().getType(uri);
         return type == null ? "" : type;
     }

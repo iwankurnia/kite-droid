@@ -108,6 +108,7 @@ public final class Registry {
                 new LocaleHandler(LocaleList.getDefault()),
                 new UsersHandler(),
                 new StorageHandler(new File("/data/media/0")),
+                new ClipboardHandler(files),
                 new ThermalHandler(),
                 new AutofillHandler(),
                 new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),

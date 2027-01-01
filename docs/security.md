@@ -215,6 +215,10 @@ What an app sends out is chosen by the app in every part, so the desktop's side 
 
 What comes in is only what the person chose: a file on the command line or from a desktop entry, or what they picked in the share window. The entry's line to run holds nothing of the package's but its checked id; types are matched against a strict pattern; a link's scheme is offered only after `kite-droid settings links on APP`. Files in hidden places of the home folder, in `bin` and in kite-droid's own folders are not handed over this way. An app given a file for writing can change it in place.
 
+## Clipboard, drag and drop
+
+The desktop's side decides (`clipboard.py`, `drag.py`), by what it saw itself. An app reads the clipboard, or learns what kinds are on it, only while its window has the keyboard, and nothing tells it of a change. It puts something there only in front and within 5 s of a press; one press can be used for several copies in that time. It empties only what is still its own. What leaves is words and read-only copies of files (`opening.Copies`, its kinds and sizes); a drag that is not marked global carries nothing out. What comes in is read only when asked or dropped: 1 MiB of words, 32 MiB of picture, 16 files, 3 s in all. Files become keys as opened ones do, with the same refusals, and cannot be written. Rich text is somebody else's words on both sides: an app that shows it should not trust it, and a desktop program that renders an app's can be led to load addresses in it. A clip marked secret carries `x-kde-passwordManagerHint`; a history that does not know the hint keeps it.
+
 ## Installing a package
 
 A package file is hostile until proven otherwise.

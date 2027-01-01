@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 import org.kitedroid.Parcels;
 import org.kitedroid.files.PickedFiles;
 import org.kitedroid.files.SharedFiles;
+import org.kitedroid.screens.Outside;
 
 /**
  * The package service of a phone that has this one app and no other. Every answer is a copy, as it would be
@@ -133,9 +134,15 @@ final class PackageHandler extends Handler {
             return List.of(picker());
         }
         boolean defaultOnly = (flags & PackageManager.MATCH_DEFAULT_ONLY) != 0;
-        return held.activitiesFor(intent, type, defaultOnly).stream()
-                .map(found -> Parcels.copy(found, ResolveInfo.CREATOR))
+        List<ResolveInfo> found = held.activitiesFor(intent, type, defaultOnly).stream()
+                .map(one -> Parcels.copy(one, ResolveInfo.CREATOR))
                 .collect(Collectors.toList());
+        // Many apps hide their button where nothing would answer.
+        String named = intent.getPackage();
+        if (found.isEmpty() && (named == null || named.equals(Outside.PACKAGE)) && Outside.would(intent)) {
+            found.add(standIn(Outside.PACKAGE, "Open", "Desktop"));
+        }
+        return found;
     }
 
     ActivityInfo getReceiverInfo(ComponentName component, long flags, int userId) {
@@ -185,10 +192,16 @@ final class PackageHandler extends Handler {
     }
 
     private static ResolveInfo picker() {
+        return standIn("org.kitedroid.files", "Question", null);
+    }
+
+    /** An activity of nobody's: the desktop does what it stands for. */
+    private static ResolveInfo standIn(String packageName, String name, String label) {
         ResolveInfo one = new ResolveInfo();
         one.activityInfo = new ActivityInfo();
-        one.activityInfo.packageName = "org.kitedroid.files";
-        one.activityInfo.name = "org.kitedroid.files.Question";
+        one.activityInfo.packageName = packageName;
+        one.activityInfo.name = packageName + "." + name;
+        one.activityInfo.nonLocalizedLabel = label;
         one.activityInfo.exported = true;
         one.activityInfo.applicationInfo = new ApplicationInfo();
         one.activityInfo.applicationInfo.packageName = one.activityInfo.packageName;

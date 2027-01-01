@@ -32,6 +32,7 @@ public final class SharedFiles {
     private final UriTable given = new UriTable(door);
     private final Pickers pickers = new Pickers(door, given);
     private final MediaShelf media = new MediaShelf(door);
+    private final Clips clips = new Clips(door, given);
     private volatile ApplicationInfo app;
     /** Guarded by this; each made when first asked for. */
     private final Map<String, ContentProvider> providers = new HashMap<>();
@@ -77,6 +78,10 @@ public final class SharedFiles {
     public void installed(ApplicationInfo info) {
         app = info;
         given.in(new File(info.dataDir));
+    }
+
+    public Clips clips() {
+        return clips;
     }
 
     public Elsewhere pickers() {

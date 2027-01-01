@@ -110,7 +110,7 @@ public final class ServicesTest {
         assert manager(ConnectivityManager.class).getActiveNetwork() == null;
         assert !context().getPackageManager().hasSystemFeature("android.hardware.nfc");
         String report = registry.calls.report();
-        assert report.contains("IClipboard.hasPrimaryClip") : report;
+        assert report.contains("IActivityManager.getRunningAppProcesses") : report;
         assert report.contains("INotificationManager.getNotificationChannels") : report;
     }
 
@@ -199,11 +199,11 @@ public final class ServicesTest {
 
     public void testARealServiceWithoutAHandler() {
         context();
-        IBinder clipboard = ServiceManager.getService(Context.CLIPBOARD_SERVICE);
-        IInterface face = clipboard.queryLocalInterface("android.content.IClipboard");
-        assert face != null && face.asBinder() == clipboard;
-        assert clipboard.queryLocalInterface("android.content.IClipboard") == face;
-        assert registry.calls.report().contains("  clipboard\n") : registry.calls.report();
+        IBinder alarm = ServiceManager.getService(Context.ALARM_SERVICE);
+        IInterface face = alarm.queryLocalInterface("android.app.IAlarmManager");
+        assert face != null && face.asBinder() == alarm;
+        assert alarm.queryLocalInterface("android.app.IAlarmManager") == face;
+        assert registry.calls.report().contains("  alarm\n") : registry.calls.report();
         ServiceManager.getService(Context.DISPLAY_SERVICE)
                 .queryLocalInterface("android.hardware.display.IDisplayManager");
         assert !registry.calls.report().contains("  display\n") : registry.calls.report();

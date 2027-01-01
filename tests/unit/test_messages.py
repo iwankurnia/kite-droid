@@ -87,3 +87,15 @@ def test_a_present_takes_its_fence_only_if_it_says_so():
     message = parse({"ev": "present", "layers": [layer], "seq": 2, "fences": 1}, [fence])
     assert message.files == (fence,)
     message.close()
+
+
+def test_a_clip_takes_as_many_files_as_it_says_and_no_fewer_are_taken():
+    line = b'{"do": "clip-set", "id": 4, "words": true, "files": [{"name": "a", "mime": "text/plain"}]}'
+    waiting = deque([11, 12, 13])
+    request = messages.parse(line, waiting)
+    assert (request.do, request.words, request.files) == ("clip-set", True, (11, 12))
+    assert request.named == (("a", "text/plain"),) and list(waiting) == [13]
+    with pytest.raises(messages.BadMessage):
+        messages.parse(line, deque([11]))
+    # A question carries nothing, whatever it says it does.
+    assert messages.parse(b'{"do": "clip-get", "id": 5, "words": true}', deque([11])).files == ()

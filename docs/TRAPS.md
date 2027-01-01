@@ -199,3 +199,6 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T131 A desktop entry's `MimeType` offers nothing until the list beside it is written anew.** GIO finds programs by type in `mimeinfo.cache`: `desktop_entry.Menu` runs `update-desktop-database` where there is one.
 - **T132 Markor opens no file before it has the storage permission**, not even one handed to it by a `content:` address: it shows "Storage permission required". `kite-droid settings documents on` gives it.
 - **T133 `IntentFilter` keeps `image/*` as `image`.** `Inspect` writes the `/*` back.
+- **T134 A drag's shadow is drawn into a surface made from a `SurfaceControl`**, which libgui follows into an object that is not there: the app dies at the long press. `layers.c` gives `Surface.copyFrom(control)` one surface that leads nowhere.
+- **T135 The Android we run differs from the `android.jar` we compile against:** `DragEvent.obtain` takes two numbers more, `IWindowSession.performDrag` one. Both the jar (`test_api`) and the image (`ApiCheck`) check `Hidden` members, so use only what both have.
+- **T136 A program takes the clipboard only just after a click of its own** on the hidden desktop: one that sets it when its window gets the keyboard is ignored without a word (`tests/desk/clip_program.py`).

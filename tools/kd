@@ -605,6 +605,7 @@ WINDOW_TESTS = (
     "documents",
     "media_store",
     "open",
+    "clipboard",
 )
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]

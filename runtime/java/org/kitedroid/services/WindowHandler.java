@@ -1,5 +1,6 @@
 package org.kitedroid.services;
 
+import android.content.ClipData;
 import android.os.IBinder;
 import android.view.AddWindowResult;
 import android.view.IWindow;
@@ -41,6 +42,15 @@ final class WindowHandler extends Handler {
     void relayoutAsync(IWindow window, WindowManager.LayoutParams attributes, int width, int height,
             int visibility) {
         session.layOut(window, attributes, width, height, visibility, new WindowRelayoutResult());
+    }
+
+    IBinder performDrag(IWindow window, int flags, SurfaceControl shadow, int touchSource, int touchDevice,
+            int pointer, int display, float x, float y, float thumbX, float thumbY, ClipData data) {
+        return session.dragging().start(flags, data);
+    }
+
+    void reportDropResult(IWindow window, boolean consumed) {
+        session.dragging().dropped(consumed);
     }
 
     void remove(IBinder window) {

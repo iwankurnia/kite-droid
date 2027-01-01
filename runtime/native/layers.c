@@ -50,6 +50,7 @@ struct layer {
     int late;   // the newest waits until the desktop gives one back
     int paced;  // whoever draws keeps the desktop's pace; Choreographer does it for the others
     int closed;
+    int nowhere;  // what is drawn into it is never seen
 };
 
 // Every layer there is, for the desktop knows them by number.
@@ -103,6 +104,10 @@ static void show(void *receiver, struct kd_picture *picture) {
         kd_fence_wait(picture->fence);
         picture->fence = -1;
         kd_buffer_widen(picture->buffer);
+    }
+    if (layer->nowhere) {
+        give_back(picture);
+        return;
     }
     pthread_mutex_lock(&layer->lock);
     if (layer->closed) {
@@ -208,6 +213,15 @@ static long surface_of_queue(java env, UNUSED void *class, long had, struct laye
     // The Java object made here has a reference of its own.
     JNI(env, JNI_CALL_VOID, void, void *, void *, ...)(env, surface, surface_release);
     return object;
+}
+
+// Surface.copyFrom(control), which only a drag's shadow and its like use: on a phone SurfaceFlinger shows
+// what is drawn there. The desktop draws its own icon for a drag, so one surface for all of them takes the
+// drawing and shows it nowhere. Libgui would follow the control into an object that is not there.
+static long surface_of_control(java env, UNUSED void *class, long had, UNUSED long control) {
+    static struct layer nowhere = {.nowhere = 1};  // used by the main thread alone
+    if (nowhere.window == NULL) nowhere.window = kd_window_open(1, 1, show, &nowhere);
+    return nowhere.window == NULL ? 0 : surface_of_queue(env, NULL, had, &nowhere);
 }
 
 static unsigned char is_same(UNUSED java env, UNUSED void *class, struct layer *layer, void *control) {
@@ -337,6 +351,7 @@ static const struct native_method methods[] = {
 // not wait for SurfaceFlinger's word on when each picture was shown.
 static const struct native_method surface_methods[] = {
     METHOD("nativeGetFromBlastBufferQueue", "(JJ)J", surface_of_queue),
+    METHOD("nativeGetFromSurfaceControl", "(JJ)J", surface_of_control),
 };
 
 static const struct native_method renderer_methods[] = {

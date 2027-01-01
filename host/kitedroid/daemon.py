@@ -39,13 +39,14 @@ gi.require_version("Graphene", "1.0")
 with contextlib.suppress(ValueError):
     gi.require_version("GdkX11", "4.0")
     from gi.repository import GdkX11  # noqa: F401
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from . import (
     box,
     certificates,
     children,
     client,
+    clipboard,
     connectivity,
     hostlibs,
     icons,
@@ -68,10 +69,12 @@ from .door.files import OWN, Chooser, Files, Pick
 from .door.store import Store
 from .door.trash import Wastebasket
 from .door.worker import Worker
+from .drag import Drag
 from .library import Library, package_files
 from .messages import (
     BadMessage,
     ChildRequest,
+    ClipRequest,
     FileRequest,
     Hello,
     Message,
@@ -180,6 +183,7 @@ class App:
         self.path, self.app_id, self.title, self.gone = path, app_id, title, gone
         self.connection: Connection | None = None
         self.window: AppWindow | None = None
+        self.drag: Drag | None = None
         self.files: Files | None = None
         self.desktop: Generic | None = None
         self.permissions: permissions.Permissions | None = None
@@ -220,6 +224,13 @@ class App:
         self.files.later = _later
         copies = opening.Copies(outgoing or folder.parent / "outgoing")
         self.outward = Outward(copies, self.files.run, self.desktop, self._share)
+        self.clipboard = clipboard.Clipboard(
+            self._focused,
+            self.files.run,
+            self.files,
+            copies,
+            lambda: Gdk.Display.get_default().get_clipboard(),
+        )
         # Which of the person's folders, decided once: a running app keeps what it began with.
         kept = folder / "settings.json"
         allowed = settings.load(kept)
@@ -241,6 +252,9 @@ class App:
             media.Shown(path, f"{androids[kind]}/{os.path.basename(path)}", True)
             for kind, path in own.items()
         ]
+
+    def _focused(self) -> bool:
+        return bool(self.window) and self.window.window.is_active()
 
     def targets(self, shared: Shared) -> list[tuple[str, str]]:
         """The installed apps that take what is shared; only the helper knows any."""
@@ -372,12 +386,23 @@ class App:
             then("", lambda: None)
 
     def open_window(self, token: str = "") -> AppWindow:
-        return AppWindow(self.app_id, self.title, self._send, self._shut, self._drop, self.theme, token)
+        window = AppWindow(self.app_id, self.title, self._send, self._shut, self._drop, self.theme, token)
+        if self.files:
+            self.drag = Drag(window, self.clipboard, self._tell)
+        return window
+
+    def _tell(self, event: dict, handle: int | None = None) -> None:
+        """An event that may carry a file."""
+        if self.welcomed:
+            self._reply(event, handle)
+        elif handle is not None:
+            os.close(handle)
 
     def _send(self, message: dict) -> None:
         if self.files and _pressed(message):
             self.files.touched()
             self.outward.pressed()
+            self.clipboard.pressed()
         # Nothing before the answer to `hello`.
         if self.welcomed and self.connection:
             self.connection.send(message)
@@ -405,6 +430,8 @@ class App:
                 self.files.handle(message, self._reply)
             else:
                 self._reply({"id": message.id, "ok": False, "why": "no files here", "errno": 0}, None)
+        elif isinstance(message, ClipRequest):
+            self._clip(message)
         elif isinstance(message, OutwardRequest):
             if self.files:
                 self.outward.take(message, lambda answer: self._reply(answer, None))
@@ -417,6 +444,19 @@ class App:
             self.window.take(message)
             if isinstance(message, Present):
                 self.drawn()
+
+    def _clip(self, request: ClipRequest) -> None:
+        if not self.drag:
+            request.close()
+            self._reply({"id": request.id, "ok": False, "why": "no files here"}, None)
+        elif request.do != "drag-start":
+            self.clipboard.take(request, self._reply)
+        else:
+
+            def answer(why: str) -> None:
+                self._reply({"id": request.id, "ok": not why, **({"why": why} if why else {})}, None)
+
+            self.drag.start(request, answer)
 
     def _permit(self, request: PermitRequest) -> None:
         def answer(places: list[str]) -> None:

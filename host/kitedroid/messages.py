@@ -143,6 +143,23 @@ class OutwardRequest(Message):
     named: tuple[tuple[str, str], ...] = ()
 
 
+# The clipboard and a drag out of the app (clipboard.py, drag.py).
+CLIPS = ("clip-set", "clip-get", "clip-peek", "clip-clear", "drag-start")
+
+
+@dataclass
+class ClipRequest(Message):
+    """With `words`, the first of `files` holds text and rich text; `named` tells of the others. `outside` is
+    a drag that may leave the app."""
+
+    id: int
+    do: str
+    words: bool = False
+    sensitive: bool = False
+    outside: bool = False
+    named: tuple[tuple[str, str], ...] = ()
+
+
 @dataclass
 class PermitRequest(Message):
     """The app wants the person asked for some of their folders."""
@@ -522,6 +539,21 @@ def _outward(number: int, do: str, about: dict, waiting: deque[int]) -> OutwardR
     return request
 
 
+def _clip(number: int, do: str, about: dict, waiting: deque[int]) -> ClipRequest:
+    request = ClipRequest(number, do)
+    if do not in ("clip-set", "drag-start"):
+        return request
+    request.words, request.sensitive = _yes(about, "words"), _yes(about, "sensitive")
+    request.outside = _yes(about, "outside")
+    named = _list(about, "files", 0, FILES_AT_MOST - 1)
+    request.named = tuple((_text(one, "name", ""), _text(one, "mime", "")) for one in named)
+    count = len(named) + request.words
+    if count > len(waiting):
+        raise BadMessage(f"{do} came without its files")
+    request.files = tuple(waiting.popleft() for _ in range(count))
+    return request
+
+
 def parse(line: bytes, waiting: deque[int]) -> Message | None:
     """The message in this line, with its files taken from `waiting`. None for an event we do not know."""
     if len(line) > LINE_AT_MOST:
@@ -543,6 +575,8 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             return ChildRequest(number)
         if do in OUTWARD:
             return _outward(number, do, about, waiting)
+        if do in CLIPS:
+            return _clip(number, do, about, waiting)
         if do == "permit":
             what = about.get("what")
             if not isinstance(what, list) or not 1 <= len(what) <= len(PERMIT_KINDS):

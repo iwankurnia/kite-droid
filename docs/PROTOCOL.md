@@ -115,6 +115,20 @@ The answer is `ok`, or `why` not. Each is done only after a press by the person 
 
 Event to the app `open`: `uri`, or `files` (as `pick` answers them), with `send`, `text` and `subject` where it was shared. It comes once the app has shown something. The app may write a file only if the person opened it with the app and its manifest says it edits that type.
 
+## Copy, paste, drag and drop (M4.6)
+
+| `do` | Fields | Files to the desktop | Answer |
+|---|---|---|---|
+| `clip-set` | `words`, `sensitive`, `files:[{name,mime}]` | up to 16: with `words`, first a file of JSON `{text,html}`, then one per entry | `ok`; refused without the keyboard or a press in the last 5 s |
+| `clip-peek` | | | `mimes`, `mine`, `sensitive`; nothing is read |
+| `clip-get` | | | `mine`, or `files` (as `pick` answers them), `sensitive` and, with `file: true`, a file of JSON `{text,html}` |
+| `clip-clear` | | | empties the clipboard only if what is there is still the app's |
+| `drag-start` | as `clip-set`, and `outside` | as `clip-set`, none unless `outside` | `ok`; only while a button or finger is down |
+
+`clip-peek` and `clip-get` are refused without the keyboard. Nothing says that the clipboard changed.
+
+Event to the app `drag`: `step` (`enter`, `move`, `leave`, `drop`, `ended`), `x`, `y`, `mine` (the app's own drag), `mimes`; `drop` of somebody else's drag carries what `clip-get` answers, `ended` says `dropped`.
+
 ## Sound out (M5)
 
 | Request | Fields | Answer |

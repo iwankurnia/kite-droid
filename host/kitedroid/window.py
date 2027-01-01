@@ -47,6 +47,8 @@ class AppWindow:
         self.fingers = keys.Fingers()
         self.pointer = (0.0, 0.0)
         self.button = 1
+        # The device that holds a button or a finger down in the window now, which a drag needs.
+        self.holding: Gdk.Device | None = None
         self.pressed: set[int] = set()
         self.told: dict | None = None
         self.when_placed: list[Callable[[dict], None]] = []
@@ -65,6 +67,14 @@ class AppWindow:
         theme.listeners.append(self._themed)
         self.activate(token)
         self.layers.grab_focus()
+
+    def held_down(self) -> Gdk.Device | None:
+        return self.holding if self.fingers.down else None
+
+    def let_go(self) -> None:
+        """Takes the app's touch away, as Android does when a drag begins."""
+        if said := self.fingers.cancel():
+            self.send(said | {"time": 0, "source": "touch"})
 
     def activate(self, token: str = "") -> None:
         """Brings the window forward. `token` is the desktop's word that the person asked for it."""
@@ -279,6 +289,8 @@ class AppWindow:
         event = controller.get_current_event()
         kind = event.get_event_type()
         found, x, y = event.get_position()
+        if kind in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.TOUCH_BEGIN):
+            self.holding = event.get_device()
         if kind == Gdk.EventType.TOUCH_CANCEL or kind == Gdk.EventType.GRAB_BROKEN:
             self._touch(self.fingers.cancel(), "touch", event)
             return False

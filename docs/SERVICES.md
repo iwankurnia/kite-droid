@@ -21,7 +21,8 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | locale | `get*Locales` | the desktop's languages | null crash |
 | user | `isUserUnlocked`, `isUserRunning` and the like | true | Telegram waits for the phone to be unlocked |
 | storage | `getVolumeList` | one mounted volume, `/data/media/0` | null crash in pickers and players |
-| clipboard | get, set, clear, has | M4.6 | |
+| clipboard | `getPrimaryClip`, its description, `set`, `clear`, `has`, listeners | asked of the desktop's side each time (`files/Clips`); listeners hear of the app's own changes alone | copy and paste do nothing |
+| window session (drag) | `performDrag`, `reportDropResult` | a drag of the desktop's (`window/Dragging`); the shadow's surface leads nowhere (T134) | a long press that drags ends the app |
 | package manager | the app's own package, activities, services, providers, receivers from its manifest; `queryIntentActivities`, `resolveIntent`, `queryIntentServices` (found, not run: M7); `getInstallSourceInfo`; `getPackagesForUid`; `checkPermission`, `checkSignatures`; `hasSystemFeature` | from the parsed package; features **honestly**; no other package exists | F-Droid, Firebase and share menus stop |
 | permission requests for pictures, videos, music | asked of the person over the link (`permit`), then answered to the screen that asked; every other request is answered at once | only these have a question so far (M6) | galleries and players stay empty |
 | content service | register, unregister, notify: kept in the app's process | there is one app | a new file is not seen until a restart |

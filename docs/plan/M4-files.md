@@ -119,7 +119,7 @@ Proof: Outside.java, Manager.java (`startActivity`)
 **Done when** a link in the test app opens in the (made-up) browser; a text file opened with Markor from the desktop is edited in place; two installed test apps share a picture.
 
 ## M4.6 Copy, paste, drag and drop
-Status: open
+Status: done
 Needs: M2.8, M4.3
 Model: Sonnet
 Proof: Answers.java (`IClipboard`)

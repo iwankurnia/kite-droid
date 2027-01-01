@@ -27,6 +27,7 @@ public final class WindowSession {
     /** In the order they came. */
     private final List<AppWindow> windows = new ArrayList<>();
     private final Focus focus = new Focus(this::focused);
+    private final Dragging dragging = new Dragging(this);
     /** Whether the desktop's window has the keyboard. */
     private boolean active = true;
     private Runnable changed = () -> {};
@@ -166,6 +167,10 @@ public final class WindowSession {
                 .map(window -> new Shown(window.window, new Rect(window.frame), window.asked.flags,
                         window.asked.dimAmount))
                 .toList();
+    }
+
+    public Dragging dragging() {
+        return dragging;
     }
 
     synchronized IWindow focused() {
