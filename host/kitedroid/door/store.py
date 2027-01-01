@@ -6,6 +6,7 @@ The file lies beside the app's data, not in it: the box never shows it, as it ho
 import json
 import os
 import sys
+import threading
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -38,6 +39,8 @@ def _fits(kind: type, about: object) -> bool:
 class Store:
     def __init__(self, file: Path) -> None:
         self.file = file
+        # The app's file thread and the settings window both change it.
+        self.lock = threading.RLock()
         # Oldest first.
         self.kept: dict[str, Entry] = {}
         self.made: dict[str, Made] = {}
@@ -59,17 +62,30 @@ class Store:
             print(f"kite-droidd: {file} cannot be read, so nothing of it counts: {error}", file=sys.stderr)
 
     def keep(self, key: str, entry: Entry) -> None:
-        self.kept.pop(key, None)
-        self.kept[key] = entry
-        while len(self.kept) > KEPT_AT_MOST:
-            del self.kept[next(iter(self.kept))]
-        self.save()
+        with self.lock:
+            self.kept.pop(key, None)
+            self.kept[key] = entry
+            while len(self.kept) > KEPT_AT_MOST:
+                del self.kept[next(iter(self.kept))]
+            self.save()
 
     def drop(self, key: str) -> None:
-        if self.kept.pop(key, None):
+        with self.lock:
+            if self.kept.pop(key, None):
+                self.save()
+
+    def forget_all(self) -> None:
+        """Every file and folder that the person once picked for the app."""
+        with self.lock:
+            self.kept.clear()
+            self.last = ""
             self.save()
 
     def save(self) -> None:
+        with self.lock:
+            self._save()
+
+    def _save(self) -> None:
         found = {
             "last": self.last,
             "kept": {key: asdict(entry) for key, entry in self.kept.items()},

@@ -202,3 +202,5 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T134 A drag's shadow is drawn into a surface made from a `SurfaceControl`**, which libgui follows into an object that is not there: the app dies at the long press. `layers.c` gives `Surface.copyFrom(control)` one surface that leads nowhere.
 - **T135 The Android we run differs from the `android.jar` we compile against:** `DragEvent.obtain` takes two numbers more, `IWindowSession.performDrag` one. Both the jar (`test_api`) and the image (`ApiCheck`) check `Hidden` members, so use only what both have.
 - **T136 A program takes the clipboard only just after a click of its own** on the hidden desktop: one that sets it when its window gets the keyboard is ignored without a word (`tests/desk/clip_program.py`).
+- **T137 A window without focus is drawn so faint** (GTK's backdrop) that the desk tests cannot read its buttons: focus it first. The screen is also only as tall as `Desk(size=...)` says.
+- **T138 A screen reader's name can be checked only with `GTK_A11Y=test`**: without it `test_accessible_has_property` says no to everything.

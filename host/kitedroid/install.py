@@ -103,7 +103,7 @@ def _install(file, library, toolbox, confirm, menu, work: Path) -> str | None:
         library.clean()
         judged = library.current(app.package)
         old = library.info(app.package) if judged else None
-        signer = _check_update(old, app)
+        signer = _check_kept(library, app) or _check_update(old, app)
     summary = Summary(
         app.package,
         said.app.label or app.package,
@@ -126,16 +126,21 @@ def _install(file, library, toolbox, confirm, menu, work: Path) -> str | None:
     _compile(toolbox, app.package, made, work)
     info = _write_info(made, summary, said, base, toolbox)
     _write_icons(out, made)
-    _take_over(library, app.package, judged, made, menu, info)
+    _take_over(library, app.package, judged, made, menu, info, app)
     return app.package
 
 
-def _take_over(library, app: str, judged: Path | None, made: Path, menu, info: dict) -> None:
+def _take_over(
+    library, app: str, judged: Path | None, made: Path, menu, info: dict, part: inspected.Part | None = None
+) -> None:
     # Before the lock: the disk may take long, and the helper with all its windows may be waiting.
     sync_tree(made)
     with library.locked():
         if library.current(app) != judged:
             raise Changed(f"{app} was changed while this was being installed. Try again.")
+        if part:
+            # Again: its data may have been kept while the person was being asked.
+            _check_kept(library, part)
         library.add(app, made)
         if menu:
             links = settings.load(library.folder(app) / "settings.json")["links"]
@@ -201,6 +206,26 @@ def _check_parts(said: inspected.Said, chosen: list[int]) -> None:
                 " does not have yet (M12)."
             )
         raise Problem("this app has no code for this computer's processor (64-bit x86)")
+
+
+def _check_kept(library: Library, app: inspected.Part) -> str | None:
+    """Data that was kept when an app was uninstalled goes to the same signer only (or to a key that it handed
+    on to). None where there is no such data."""
+    data = library.folder(app.package) / "data"
+    if library.current(app.package) is not None or not data.exists():
+        return None
+    try:
+        # Without a record nobody can say whose the data is, and then no package gets it.
+        if (record := library.kept_data(app.package)) is None:
+            raise Problem("unknown signer")
+        _check_update(record, app)
+    except Problem:
+        raise Problem(
+            "data was kept of an app with this id that somebody else signed, or of a newer version, and this"
+            f" package does not get it. `kite-droid remove {app.package}` deletes that data; then this can be"
+            " installed."
+        ) from None
+    return "the same as before, which gets the data that was kept"
 
 
 def _check_update(old: dict | None, app: inspected.Part) -> str:

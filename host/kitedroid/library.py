@@ -5,6 +5,7 @@ swapped in one step, so that whenever the program is killed there is either the 
     apps/<id>/current            -> versions/<name>
     apps/<id>/previous           -> the last one that started, while the current one has not
     apps/<id>/data/              the app's own files
+    apps/<id>/kept_data.json     who signed the app, where it was uninstalled and its data kept
 """
 
 import contextlib
@@ -12,14 +13,17 @@ import fcntl
 import json
 import os
 import secrets
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
+from .door.store import Store
 from .paths import Problem, check_app_id
 
 INCOMING = ".incoming"
 STARTED = "started"
 RUNNING = "running"
+DATA = "data"
+KEPT = "kept_data.json"
 
 
 def _open_folder(name: str | Path, inside: int | None = None) -> int | None:
@@ -88,6 +92,13 @@ def _in_use(path: Path, kind: int = os.O_RDONLY | os.O_DIRECTORY) -> bool:
     finally:
         os.close(held)
     return False
+
+
+def _unlock(folder: str, inside: int) -> None:
+    """Gives us back our rights to a folder. A link is left as it is."""
+    held = _open_folder(folder, inside)
+    if held is not None:
+        os.close(held)
 
 
 def sync(path: Path) -> None:
@@ -190,6 +201,45 @@ class Library:
                 (app / "versions").rmdir()
                 app.rmdir()
 
+    def kept_data(self, app: str) -> dict | None:
+        """Who signed the app whose data was kept, or None where that cannot be told."""
+        try:
+            return json.loads((self.folder(app) / KEPT).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def discard(self, app: str, names: Iterable[str]) -> None:
+        """Deletes folders of an app that does not run, such as `data`. Each is first moved out of the app in
+        one step: a deletion that is cut short leaves the folder whole or gone, and `clean` ends the work."""
+        with self.incoming() as work, self.locked():
+            self._check_idle(app)
+            for number, name in enumerate(names):
+                self._move_out(app, name, work / str(number))
+
+    def _move_out(self, app: str, name: str, target: Path) -> None:
+        """Goes down by open folders: a link on the way would lead to somebody else's folder."""
+        *way, last = Path(name).parts
+        inside = os.open(self.folder(app), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for step in way:
+                # An app can take our rights away from the folders that it writes.
+                inner = _open_folder(step, inside)
+                if inner is None:
+                    return
+                os.close(inside)
+                inside = inner
+            _unlock(last, inside)
+            os.rename(last, target, src_dir_fd=inside)
+            os.fsync(inside)
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(inside)
+
+    def _check_idle(self, app: str) -> None:
+        if _in_use(self.folder(app) / RUNNING, os.O_RDONLY):
+            raise StillRunning(f"{app} is running. `kite-droid stop {app}` ends it.")
+
     def add(self, app: str, made: Path) -> None:
         """Takes the folder `made` as the app's new version. Call `sync_tree` for it first, and this with the
         lock held."""
@@ -204,6 +254,7 @@ class Library:
         if current and (current / STARTED).exists():
             self._point(folder / "previous", current)
         self._point(folder / "current", versions / name)
+        (folder / KEPT).unlink(missing_ok=True)
         self.clean()
 
     def _point(self, link: Path, target: Path) -> None:
@@ -230,12 +281,13 @@ class Library:
             self.clean()
 
     def remove(self, app: str, also: Callable[[], None] = lambda: None) -> None:
-        """The app and its data. `also` runs under the same lock, so that no install comes in between."""
+        """The app and its data, or the data that was kept of it. `also` runs under the same lock, so that no
+        install comes in between."""
         with self.locked():
-            if self.current(app) is None:
+            kept = any((self.folder(app) / one).exists() for one in (KEPT, DATA))
+            if self.current(app) is None and not kept:
                 raise self._missing(app)
-            if _in_use(self.folder(app) / RUNNING, os.O_RDONLY):
-                raise StillRunning(f"{app} is running. `kite-droid stop {app}` ends it.")
+            self._check_idle(app)
             trash = self.apps / INCOMING / secrets.token_hex(8)
             trash.parent.mkdir(exist_ok=True, mode=0o700)
             self.folder(app).rename(trash)
@@ -248,6 +300,27 @@ class Library:
             erase(trash)
         finally:
             os.close(held)
+
+    def keep_data(self, app: str, also: Callable[[], None] = lambda: None) -> None:
+        """Removes the app and leaves its data, for the same signer to find again. What the person had allowed
+        it goes: a later install asks anew."""
+        with self.locked():
+            info = self.info(app)
+            self._check_idle(app)
+            folder = self.folder(app)
+            record = {name: info[name] for name in ("label", "signers", "version_code")}
+            new = folder / f"{KEPT}.new"
+            new.write_text(json.dumps(record), encoding="utf-8")
+            sync(new)
+            new.replace(folder / KEPT)
+            (folder / "settings.json").unlink(missing_ok=True)
+            if (folder / "kept.json").exists():
+                Store(folder / "kept.json").forget_all()
+            # The one step that makes the app not installed.
+            (folder / "current").unlink()
+            sync(folder)
+            also()
+            self.clean()
 
 
 def package_files(version: Path) -> dict[str, Path]:

@@ -53,6 +53,7 @@ from . import (
     incoming,
     life,
     logs,
+    manage,
     messages,
     names,
     network,
@@ -64,6 +65,7 @@ from . import (
 )
 from .backends.generic import Generic
 from .connection import READ_LAST, Connection, Descriptor
+from .desktop_entry import Menu
 from .door import media, opening
 from .door.files import OWN, Chooser, Files, Pick
 from .door.store import Store
@@ -89,6 +91,7 @@ from .paths import Problem, check_app_id
 from .portal import Portal
 from .theme import Theme
 from .toolbox import Parts
+from .ui import app_settings
 from .window import AppWindow
 
 IDLE_SECONDS = 10
@@ -223,7 +226,9 @@ class App:
         self.files = files_for(folder, label, self.desktop.choose_files)
         self.files.later = _later
         copies = opening.Copies(outgoing or folder.parent / "outgoing")
-        self.outward = Outward(copies, self.files.run, self.desktop, self._share)
+        self.outward = Outward(
+            copies, self.files.run, self.desktop, self._share, settings=self._settings_window
+        )
         self.clipboard = clipboard.Clipboard(
             self._focused,
             self.files.run,
@@ -252,6 +257,10 @@ class App:
             media.Shown(path, f"{androids[kind]}/{os.path.basename(path)}", True)
             for kind, path in own.items()
         ]
+
+    def _settings_window(self) -> bool:
+        """Only an installed app has one."""
+        return False
 
     def _focused(self) -> bool:
         return bool(self.window) and self.window.window.is_active()
@@ -714,6 +723,10 @@ class Installed(App):
             return
         self.connection.send({"id": number, "ok": True, "file": True}, end)
 
+    def _settings_window(self) -> bool:
+        self.helper.show_settings(self.app)
+        return True
+
     def restart(self) -> Callable[[], None] | None:
         def again() -> None:
             if self.closing or not self.connection:
@@ -767,7 +780,10 @@ class Installed(App):
             if not said.get("ok"):
                 print(f"kite-droidd: {app} did not take it: {said.get('why')}", file=sys.stderr, flush=True)
 
-        self.helper.run(app, "", answer, item)
+        try:
+            self.helper.run(app, "", answer, item)
+        except Problem as problem:
+            answer({"why": str(problem)})
 
     def hand_over(self, item: incoming.Item) -> None:
         """A link, files or text for the app: once it shows something, so that they lie on top of it."""
@@ -1067,6 +1083,11 @@ class Helper:
         self.rules = ""
         self.theme = Theme()
         self.apps: dict[str, Installed] = {}
+        # The settings windows by their apps, and the apps of which something is being deleted.
+        self.windows: dict[str, app_settings.AppSettings] = {}
+        self.busy: set[str] = set()
+        # The apps' entries in the desktop's menu, beside their folder.
+        self.menu = Menu(library.apps.parent.parent)
         self.idle = 0
         self.outgoing = log_folder.parent / "outgoing"
         opening.Copies(self.outgoing).sweep()
@@ -1076,10 +1097,11 @@ class Helper:
 
     def _rest(self) -> None:
         """Starts the count towards the end where nothing runs, and stops it where something does."""
-        if self.idle and self.apps:
+        needed = bool(self.apps or self.windows or self.busy)
+        if self.idle and needed:
             GLib.source_remove(self.idle)
             self.idle = 0
-        elif not self.apps and not self.idle:
+        elif not needed and not self.idle:
             self.idle = GLib.timeout_add_seconds(IDLE_SECONDS, lambda: self.loop.quit() or False)
 
     def allows_network(self, app: str) -> bool:
@@ -1150,6 +1172,12 @@ class Helper:
                     app.stop(request.get("now") is True, answer)
                 else:
                     answer({"ok": True})
+            elif what == "settings":
+                self.library.info(name)
+                token = request.get("token")
+                token = token if isinstance(token, str) and token.isprintable() else ""
+                self.show_settings(name, token[: client.TOKEN_AT_MOST])
+                answer({"ok": True})
             elif what == "run":
                 token = request.get("token")
                 token = token if isinstance(token, str) and token.isprintable() else ""
@@ -1164,6 +1192,67 @@ class Helper:
             answer({"ok": False, "why": f"the helper failed: {error!r}. Its log is in the state folder."})
         finally:
             self._rest()
+
+    # --- the settings windows (ui/app_settings.py) ---
+
+    def show_settings(self, app: str, token: str = "") -> None:
+        if window := self.windows.get(app):
+            window.present(token)
+            return
+        window = self.windows[app] = app_settings.AppSettings(self, app, icons.name_of(app))
+        window.present(token)
+        self._rest()
+
+    def settings_closed(self, app: str) -> None:
+        self.windows.pop(app, None)
+        self._rest()
+
+    def running(self, app: str) -> bool:
+        return app in self.apps
+
+    def end_app(self, app: str, now: bool, then: Callable[[], None]) -> None:
+        """`then` is called when nothing of the app is left."""
+        if running := self.apps.get(app):
+            running.stop(now, lambda _: then())
+        else:
+            then()
+
+    def restart_app(self, app: str) -> None:
+        if (running := self.apps.get(app)) and (again := running.restart()):
+            again()
+
+    def hold_app(self, app: str) -> bool:
+        """While something of it is deleted, it is not started. False where something is being deleted
+        already."""
+        if app in self.busy:
+            return False
+        self.busy.add(app)
+        self._rest()
+        return True
+
+    def release_app(self, app: str) -> None:
+        self.busy.discard(app)
+        self._rest()
+
+    def change_setting(self, app: str, name: str, word: str) -> None:
+        manage.set_for_app(self.library, self.menu, app, name, word)
+
+    def forget_files(self, app: str, keys: list[str] | None) -> None:
+        """`keys` of picked files, or all of them. A running app loses them at once."""
+        if (running := self.apps.get(app)) and running.files:
+            running.files.forget(keys)
+            return
+        store = manage.picked(self.library, app)
+        if keys is None:
+            if store.file.exists():
+                store.forget_all()
+        else:
+            for key in keys:
+                store.drop(key)
+
+    def uninstall(self, app: str, keep_data: bool) -> None:
+        """Called in a thread of the window's."""
+        manage.uninstall(self.library, self.menu, self.logs, app, keep_data)
 
     def _item(self, app: str, request: dict) -> incoming.Item | None:
         """What `kite-droid` wants the app to be given, checked again: any program of the person's can talk
@@ -1184,6 +1273,8 @@ class Helper:
     def run(
         self, name: str, token: str, answer: Callable[[dict], None], item: incoming.Item | None = None
     ) -> None:
+        if name in self.busy:
+            raise Problem("Something of this app is being deleted. Start it again in a moment.")
         app = self.apps.get(name)
         if app and app.closing:
             # It is saving what it has: started anew once it has gone.
@@ -1200,6 +1291,8 @@ class Helper:
         app.ask(answer)
 
     def end(self) -> None:
+        for window in list(self.windows.values()):
+            window.close()
         for app in list(self.apps.values()):
             app.end()
         if self.monitor:

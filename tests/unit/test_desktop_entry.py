@@ -31,7 +31,11 @@ def info(label: str, **more) -> dict:
 
 
 def keys(text: str) -> dict[str, str]:
-    lines = text.splitlines()
+    """The main group's; after it comes the one action, which holds nothing of the package's."""
+    main, _, action = text.partition("\n\n")
+    settings = ["[Desktop Action settings]", "Name=Settings", f"Exec=kite-droid settings {APP}"]
+    assert action.splitlines() == settings
+    lines = main.splitlines()
     assert lines[0] == "[Desktop Entry]"
     pairs = [line.split("=", 1) for line in lines[1:]]
     assert len({key for key, _ in pairs}) == len(pairs), "a key twice"

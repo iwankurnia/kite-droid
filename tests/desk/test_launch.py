@@ -303,6 +303,19 @@ def running_app(**parts) -> daemon.Installed:
     return app
 
 
+def test_while_something_is_deleted_nothing_starts_and_no_second_deletion():
+    helper = daemon.Helper.__new__(daemon.Helper)
+    helper.busy, helper.apps, helper._rest = set(), {}, mock.Mock()
+    assert helper.hold_app(APP) and not helper.hold_app(APP)
+    with mock.patch.object(daemon, "Installed") as started:
+        with pytest.raises(daemon.Problem, match="being deleted"):
+            helper.run(APP, "", mock.Mock())
+        assert not started.called
+        helper.release_app(APP)
+        helper.run(APP, "", mock.Mock())
+        assert started.called
+
+
 def test_a_stop_calls_off_the_start_that_waits_for_the_end():
     started, answers = mock.Mock(), []
     app = running_app(closing=True, after=[(started, answers.append)])

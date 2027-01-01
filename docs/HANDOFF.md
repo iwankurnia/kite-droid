@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M3 and M4.1 to M4.6 are built** (one real app waits for M7.3); **M4.7 is next.** M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M4 are built** (one real app waits for M7.3); **M6.1 is next.** M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -15,6 +15,7 @@
 - Android's side (`runtime/java/org/kitedroid/files/`): open, save, choose folder, get content and photo pickers; a documents provider over the keys; kept addresses over restarts; thumbnails the desktop already has.
 - The person's folders (`door/media.py`, `files/MediaShelf.java`): an app that requests pictures, videos or music has the person asked (`permissions.py`), and `kite-droid settings pictures on APP` (also `videos`, `music`, `documents`, `downloads`) switches them by hand; seen from the next start: as `/sdcard` and as MediaStore, new files without a restart. An app saves its own into `Pictures/<name>` and `DownloadManager` into `Downloads/<name>` without a switch.
 - Links and files leave an app after a press (`outward.py`, `door/opening.py`, `screens/Outside.java`), sharing has its own window (`share.py`), and the desktop opens files and links with an app (`incoming.py`, `kite-droid run ID FILE...`, `MimeType=` in the entry; `kite-droid settings links on APP` offers it for its links). Markor edits a file of the desktop's in place, once it has the storage permission (`settings documents on`).
+- A settings window for each app (`ui/app_settings.py`, `manage.py`): from its menu entry, `kite-droid settings ID`, or Android's app settings after a press. Folders and picked files taken back, network and links, sizes, clearing cache or data, uninstalling with or without the data (kept data goes to the same signer only; `kite-droid remove ID` deletes it).
 - Copy, paste, drag and drop both ways (`clipboard.py`, `drag.py`, `files/Clips.java`, `window/Dragging.java`), decided on the desktop's side: nothing in the background. Apps that ask who would open a link or take a share are told "Desktop".
 - What is made on the computer (`setup.py`): once, anew after an update of Android's parts, each app's code then at its next start. A window with Cancel after 2 s.
 
@@ -32,10 +33,12 @@
 - A `SurfaceView` on top of its window with `setAlpha` below 1 is drawn solid. The cursor's place is exact only in Android's own text fields.
 - A screen paused under a see-through one takes a new size only when on top again. Back at the first screen sends `background`.
 
-## For the next steps of M4
+## Left open in M4
 
 - A refused `pick` is `cancelled` or an error with `errno`: Android's pickers answer "nothing chosen" to both.
-- M4.5 and M6 add to `backends/base.py`; `portal.Portal` is per app and answers later.
+- The settings window has no camera, microphone, notification or background controls: M6 and M7 add them. Data kept at uninstall is shown nowhere (`list` leaves it out).
+- Never seen on a real desktop: the settings window, its menu entry action, a screen reader.
+- M6 adds to `backends/base.py`; `portal.Portal` is per app and answers later.
 - A picker is a screen without an activity (`Screen.outside`): the caller is paused, not stopped. Where its asker finishes, it goes too, but the desktop's window stays until answered (no request takes it away); a further `pick` gets `EBUSY`.
 - `UriTable` is the app's own side of grants: it protects nothing, the door does.
 - Every file handed over costs one `bwrap` (3.5 ms in the test container), in the app's file thread. The person's shown folders are opened in the box and cost none: 1,000 pictures were indexed in 64 ms, and Gallery showed them 0.9 s after its first screen.
@@ -115,7 +118,7 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2026-12-31** M3.1: `host/kite-droid`, `cli.py`, `paths.py`, `settings.py`, `doctor.py`, `doctor_check.py`. A portal without a desktop backend offers none of the interfaces we use, so `doctor` tells "no service" from "offers none".
 - **2027-01-01** M3.2: the box. 37 checks from inside. Each way out was also tried with its protection taken away, and then worked; only the lists of devices and `/sys` files, the empty network and the user, process, network and mount spaces' numbers were compared without that. Eleven real apps start in it; nothing had to be allowed for one app alone. The start grew by 46 ms, about a third of it from showing 88 files of the desktop's libraries one by one. Text recognition now gets one thread in tests (`tests/conftest.py`): its own threads had made a desktop test run out of time twice.
 - **2027-01-01** M3.3: installing. The ten real apps and our own install in boxes; a broken, changed, unsigned, foreign, older or ARM-only package, a full disk and a killed installer leave the old version starting. M2.7 stays open: the map view needs a download.
-- **2027-01-01** M3.7: web pages in apps, drawn in a second box; nine desktop tests on a computer of their own. The web view asked a Google server about a page's form; refused by name. Surprises: T116 to T119. Waits for review.
+- **2027-01-01** M3.7: web pages in apps, drawn in a second box; nine desktop tests on a computer of their own. The web view asked a Google server about a page's form; refused by name. Surprises: T116 to T119.
 - **2027-01-01** M4.2: the desktop's file window. The GTK one answers "other" when closed by its title bar (T122), so after any end without a choice the next window waits for a press in the app. All of the home folder cannot be given: it holds the apps' data.
 - **2027-01-01** M4.3: Android's pickers and the provider. A pick after a restart hung the link's own reader (T124). KeePassDX and Markor stop at services and `/sdcard`.
 - **2027-01-01** M4.1: the door. A descriptor opened for reading could be turned into one that writes, from inside a real box too (T121). The protocol gained `next` for long lists, `left` for many picks and `errno`.
@@ -123,3 +126,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M4.4: the person's folders, MediaStore and downloads. Gallery, Music and Markor do what the step asks. T127 to T130. Writable files now come on a mount of their own too: their descriptors named the real path. Then, on the starting session's word, the question for pictures, videos and music (`permit`, `permissions.py`). `kd test lint` also reads `.worktrees/`: with another session's worktree there, shellcheck, line length and home paths fail on its files.
 - **2027-01-01** M4.5: links, sharing, opening with other programs. The desktop lists programs by type from `mimeinfo.cache` (T131); Markor opens nothing without the storage permission, even a file handed to it (T132).
 - **2027-01-01** M4.6: copy, paste, drag and drop both ways, and an answer for apps that ask who opens a link or takes a share. A long drag's shadow ended the app (T134).
+- **2027-01-01** M4.7: the settings window, in the helper; `remove --keep-data`. Its desk tests install a new app of ours (`tests/apps/gadget`) and take about 2 minutes. T137, T138.

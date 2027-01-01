@@ -845,3 +845,11 @@ def test_a_thumbnail_of_a_name_with_signs_in_it(app, folder):
     (app.cache / "normal").mkdir(parents=True)
     (app.cache / "normal" / f"{name}.png").write_bytes(b"odd")
     assert app.ask("about", key=key, rel=odd.name)["file"]["thumb"]
+
+
+@pytest.mark.parametrize("keys", ["that one", "all"])
+def test_a_file_that_the_person_takes_back_is_refused_at_once(app, folder, keys):
+    key = folder[1]
+    assert app.ask("about", key=key, rel="a.txt")["ok"]
+    app.files.forget([key] if keys == "that one" else None)
+    assert not app.ask("about", key=key, rel="a.txt")["ok"]

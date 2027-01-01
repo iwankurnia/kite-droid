@@ -219,6 +219,14 @@ What comes in is only what the person chose: a file on the command line or from 
 
 The desktop's side decides (`clipboard.py`, `drag.py`), by what it saw itself. An app reads the clipboard, or learns what kinds are on it, only while its window has the keyboard, and nothing tells it of a change. It puts something there only in front and within 5 s of a press; one press can be used for several copies in that time. It empties only what is still its own. What leaves is words and read-only copies of files (`opening.Copies`, its kinds and sizes); a drag that is not marked global carries nothing out. What comes in is read only when asked or dropped: 1 MiB of words, 32 MiB of picture, 16 files, 3 s in all. Files become keys as opened ones do, with the same refusals, and cannot be written. Rich text is somebody else's words on both sides: an app that shows it should not trust it, and a desktop program that renders an app's can be led to load addresses in it. A clip marked secret carries `x-kde-passwordManagerHint`; a history that does not know the hint keeps it.
 
+## An app's settings and its deletion
+
+The window (`ui/app_settings.py`) is the helper's own, and an app can only ask for it: for itself, after a press (`outward.py`). Nothing has the keyboard when it appears, and each deletion asks first with Cancel focused.
+
+- An app is ended, and nothing of it left, before anything of it is deleted; it is not started meanwhile.
+- A folder to be deleted is first moved out of the app in one step, so a deletion that is cut short leaves it whole or gone. Erasing goes by open folders and never follows a link (`library.erase`); counting sizes does not either, and stops after 500,000 files.
+- Data kept at uninstall goes only to a package of the same signer, or of a key that this one handed on. With no readable record of the signer, nobody gets it.
+
 ## Installing a package
 
 A package file is hostile until proven otherwise.

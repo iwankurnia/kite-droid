@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.provider.Settings;
 import android.provider.OpenableColumns;
 import android.util.Log;
 import java.io.FileNotFoundException;
@@ -44,7 +45,7 @@ public final class Outside {
     public static final String PACKAGE = "org.kitedroid.outside";
 
     /** Whether such an intent would go out, for an app that asks before it offers a button. */
-    public static boolean would(Intent asked) {
+    public static boolean would(Intent asked, String ownPackage) {
         String action = asked.getAction();
         if (action == null || asked.getComponent() != null) {
             return false;
@@ -57,8 +58,15 @@ public final class Outside {
             case Intent.ACTION_VIEW, Intent.ACTION_SENDTO, Intent.ACTION_DIAL ->
                     scheme != null && SCHEMES.contains(scheme);
             case Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> true;
+            case Settings.ACTION_APPLICATION_DETAILS_SETTINGS -> ownSettings(data, ownPackage);
             default -> false;
         };
+    }
+
+    /** The settings of the app that asks, and of no other. */
+    private static boolean ownSettings(Uri data, String ownPackage) {
+        return data != null && "package".equals(data.getScheme())
+                && ownPackage.equals(data.getSchemeSpecificPart());
     }
 
     /** Whether this is one that goes out, which is then on its way. */
@@ -91,6 +99,14 @@ public final class Outside {
             }
             case Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 new Thread(() -> share(wanted), "outside").start();
+                return true;
+            }
+            case Settings.ACTION_APPLICATION_DETAILS_SETTINGS -> {
+                if (!ownSettings(data, ownPackage)) {
+                    return false;
+                }
+                // The desktop opens its window for the app that this connection is, after a press alone.
+                send(Message.request("open-settings"));
                 return true;
             }
             default -> {

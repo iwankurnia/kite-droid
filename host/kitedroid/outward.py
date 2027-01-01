@@ -1,6 +1,6 @@
-"""What one app has the desktop do: open an address or a file, or share something. The app's word is never
-enough: the person must have pressed something in the app's window in the last five seconds, and one press
-opens one thing."""
+"""What one app has the desktop do: open an address or a file, share something, or show its settings. The
+app's word is never enough: the person must have pressed something in the app's window in the last five
+seconds, and one press opens one thing."""
 
 import os
 import time
@@ -31,10 +31,13 @@ class Outward:
         desktop,
         share: Callable[[Shared], bool],
         clock: Callable[[], float] = time.monotonic,
+        settings: Callable[[], bool] = lambda: False,
     ) -> None:
         """`run` does a job in the app's own thread (door/worker.py). `desktop` opens addresses and files
-        (backends/base.py). `share` shows the share window, or says that one is open already."""
+        (backends/base.py). `share` shows the share window, or says that one is open already. `settings` shows
+        this app's settings window, where it has one."""
         self.copies, self.run, self.desktop, self.share, self.clock = copies, run, desktop, share, clock
+        self.settings = settings
         self.pressed_at: float | None = None
 
     def pressed(self) -> None:
@@ -53,6 +56,9 @@ class Outward:
         if not self._spend():
             request.close()
             answer("the person has not just pressed anything")
+        elif request.do == "open-settings":
+            request.close()
+            answer("" if self.settings() else "this app has no settings window")
         elif request.do == "open-uri":
             request.close()
             if uri := opening.address(request.uri):

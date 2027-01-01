@@ -107,6 +107,7 @@ The desktop side opens everything with `openat2` and `RESOLVE_BENEATH | RESOLVE_
 
 | Request | Fields | Files | What it does |
 |---|---|---|---|
+| `open-settings` | | | show this app's settings window (ui/app_settings.py); after a press alone |
 | `open-uri` | `uri` | | open an address with the desktop's program: http, https, mailto, tel and geo only |
 | `open-file` | `name`, `mime` | one | open a copy of the file with a program the person chooses |
 | `share` | `text`, `subject`, `files:[{name,mime}]` | up to 16 | show the share window |

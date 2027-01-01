@@ -207,7 +207,8 @@ def test_the_entry_takes_types_and_no_link_until_the_person_says_so():
     [types] = [line for line in written.splitlines() if line.startswith("MimeType=")]
     assert types == ("MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;text/plain;")
     assert [line for line in written.splitlines() if line.startswith("Exec")] == [
-        "Exec=kite-droid run org.a.b %U"
+        "Exec=kite-droid run org.a.b %U",
+        "Exec=kite-droid settings org.a.b",
     ]
     asked = desktop_entry.render("org.a.b", info, links=True)
     assert "x-scheme-handler/https;x-scheme-handler/mailto;" in asked and "evil" not in asked
@@ -253,3 +254,13 @@ def test_a_file_in_a_hidden_place_is_not_handed_over_unless_it_is_our_copy(tmp_p
     for name in (".bashrc", ".config/a.txt", "bin/tool.txt", "own/a.txt"):
         assert files.offer(str(tmp_path / name), True) is None, name
         assert files.offer(str(tmp_path / name), False, ours=True), name
+
+
+def test_the_settings_window_opens_after_a_press_alone(tmp_path):
+    it, _, _, ask = asker(tmp_path)
+    opened = []
+    it.settings = lambda: opened.append(True) or True
+    assert not ask("open-settings", "")["ok"] and not opened
+    it.pressed()
+    assert ask("open-settings", "")["ok"] and opened == [True]
+    assert not ask("open-settings", "")["ok"] and opened == [True]

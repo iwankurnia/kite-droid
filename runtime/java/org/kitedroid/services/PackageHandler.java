@@ -139,7 +139,8 @@ final class PackageHandler extends Handler {
                 .collect(Collectors.toList());
         // Many apps hide their button where nothing would answer.
         String named = intent.getPackage();
-        if (found.isEmpty() && (named == null || named.equals(Outside.PACKAGE)) && Outside.would(intent)) {
+        if (found.isEmpty() && (named == null || named.equals(Outside.PACKAGE))
+                && Outside.would(intent, held.name())) {
             found.add(standIn(Outside.PACKAGE, "Open", "Desktop"));
         }
         return found;

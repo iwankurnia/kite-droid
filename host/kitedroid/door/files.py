@@ -190,6 +190,16 @@ class Files:
                     found[kind] = made.path
         return found
 
+    def forget(self, keys: list[str] | None) -> None:
+        """The person takes back what they picked: `keys`, or all of it."""
+        if keys is None:
+            keys = [*self.store.kept, *self.picked, *self.opened]
+            self.store.forget_all()
+        for key in keys:
+            self.picked.pop(key, None)
+            self.opened.pop(key, None)
+            self.store.drop(key)
+
     def close(self) -> None:
         self.closed = True
         self.run.end()
@@ -646,7 +656,7 @@ class Files:
     def _key(self, path: str, write: bool, folder: bool) -> tuple[str, Entry]:
         """The same key for the same file, as on Android an app knows a document again by its address."""
         for known in (self.picked, self.store.kept):
-            for key, entry in known.items():
+            for key, entry in list(known.items()):
                 if (entry.path, entry.folder) == (path, folder):
                     new = Entry(path, write or entry.write, folder)
                     if new != entry and key in self.store.kept:

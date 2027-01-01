@@ -1,6 +1,7 @@
 """An installed app in the desktop's menu: its desktop entry and icons. Every name comes from a package, so
 each value is escaped by the Desktop Entry Specification; `Exec` holds only our command and the checked id."""
 
+import contextlib
 import re
 import shutil
 import subprocess
@@ -86,10 +87,12 @@ def render(app: str, info: dict, links: bool = False) -> str:
         "Terminal=false",
         "StartupNotify=true",
         f"StartupWMClass={icons.name_of(app)}",
+        "Actions=settings;",
     ]
     if categories := CATEGORIES.get(info.get("category", -1)):
         lines.append(f"Categories={categories}")
     lines.append(f"X-KiteDroid-Id={app}")
+    lines += ["", "[Desktop Action settings]", "Name=Settings", f"Exec=kite-droid settings {app}"]
     return "\n".join(lines) + "\n"
 
 
@@ -122,4 +125,6 @@ class Menu:
     def _index(self) -> None:
         """Desktops find which programs open a type in a list made from the entries."""
         if tool := shutil.which("update-desktop-database"):
-            subprocess.run([tool, str(self.applications)], check=False, capture_output=True, timeout=30)
+            # Without the list the app still starts; an install or a removal must not fail by it.
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run([tool, str(self.applications)], check=False, capture_output=True, timeout=30)

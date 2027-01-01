@@ -126,7 +126,7 @@ class UnknownRequest(Message):
 
 
 # What goes to the desktop's programs (outward.py).
-OUTWARD = ("open-uri", "open-file", "share")
+OUTWARD = ("open-uri", "open-file", "share", "open-settings")
 SHARED_AT_MOST = 12_000
 SUBJECT_AT_MOST = 998
 
@@ -528,7 +528,7 @@ def _outward(number: int, do: str, about: dict, waiting: deque[int]) -> OutwardR
         request.uri = _text(about, "uri", most=2 * TEXT_AT_MOST)
     elif do == "open-file":
         named = [about]
-    else:
+    elif do == "share":
         request.text = _text(about, "text", "", SHARED_AT_MOST)
         request.subject = _text(about, "subject", "")[:SUBJECT_AT_MOST]
         named = _list(about, "files", 0, FILES_AT_MOST)

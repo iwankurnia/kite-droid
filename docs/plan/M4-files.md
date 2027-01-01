@@ -138,7 +138,7 @@ Proof: Answers.java (`IClipboard`)
 **Done when** desk tests go both ways for text, a PNG and a file; a background app gets nothing.
 
 ## M4.7 Settings per app
-Status: open
+Status: done
 Needs: M4.2
 Model: Sonnet
 Proof: -

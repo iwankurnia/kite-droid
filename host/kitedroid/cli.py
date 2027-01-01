@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import client, doctor, icons, incoming, install, logs, paths, progress, settings, setup
+from . import client, doctor, icons, incoming, install, logs, manage, paths, progress, settings, setup
 from .desktop_entry import Menu
 from .library import Library, StillRunning
 from .paths import Problem, check_app_id
@@ -42,12 +42,14 @@ def parser() -> Parser:
     command = add("install", "install an app from a package file")
     command.add_argument("file", metavar="FILE", type=Path)
     command.add_argument("--yes", action="store_true", help="do not ask before installing")
-    add("remove", "remove an app and its data").add_argument("app", metavar="ID")
+    command = add("remove", "remove an app and its data")
+    command.add_argument("app", metavar="ID")
+    command.add_argument("--keep-data", action="store_true", help="keep its data for a later install")
     add("list", "list the installed apps")
     add("info", "show what is known about an app").add_argument("app", metavar="ID")
     add("doctor", "check what this computer has of what kite-droid needs")
-    command = add("settings", "show or change settings")
-    command.add_argument("name", nargs="?", help="the setting to change")
+    command = add("settings", "show or change settings, or open an app's settings window")
+    command.add_argument("name", metavar="NAME or ID", nargs="?", help="the setting to change, or an app")
     command.add_argument("value", nargs="?", help="on or off")
     command.add_argument("--app", metavar="ID", help="for this app alone")
     return top
@@ -64,23 +66,23 @@ def run_doctor(as_json: bool) -> int:
 
 def run_settings(name: str | None, value: str | None, app: str | None, as_json: bool) -> int:
     where = paths.find()
+    # A name that is no setting, alone, is an app's id: its window.
+    if name is not None and name not in settings.KNOWN and value is None and app is None:
+        return run_window(name, as_json)
     file = where.settings
     if app is not None:
         library = Library(where.apps)
         library.info(check_app_id(app))
         file = library.folder(app) / "settings.json"
-        if name is not None and name not in settings.FOR_AN_APP:
-            raise Problem(f"Only {', '.join(settings.FOR_AN_APP)} can be set for one app.")
     elif name in settings.ONLY_FOR_AN_APP:
-        raise Problem(f"{name} is set for one app: `kite-droid settings {name} on APP`.")
+        raise Problem(f"{name} is set for one app: `kite-droid settings {name} on --app ID`.")
     if name is not None:
         if value is None:
             raise Problem(f"Say what {name} shall be: `kite-droid settings {name} on` or `off`.")
-        settings.change(file, name, value)
-        if name == "links":
-            # The desktop reads from the entry what the app is offered for.
-            info = library.info(app)
-            menu_of(where).add(app, info, library.current(app), settings.load(file)["links"])
+        if app is not None:
+            manage.set_for_app(library, menu_of(where), app, name, value)
+        else:
+            settings.change(file, name, value)
     values = settings.load(file)
     if app is not None:
         values = {key: values[key] for key in settings.FOR_AN_APP}
@@ -93,6 +95,16 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
             print(f"{key}: {'on' if on else 'off'}  ({settings.KNOWN[key].means})")
         if name in settings.FOLDERS:
             print("It counts from the app's next start: close the app if it is open.")
+    return 0
+
+
+def run_window(app: str, as_json: bool) -> int:
+    where = paths.find()
+    Library(where.apps).info(check_app_id(app))
+    token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID", "")
+    client.ask(where, {"do": "settings", "app": app, "token": token[: client.TOKEN_AT_MOST]})
+    if as_json:
+        print(json.dumps({"settings_window": app}))
     return 0
 
 
@@ -271,17 +283,24 @@ def run_logs(app: str, as_json: bool) -> int:
     return 0
 
 
-def run_remove(app: str, as_json: bool) -> int:
+def run_remove(app: str, keep_data: bool, as_json: bool) -> int:
     where = paths.find()
     library, menu = Library(where.apps), menu_of(where)
     check_app_id(app)
+
+    def go() -> None:
+        manage.uninstall(library, menu, where.logs, app, keep_data)
+
     try:
-        library.remove(app, lambda: menu.remove(app))
+        go()
     except StillRunning:
-        client.ask(where, {"do": "stop", "app": app, "now": True}, start=False)
-        library.remove(app, lambda: menu.remove(app))
-    logs.remove(where.logs, app)
-    print(json.dumps({"removed": app}) if as_json else f"Removed {app} and its data.")
+        # With its data kept, it is given the time to save it.
+        client.ask(where, {"do": "stop", "app": app, "now": not keep_data}, start=False)
+        go()
+    said = f"Removed {app} and its data."
+    if keep_data:
+        said = f"Removed {app}; its data is kept. `kite-droid remove {app}` deletes it."
+    print(json.dumps({"removed": app}) if as_json else said)
     return 0
 
 
@@ -306,7 +325,7 @@ def main(words: list[str]) -> int:
             return run_stop(arguments.app, arguments.now, as_json)
         if arguments.command == "logs":
             return run_logs(arguments.app, as_json)
-        return run_remove(arguments.app, as_json)
+        return run_remove(arguments.app, arguments.keep_data, as_json)
     except Problem as problem:
         if as_json:
             print(json.dumps({"error": str(problem)}))
