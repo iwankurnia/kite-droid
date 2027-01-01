@@ -233,3 +233,7 @@ Found when the proof was moved from the community build (first Android 17) to Go
   `Application.onCreate`): what is sent then must wait for the welcome (`Schedules.send`).
 - **T172 GLib's timeouts stand still while the computer sleeps**, and know nothing of a clock that is set: alarms need
   `timerfd` on `CLOCK_BOOTTIME` and one with `TFD_TIMER_CANCEL_ON_SET` (`timers.py`).
+- **T180 Google's SDK system image is a disk, not a file system:** a partition table, in it Android's `super` with `system`, `system_ext`, `product` and `vendor` (ext4). `system/system_ext` there is a link to a
+  partition of its own. `platform/unpack.py` does not read this layout (D1).
+- **T181 Android's `NOTICE.xml.gz` is not well-formed XML** (bytes an XML parser refuses): read it with patterns.
+- **T182 In a git worktree `.git` is a file that names the main folder,** which the home-path rule refused: `tools/lint.py` leaves it out.

@@ -6,6 +6,8 @@
 
 **M0 to M4, M6.1 and M6.5 are built**; **M6.2 to M6.4 wait for M5**. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.5** (alarms and jobs) is built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
+**M9.1a** (Google's SDK image) was tried: it works, and the comparison and licences are in [DECISIONS.md](DECISIONS.md), D1. It stays open for the owner's word on D1.
+
 ## What works
 
 - Closing a window puts the app to rest: it saves, is frozen, and comes back as it was; after 30 minutes or when memory is short it is ended and later starts where it was (`keeper.py`, `freezer.py`, `pressure.py`).
@@ -157,3 +159,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M7.4, point 6: media sessions as MPRIS players, one bus connection per app. Tried with AntennaPod and a local folder, without sound. T151.
 - **2027-01-02** M6.5: absent hardware answers at once (location off, no Bluetooth adapter, no sensors, no fingerprint reader, Wi-Fi with nothing of the network); no accelerometer, as the desktop reports no acceleration; location stays refused without a question. Organic Maps seen only to its offline download screen. T152 to T155.
 - **2027-01-02** M7.5: alarms and jobs, the plan on the desktop's side and what they mean in the app's data. A helper class that drops unknown messages broke Tasks.org's window test once jobs were sent. T170 to T172.
+- **2027-01-02** M9.1a: the SDK's Android 17 image works unchanged (`ApiCheck`, a window); same web view, a month older, no commit list; `system_ext` not needed. `kd fetch` leaves parts marked `asked` alone. T180 to T182.

@@ -202,11 +202,11 @@ public final class ServicesTest {
 
     public void testARealServiceWithoutAHandler() {
         context();
-        IBinder alarm = ServiceManager.getService(Context.ALARM_SERVICE);
-        IInterface face = alarm.queryLocalInterface("android.app.IAlarmManager");
-        assert face != null && face.asBinder() == alarm;
-        assert alarm.queryLocalInterface("android.app.IAlarmManager") == face;
-        assert registry.calls.report().contains("  alarm\n") : registry.calls.report();
+        IBinder usb = ServiceManager.getService(Context.USB_SERVICE);
+        IInterface face = usb.queryLocalInterface("android.hardware.usb.IUsbManager");
+        assert face != null && face.asBinder() == usb;
+        assert usb.queryLocalInterface("android.hardware.usb.IUsbManager") == face;
+        assert registry.calls.report().contains("  usb\n") : registry.calls.report();
         ServiceManager.getService(Context.DISPLAY_SERVICE)
                 .queryLocalInterface("android.hardware.display.IDisplayManager");
         assert !registry.calls.report().contains("  display\n") : registry.calls.report();

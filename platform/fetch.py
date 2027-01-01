@@ -45,6 +45,8 @@ class Part:
     member: str = ""
     # "build-page": `url` is a page of Google's build server which names the real, short-lived address.
     via: str = ""
+    # Fetched only when named with `--with`: a download under terms that a person has to accept first.
+    asked: bool = False
 
 
 def read_pins(path: Path) -> list[Part]:
@@ -269,9 +271,15 @@ def main(words: list[str], say: Callable[[str], None] = print) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pins", type=Path, default=ROOT / "platform/pins.toml")
     parser.add_argument("--into", type=Path, default=ROOT / "cache/downloads")
+    parser.add_argument("--with", dest="named", action="append", default=[], help="a part that is `asked`")
     arguments = parser.parse_args(words)
     try:
-        for part in read_pins(arguments.pins):
+        parts = read_pins(arguments.pins)
+        if unknown := set(arguments.named) - {part.name for part in parts if part.asked}:
+            raise Problem(f"{min(unknown)}: no part that `--with` can name")
+        for part in parts:
+            if part.asked and part.name not in arguments.named:
+                continue
             fetch(part, arguments.into)
             say(f"{part.name}: {part.file} is the pinned file")
     except (Problem, OSError) as problem:

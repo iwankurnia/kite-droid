@@ -55,6 +55,20 @@ size = 32_845_318
 licence = "CC0-1.0"
 use = "dev"
 
+# The Android 17 image of Google's SDK, revision 8 (android-37.2, default, x86_64), tried in step M9.1a
+# beside the build above, not in its place. Nothing uses it. Its licence is the Android SDK licence
+# (`android-sdk-license` in sys-img2-5.xml beside it), which each person accepts for themselves: so it is
+# fetched only by `platform/fetch.py --with android-dev.sdk-image`. Google's list gives sha1
+# 68d95745ade605eebc270bf36df8cfc8a1219349 and the same size.
+[android-dev.sdk-image]
+url = "https://dl.google.com/android/repository/sys-img/android/x86_64-37.2_r08.zip"
+file = "sdk-image.zip"
+sha256 = "8c64fba67c1ddd296c57fbe1ce2f487bafb99792ff28a10337b714a058113475"
+size = 1_122_332_599
+licence = "Android SDK licence; open-source parts under their own (docs/DECISIONS.md, D1)"
+use = "dev"
+asked = true
+
 # Android's classes with the hidden ones, to compile against (step M0.4).
 [android-classes]
 url = """\

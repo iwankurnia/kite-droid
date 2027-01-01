@@ -231,6 +231,14 @@ class PinsTest(ServerTest):
             with self.subTest(expected), self.assertRaisesRegex(fetch.Problem, expected):
                 fetch.read_pins(self.pins(sha256, extra))
 
+    def test_a_part_that_is_asked_for_is_left_alone(self):
+        pins = self.pins("0" * 64, "asked = true")
+        said: list[str] = []
+        arguments = ["--pins", str(pins), "--into", str(pins.parent / "into")]
+        self.assertEqual(fetch.main(arguments, said.append), 0)
+        self.assertEqual(said, [])
+        self.assertEqual(fetch.main([*arguments, "--with", "no.such"], said.append), 1)
+
     def test_the_real_pins(self):
         parts = {part.name: part for part in fetch.read_pins(ROOT / "platform/pins.toml")}
         self.assertEqual(
@@ -241,6 +249,7 @@ class PinsTest(ServerTest):
                 "android-dev.manifest",
                 "android-dev.product",
                 "android-dev.sbom",
+                "android-dev.sdk-image",
                 "android-dev.system",
                 "apksig",
                 "r8",

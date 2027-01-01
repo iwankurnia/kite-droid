@@ -31,7 +31,7 @@ when it starts to be expensive to change.
 | Free GitHub machines | nothing | no | No: 16 GB of memory and 14 GB of disk, where Android asks for 64 and 400 |
 | The owner's laptop | nothing | no | No: 8 GB of memory, 82 GB of free disk |
 | **Each user's computer downloads Google's build** | nothing | - | **Chosen by the owner, 2027-01-01.** We pass nothing on. It breaks when Google deletes the build, so M9.3 prepares for that; the terms are between each user and Google, and do not clearly speak of daily use |
-| The Android 17 image of Google's SDK (`system-images;android-37.2;default;x86_64`) | nothing | not tried | **To be tried in M9.1a**, the owner's word of 2027-01-01. Kept for years, with checksums. The SDK may not be passed on, but its open-source parts follow their own licences alone (SDK licence 3.4, 3.5); Tinydroid ships a cut-down Android 11 image on that reading |
+| The Android 17 image of Google's SDK (`system-images;android-37.2;default;x86_64`) | nothing | not tried | **Tried in M9.1a (2027-01-02): it works.** Not for our package; a possible second place to fetch from. See below |
 | Google's system images for testing (GSI), on the developer site | nothing | not tried | No: the terms have to be accepted by each person and allow testing apps only, though open-source parts keep their own licences. Read on 2027-01-01 |
 | The community build of the proof (WayDroid-ATV) | nothing | no longer needed | No: one person's build |
 
@@ -40,6 +40,59 @@ What was checked about Google's build: Android 17, API 37.2, security patch of D
 `manifest_17174557.xml` (every project's commit) and `sbom/sbom.spdx.json` (a list of its parts).
 
 Prices are those of Hetzner's CCX43 on that day, without tax. Its 360 GB disk is below Google's 400: use a checkout without history, or add a volume.
+
+## D1: the SDK image, tried (M9.1a, 2027-01-02)
+
+`system-images;android-37.2;default;x86_64`, revision 8, 1,122,332,599 bytes, pinned as `android-dev.sdk-image` (never fetched unasked). The owner accepted the Android SDK licence for this test.
+
+**It works.** Unpacked like the present build, our code builds against it, `ApiCheck` finds every reference and hidden handle inside it, and the test app runs in a window on the desktop
+(`kd test app_window`: 12 passed, 2 known failures). Nothing of ours had to change, with or without `system_ext` in the tree. The full test run on it is still to come.
+
+| | Build server (17174557) | SDK image (17096306) |
+|---|---|---|
+| Android | 17, API 37.2, `userdebug`, test keys | the same |
+| Security patch | 2026-12-05 | 2026-11-05, a month older |
+| Apps' processors | `x86_64`, `arm64-v8a` claimed | `x86_64` only |
+| Java classes (109 jars) | | 106 the same; `framework`, `services` and the connectivity module differ by a few generated classes, as an older build would |
+| Libraries, fonts, modules | | the same fonts and 38 modules; without the virtual machine module's libraries, three more media libraries, one of the emulator's |
+| Web view | | **the same file**, byte for byte |
+| Layout | two file system images in a zip | a disk image: partition table, Android's `super`, then `system`, `system_ext`, `product`, `vendor`; kernel and `vendor` for the emulator |
+| Commits and parts list | `manifest.xml`, `sbom.spdx.json` | **neither**: which source it was built from cannot be told |
+| How long it stays | old builds are deleted | Google keeps SDK packages for years |
+
+Emulator-only parts are in `vendor` (not taken) and `system_ext` (emulator apps, launcher, settings, two scripts); the present tree has none of them and nothing of ours asks for them.
+No Google apps, Widevine or ARM translator were found by file name.
+
+### Licences, from the image's own notices
+
+A reading, **not legal advice**. The notices (`etc/NOTICE.xml.gz` in each partition) name a licence text for each file; the texts were sorted by a script, not read one by one.
+
+- **What we would keep** (`system`, its modules, the web view): mostly Apache-2.0, MIT, BSD, ISC, Unicode and OFL (fonts). The build server's build shows the same.
+- **GPL or LGPL**, about 70 files (`e2fsprogs`, `iptables`, `iproute2`, `f2fs-tools`, some hyphenation tables and libraries): they may be passed on **only with their source**, and without a list of commits we
+  cannot name the exact source. MPL: 5 files, the same condition for those files.
+- **Not clearly open source:** `libdng_sdk.so` (Adobe's DNG SDK licence: free to distribute, but who sells a product with it must indemnify Adobe).
+- **Not named by any notice:** the web view (`product/app/webview`, no entry and no licence file inside the package), 120 certificates in `etc/security/cacerts`, 33 Rust libraries (`*.dylib.so`), about
+  30 other programs and settings files. The build server's build has the same gaps, but its parts list (`sbom.spdx.json`) may fill some: not checked.
+- In `system_ext` and `product` apps (not kept), the notices include the Android SDK licence itself.
+
+The SDK licence (`android-sdk-license`, dated 16 January 2019, in <https://dl.google.com/android/repository/sys-img/android/sys-img2-5.xml>):
+
+> 3.4 "... Except to the extent required by applicable third party licenses, you may not copy (except for backup purposes), modify, adapt, redistribute, [...] any part of the SDK."
+>
+> 3.5 "Use, reproduction and distribution of components of the SDK licensed under an open source software license are governed solely by the terms of that open source software license and not the License Agreement."
+
+Two more that matter to a person who fetches it: 3.1 licenses the SDK "solely to develop applications for compatible implementations of Android", and 3.2 forbids using it to develop for "non-compatible implementations
+of Android". What is open source is free of both (3.5); what is not, or not clearly, is used daily outside what 3.1 allows. 1.1 counts the Android system files as part of the SDK.
+
+### For and against
+
+- **In our package:** for: no download, no dependence on Google. Against: the GPL sources cannot be named, the web view and other files have no notice, and 3.4 covers whatever is not clearly open source.
+- **Fetched from the SDK by each computer:** for: a fixed address that stays, Google's own list of checksums, 0.2 GB less to fetch than about 1.35 GB. Against: each person accepts the SDK licence, whose 3.1 is
+  narrower than the build server's page; older patches; no commit list; unpacking a disk image must be written.
+- **Fetched from the build server** (present choice): newer, documented to the commit; will be deleted.
+
+**Recommendation:** keep D1 as it is. Do not put the SDK image's files in our package. Keep the SDK image as the place to turn to when Google deletes the build (M9.3), asking each person to accept its licence.
+The owner kept D1 on 2027-01-01, before this test; what it found gives no reason to change it.
 
 ## How to add one
 

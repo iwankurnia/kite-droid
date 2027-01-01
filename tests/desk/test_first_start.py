@@ -16,6 +16,8 @@ import pytest
 
 pytest.importorskip("gi", reason="the desktop is in its own container: tools/kd test")
 
+# Before the imports below: this file may be the first that a container reads.
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / name) for name in ("host", "tools")]
 import boxed
 import test_launch
 from desk import wait_for

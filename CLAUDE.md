@@ -25,7 +25,7 @@ real check with a fixed answer to make it pass.
 - **Standalone first:** nothing outside `host/kitedroid/backends/kiteos.py` may mention or need KiteOS.
 - **The app is not trusted.** It never gets a path outside its own folder, the session bus, the display socket or PipeWire's own socket.
   Checks sit on the desktop side; a check inside the app's process is a courtesy, not protection.
-- **No closed parts:** no Google system image, Play services, Widevine, libhoudini or ndk_translation, not even for a test.
+- **No closed parts:** no image with Google's own apps, no Play services, Widevine, libhoudini or ndk_translation, not even for a test. Google's plain Android images are for building and testing only (D1).
 - **No false identity:** never imitate a certified device, a real phone model or an integrity result.
 - **Never sign in, create accounts or accept terms** while testing. Tests use a made-up camera, microphone, screen and files,
   and a silent speaker. Nothing opens on the owner's desktop unless the owner asks for it.
