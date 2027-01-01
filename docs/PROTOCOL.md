@@ -163,5 +163,5 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 | to the app | event `clicked`: `tag`, `action` | the person pressed a notification |
 | from the app | request `notify`: `tag`, `title`, `text`, `actions`, `progress`, icon as a file | show or replace a notification |
 | from the app | request `unnotify`: `tag` | remove it |
-| from the app | event `service`: `kind`, `on` | a foreground service runs or has ended: do not freeze |
+| from the app | event `service`: `kind`, `on` | a foreground service runs or has ended: a claim, good for a limited time ([life.md](life.md)) |
 | from the app | request `wake-at`: `token`, `time`, `exact` | wake me then, even if I am not running |

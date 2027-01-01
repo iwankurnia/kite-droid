@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M4 and M6.1 are built** (one real app waits for M7.3); **M6.2 to M6.4 wait for M5**, M6.5 is open. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M4 and M6.1 are built** (one real app waits for M7.3); **M6.2 to M6.4 wait for M5**, M6.5 is open. **M7.1** (states and rules of an app's life) is built and waits for the owner's yes to [life.md](life.md); nothing uses the rules yet. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -25,6 +25,7 @@
 - **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no sensors** (M6.5).
 - A yes to camera, microphone or notifications opens nothing yet: the app holds the permission and finds no such service behind it. Notifications it posts go nowhere (M7).
 - A final "no" can be undone only with `kite-droid settings camera on --app ID`; the settings window does not show refusals.
+- **Closing a window still ends the app** after 2 s, and nothing is frozen: `life_rules.py` is not wired in (M7.2). What M7.2 must watch is at the end of [life.md](life.md).
 - **No services, receivers or pending intents:** with the last screen the app ends (M7). K-9 Mail's first start waits for one for ever.
 - A drag from the desktop is announced by the kinds the desktop names: files as `text/uri-list` until they are dropped, so a view that asks for `image/*` at the start refuses a dragged file. The drag's icon is a plain one, not the app's shadow. An app that copies what only an `Intent` says replaces the desktop's clipboard with nothing it can use.
 - Clipboard and drag were never tried with a real app, by touch, or between two Android apps.
@@ -84,6 +85,7 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 
 ## Waiting for the owner
 
+- **M7.1:** the four questions at the top of [life.md](life.md): memory kept after closing, a yes for running in the background, hidden windows rest, allowed apps start at login. M7.2 needs the answers to the first three.
 - **D1** renting a machine to build Android: before M9. **D14** the memory goal: before M8.2.
 - Everything marked "Proposed" in [DECISIONS.md](DECISIONS.md): silence means the plan's choice stands.
 
@@ -131,3 +133,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M4.6: copy, paste, drag and drop both ways, and an answer for apps that ask who opens a link or takes a share. A long drag's shadow ended the app (T134).
 - **2027-01-01** M4.7: the settings window, in the helper; `remove --keep-data`. Its desk tests install a new app of ours (`tests/apps/gadget`) and take about 2 minutes. T137, T138.
 - **2027-01-01** M6.1: the permission table, questions for camera, microphone and notifications, Android's second no, and taking back ends the app. T139, T140.
+- **2027-01-01** M7.1: `life_rules.py` and `docs/life.md`. Every limited reason to stay awake is a budget that only the person's use fills again; a timer begun anew would have let an app stay awake by a claim of a moment now and then. Each of 14 protections was taken out once, and a test failed.

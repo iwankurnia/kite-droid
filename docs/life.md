@@ -1,0 +1,153 @@
+# Life of an app
+
+When an app runs, rests and ends. The rules are in `host/kitedroid/life_rules.py`, a part without clock or timer; the helper carries them out
+(M7.2). The times below are the defaults of `Times` there.
+
+## What you will notice
+
+**Closing a window** puts the app to rest. It stays in memory for half an hour without doing anything, so opening it again is instant and shows
+what you left. After that it is ended, and the next start takes a moment longer but still opens where you were.
+
+**Music goes on** when you close the player's window, with its controls in the desktop's media player. Pause it, and after a while the app
+rests; the play button wakes it. A game or a video stops when you close its window. Behind other windows, sound always goes on.
+
+**A messenger in the background** may go on for half an hour after you last used it (ten minutes on battery). Then it rests, and you are asked
+once: "Let Messages keep running in the background?" Without a yes, new messages arrive when you open it.
+
+**A window you cannot see** (covered, minimised, on another workspace) goes on for a minute, then rests, and is back in a blink when you look
+at it. Downloads and uploads that the app announces as such are given half an hour.
+
+**On battery** hidden apps rest after 30 seconds, in the desktop's power saving mode after 10. What you hear, a call, and apps you have allowed
+go on as before.
+
+**When memory is short**, resting apps are ended, those without a window and unused for longest first. Never the one you see or hear.
+
+**Logging out** or shutting down gives every running app up to five seconds to save, all at the same time. Resting apps have saved already.
+
+**While the computer sleeps** nothing runs and no time counts.
+
+## Questions for the owner
+
+Everything else here follows from these, from Android, or from keeping costs low.
+
+1. **Does closing a window keep the app in memory for a while?** *Recommended: yes, 30 minutes.* It costs memory (29 MB for our small test app,
+   46 to 67 MB for real ones, and more on the graphics chip) and no processor time. The other choice is to end it at once: lightest, but each
+   opening is a start.
+2. **May an app run on in the background only after your yes?** *Recommended: yes, asked once per app when its time is used up.* Android lets
+   most such apps go on without asking. This is the largest difference from a phone, and the one that saves the most battery.
+3. **Do windows you cannot see rest too?** *Recommended: yes, after a minute.* A phone does the same, sooner. What is lost: an app behind other
+   windows that is busy without saying so (a chess engine, a page that loads) stands still until you look.
+4. **Do allowed apps start by themselves when you log in?** *Recommended: yes, those and no others.* Otherwise a messenger is silent after each
+   restart until you open it. No step of the plan does this yet; it fits M7.3.
+
+## The states
+
+| State | When | What the app may do | What you see |
+|---|---|---|---|
+| shown | its window can be seen | everything | the window |
+| hidden | it has a window that cannot be seen | goes on, draws nothing | its place in the taskbar |
+| background | no window, but a reason to run (next table), or up to 10 s to finish | goes on | a quiet notification, or media controls, if it lasts |
+| saving | about to be frozen or ended | saves, 5 s at most | nothing |
+| frozen | it has saved, or its 5 s are over | nothing; keeps its memory | its window or its place in the taskbar, if it has one |
+| ended | see below | nothing; no process | the same: a window that is still there stays, and starts the app when you look |
+
+| From | To | What brings it there |
+|---|---|---|
+| ended | shown | you open it |
+| ended | background | an alarm, a message, planned work, or a press on its notification |
+| shown | hidden, background | the window cannot be seen any more, or is closed |
+| hidden | background | its window is closed |
+| hidden, background, saving, frozen | shown | you look at it |
+| hidden, background | saving | no reason to run is left, memory is short, or you stop it or log out |
+| shown | saving | you stop it or log out, or its window closes while it makes a sound that no service explains |
+| saving | hidden, background | a reason to run has come after all |
+| saving | frozen | it said that it has saved, or 5 s are over |
+| saving | ended | the same, where it is to be ended |
+| frozen | hidden, background | something has come for it, or you allowed it to run in the background |
+| frozen | ended | it has saved, and: 30 min without use and without a window, or memory is short, or you stop it |
+| frozen | saving | the same, but it had not answered when it was frozen: it is asked once more |
+
+## The reasons to go on running unseen
+
+| Reason | Who knows it | How long |
+|---|---|---|
+| camera, microphone or screen in use | the desktop's side | as long as it lasts |
+| sound | the desktop's side | as long as it lasts |
+| a foreground service, and your yes for this app | the app, and you | as long as it has the service |
+| woken by an alarm, a message or your press | the desktop's side | 30 s |
+| woken for planned work | the desktop's side | 10 min |
+| the desktop is in the middle of something for it: a question, a copy, a paste | the desktop's side | 10 min |
+| a foreground service, without your yes | **only the app** | 30 min; on battery 10; in power saving 5 |
+| nothing | | hidden 60 s, on battery 30, in power saving 10; closed 10 s |
+
+**With its window closed**, camera, microphone and sound count only if the app has a foreground service too. That is Android's sign that an app
+means to go on, and it tells a music player from a game.
+
+## The rules and their reasons
+
+**An app's word alone buys only a fixed time.** A foreground service is a claim. An app that claims one for ever gets its 30 minutes, counted
+while it lives on nothing but that claim, and is then frozen. Ending the service and starting it again brings no new time, nor does a claim
+made while it is asked to save, nor an alarm. Only you give new time: by looking at the app, or by pressing its notification or a media key. An
+app that was started by an alarm or for planned work has no such time at all. (Android 15 limits some kinds of services in a like manner, to six
+hours a day.)
+
+**What an app can still do:** play silence for ever. We see that it plays, not what. It is then in the desktop's list of players and in its
+volume control, where you can see and stop it. Measuring the loudness of every app would cost battery for all.
+
+**Your yes is not a licence to run.** An allowed app runs only while it has a foreground service, and is frozen like any other without one.
+
+**30 minutes for a claim** is enough for an upload, and covers a paused podcast and gaps in a radio stream. 10 on battery: ten minutes of
+network cost little, hours do not.
+
+**60 seconds hidden, 10 closed.** On a computer people go back and forth between windows, so a hidden one waits longer than on a phone.
+Closing is a clear sign; 10 seconds let it finish sending. They are the same on battery, as cutting that off would save nothing.
+
+**30 minutes frozen, then ended.** Here light and quick pull apart. A frozen app costs memory but no battery; a start costs battery. So the
+time is the same on mains and on battery, and short memory ends apps sooner. It counts from your last use, or from when the app last went on
+for sound, a recording, or its service; being woken does not prolong it.
+
+**A window is a promise.** An app whose window is still there is not ended after a time, only when memory is short, and then last.
+
+**An app started for work is ended after it**, not kept: nobody is waiting to see it again. Several wakes in a row add up to 10 minutes at
+most.
+
+**Short memory ends one app at a time**, then looks again. First what is frozen, then what runs only on its own word. Never what is shown, heard
+or recording, woken for something, in the middle of something with the desktop, or allowed by you. If that is not enough, the kernel decides.
+
+## What is never lost
+
+- Every app is **asked to save before it is frozen**, so ending a frozen one loses nothing. It has five seconds, on mains and on battery, and
+  rests as soon as it says that it has finished. Files and databases it has written are on the disk anyway.
+- One that does not answer is frozen all the same, and asked once more, for five seconds, before it is ended.
+- **What can be lost:** what an app does not save when Android asks; what it did after a crash, a power cut or the kernel's own end for want of
+  memory; and what an app that does not answer had not saved.
+- If the computer falls asleep while an app is saving, the app has its five seconds anew afterwards.
+
+## For those who build on it
+
+**M7.2, the helper**
+- One timer, for `Outcome.again`, set anew after each event; `None` means no timer. Use `GLib.get_monotonic_time() // 1000`, which stands still
+  in sleep. Changes are carried out in their order.
+- The link and `hello` say nothing of saving yet: an event `save` with the number, and an event `saved` with the same one, are needed. The
+  app's state is written before `saved` is sent, not after.
+- Today closing ends the box after 2 s and destroys the window (`Installed.close`), and a closed link ends the app. The former must become
+  `closed`; taking back a permission, uninstalling, "not responding" and `kite-droid stop` stay ends.
+- A hidden app that is ended keeps its window with its last picture, which the window must then own; looking at it starts the app. `gone` is
+  for boxes that ended by themselves.
+- **Anything sent to a frozen app waits unread.** Say `woken` first, also for the answer to a question that was open when it was frozen. A
+  frozen app must not get `ping`, or it is said not to respond; network and theme changes are sent when it thaws.
+- `busy` is counted by the helper: on with the first thing in progress, off with the last, also when one fails. Likewise `claims`, over all
+  services of the app.
+- `stop` is final: `shown` or `woken` during it are passed over. Keep them, as `Installed.after` does, until it has gone.
+- On closing, silence streams at once if the app has no service; the rules still give it up to five seconds to save.
+- `sound` and `recording` off is said when the helper closes a frozen app's streams. Until M5 and M6.2 nobody says `on`.
+- `CLAIM_SPENT` is the moment for the question about the background: once per app, kept like the other answers (`settings.py`).
+- Saved state is thrown away at an update of the app, when its data is cleared, and when it crashes while being restored.
+- Before logging out: systemd must leave the helper more than five seconds (`TimeoutStopSec`).
+- The times are not yet in `settings.py`, which knows only on and off.
+
+**M7.4** "It runs in the background" is shown for as long as the reason is a service, sound or a recording, not in the ten seconds after closing. An
+app without the notification permission gets a line of ours with "Stop" instead, or it would run unseen.
+
+**M7.5** Nothing here limits how *often* an app is woken. An alarm every half minute would keep it awake for ever, so `schedule.py` must set the
+least distance.

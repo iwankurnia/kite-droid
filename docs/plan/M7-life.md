@@ -3,7 +3,7 @@
 Several apps at once, work in the background, notifications, and a battery that lasts.
 
 ## M7.1 States and rules
-Status: open
+Status: doing (built 2027-01-01; waits for the owner's yes to `docs/life.md`)
 Needs: M3.5
 Model: Opus
 Proof: Manager.java
