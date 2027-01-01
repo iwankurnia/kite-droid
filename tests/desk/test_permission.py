@@ -13,7 +13,7 @@ pytest.importorskip("gi", reason="the desktop is in its own container: tools/kd 
 from desk import RENDER_NODE, Desk, in_container, wait_for
 from person import Person
 from test_app_window import HELLO, ROOT
-from test_launch import Home
+from test_launch import Home, box_processes
 
 APP_FILE = ROOT / "build/tests/asks.apk"
 APP = "org.kitedroid.asks"
@@ -184,6 +184,26 @@ def test_taken_back_by_the_command_line_while_running_and_while_stopped(world):
     world.press("SEE")
     assert world.next() == "asked CAMERA [-1, -1] holds false explains false"
     assert not world.windows(QUESTION)
+
+
+def state(pid: int) -> str:
+    return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+
+
+def test_a_frozen_app_loses_what_is_taken_back(world):
+    world.start()
+    world.press("SEE")
+    world.question()
+    world.say_yes()
+    world.next()
+    world.desk.run(["swaymsg", '[title="^Asks$"] kill'])
+    # Ten seconds after the window is closed.
+    wait_for(lambda: not world.windows("Asks"), "the window to go")
+    time.sleep(13)
+    processes = box_processes(world.desk, APP)
+    assert processes and all(state(pid) == "T" for pid in processes), "frozen"
+    world.settings_off()
+    wait_for(lambda: not box_processes(world.desk, APP), "the app to be ended")
 
 
 def test_an_app_that_is_closed_during_its_question_has_no_answer(world):

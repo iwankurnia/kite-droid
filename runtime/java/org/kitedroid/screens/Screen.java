@@ -4,8 +4,10 @@ import android.app.ResultInfo;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.IInterface;
+import android.os.PersistableBundle;
 import android.os.ResultReceiver;
 import android.os.ShellCallback;
 import android.window.SizeConfigurationBuckets;
@@ -49,6 +51,11 @@ final class Screen implements LaunchRules.Placed {
      */
     boolean outside;
     boolean closing;
+    /** What the activity last saved when it stopped, for when it is made anew; null for nothing. */
+    Bundle saved;
+    PersistableBundle kept;
+    /** It was told to stop, and what it saved has not come yet. */
+    boolean saving;
     /** The configuration it has; another one is current until this screen is next shown. */
     Configuration given;
     /** Which sizes its resources tell apart, so a resize that changes none of them restarts nothing. */

@@ -275,6 +275,13 @@ class Pong(Message):
 
 
 @dataclass
+class Saved(Message):
+    """The app has put away what it had, as `save` of this number asked."""
+
+    n: int
+
+
+@dataclass
 class Background(Message):
     """The person went back from the first screen: the window goes out of the way."""
 
@@ -493,6 +500,10 @@ def _pong(about: dict, files: list[int]) -> Pong:
     return Pong(_whole(about, "n", 0, NUMBER))
 
 
+def _saved(about: dict, files: list[int]) -> Saved:
+    return Saved(_whole(about, "n", 0, NUMBER))
+
+
 def _background(about: dict, files: list[int]) -> Background:
     return Background()
 
@@ -518,6 +529,7 @@ EVENTS = {
     "text-input": _text_input,
     "background": _background,
     "pong": _pong,
+    "saved": _saved,
 }
 
 

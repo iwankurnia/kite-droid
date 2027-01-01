@@ -27,9 +27,13 @@ import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.os.PersistableBundle;
 import android.util.Log;
 import android.util.MergedConfiguration;
 import android.view.Display;
@@ -89,6 +93,10 @@ public final class ScreenStack {
     private Elsewhere elsewhere;
     private String toldTitle = "";
     private int toldColour;
+    /** Who waits to hear that every screen has stopped and said what it saves; null for nobody. */
+    private Runnable whenSaved;
+    /** The screens are those of before, and the icon's press that starts the app opens no other. */
+    private boolean restored;
 
     public ScreenStack(ActivityThread thread, InstalledApp app, Configuration configuration) {
         this.thread = thread;
@@ -161,6 +169,40 @@ public final class ScreenStack {
         move();
     }
 
+    /** Every screen pauses and stops, and {@code then} runs on the main thread once all have saved. */
+    public synchronized void save(Runnable then) {
+        whenSaved = then;
+        leave();
+        tellSaved();
+    }
+
+    /** The desktop's window is there again: the front screen goes on, and nobody waits for a save. */
+    public synchronized void show() {
+        whenSaved = null;
+        leaving = false;
+        away = false;
+        move();
+    }
+
+    /** {@code activityStopped}: what the screen saved. */
+    public synchronized void stopped(IBinder token, Bundle state, PersistableBundle persistent) {
+        Screen screen = screen(token);
+        if (screen != null) {
+            screen.saved = state;
+            screen.kept = persistent;
+            screen.saving = false;
+            tellSaved();
+        }
+    }
+
+    private void tellSaved() {
+        if (whenSaved != null && !moving && alive.stream().noneMatch(screen -> screen.saving)) {
+            Runnable then = whenSaved;
+            whenSaved = null;
+            main.post(then);
+        }
+    }
+
     /** The desktop's window is used again. */
     public synchronized void comeBack() {
         if (away && !tasks.isEmpty()) {
@@ -186,6 +228,13 @@ public final class ScreenStack {
 
     /** The activity that the desktop's icon would open, or false when the app has none. */
     public boolean open() {
+        synchronized (this) {
+            if (restored) {
+                restored = false;
+                move();
+                return true;
+            }
+        }
         for (String category : new String[] {Intent.CATEGORY_INFO, Intent.CATEGORY_LAUNCHER}) {
             Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(category).setPackage(app.name());
             List<ResolveInfo> found = app.activitiesFor(intent, null, false);
@@ -605,6 +654,138 @@ public final class ScreenStack {
         }
     }
 
+    /* Kept over the app's end. */
+
+    /**
+     * The tasks and their screens, with what each saved, in the form {@link #restore} reads. A part that no
+     * parcel can be stored with (an open file, a call back) is left out.
+     */
+    public synchronized byte[] state() {
+        Parcel all = Parcel.obtain();
+        try {
+            List<Screen> order = new ArrayList<>();
+            tasks.forEach(task -> order.addAll(task.screens()));
+            order.removeIf(screen -> screen.outside);
+            all.writeInt(tasks.size());
+            for (LaunchRules.Task<Screen> task : tasks) {
+                List<Screen> screens = task.screens().stream().filter(screen -> !screen.outside).toList();
+                all.writeString(task.affinity());
+                all.writeInt(screens.size());
+                for (Screen screen : screens) {
+                    all.writeString(screen.info.name);
+                    Intent bare = new Intent(screen.intent).replaceExtras((Bundle) null);
+                    all.writeByteArray(packed(screen.intent, bare));
+                    all.writeByteArray(packed(screen.saved, null));
+                    all.writeByteArray(packed(screen.kept, null));
+                    all.writeInt(order.indexOf(screen.resultTo));
+                    all.writeString(screen.resultWho);
+                    all.writeInt(screen.requestCode);
+                    // What it waits for from the desktop: nothing will come, and it must be told so.
+                    List<Screen> asked = alive.stream()
+                            .filter(other -> other.outside && other.resultTo == screen && !other.closing)
+                            .toList();
+                    all.writeInt(asked.size());
+                    for (Screen question : asked) {
+                        all.writeString(question.resultWho);
+                        all.writeInt(question.requestCode);
+                    }
+                }
+            }
+            return all.marshall();
+        } finally {
+            all.recycle();
+        }
+    }
+
+    private static byte[] packed(Parcelable what, Parcelable otherwise) {
+        Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeParcelable(what, 0);
+            return parcel.marshall();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "part of a screen's state cannot be kept", error);
+            return otherwise == null ? null : packed(otherwise, null);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    private static <T extends Parcelable> T unpacked(byte[] packed, Class<T> kind) {
+        if (packed == null) {
+            return null;
+        }
+        Parcel parcel = Parcel.obtain();
+        try {
+            parcel.unmarshall(packed, 0, packed.length);
+            parcel.setDataPosition(0);
+            // The app's own classes in it are read when the app first looks, with its own loader.
+            return parcel.readParcelable(ScreenStack.class.getClassLoader(), kind);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    /** Before {@link #open}. A screen is made when it first comes to the front, as after a restart. */
+    public synchronized void restore(byte[] state) {
+        Parcel all = Parcel.obtain();
+        try {
+            all.unmarshall(state, 0, state.length);
+            all.setDataPosition(0);
+            List<Screen> order = new ArrayList<>();
+            List<Integer> askers = new ArrayList<>();
+            // Taken over only when all of it could be read.
+            List<LaunchRules.Task<Screen>> found = new ArrayList<>();
+            for (int tasksLeft = all.readInt(); tasksLeft > 0; tasksLeft--) {
+                String affinity = all.readString();
+                LaunchRules.Task<Screen> task =
+                        new LaunchRules.Task<>(++lastTask, affinity, new ArrayList<>());
+                for (int left = all.readInt(); left > 0; left--) {
+                    ActivityInfo info = app.activity(all.readString());
+                    Intent intent = unpacked(all.createByteArray(), Intent.class);
+                    Bundle saved = unpacked(all.createByteArray(), Bundle.class);
+                    PersistableBundle kept = unpacked(all.createByteArray(), PersistableBundle.class);
+                    int asker = all.readInt();
+                    String resultWho = all.readString();
+                    int requestCode = all.readInt();
+                    List<ResultInfo> unanswered = new ArrayList<>();
+                    for (int asked = all.readInt(); asked > 0; asked--) {
+                        String who = all.readString();
+                        unanswered.add(new ResultInfo(who, all.readInt(), Activity.RESULT_CANCELED, null));
+                    }
+                    if (info == null || intent == null) {
+                        // Switched off since; what lay under it stays.
+                        order.add(null);
+                        askers.add(-1);
+                        continue;
+                    }
+                    Screen screen = new Screen(++lastScreen, new ActivityInfo(info), intent);
+                    screen.saved = saved;
+                    screen.kept = kept;
+                    screen.resultWho = resultWho;
+                    screen.requestCode = requestCode;
+                    screen.results.addAll(unanswered);
+                    task.screens().add(screen);
+                    order.add(screen);
+                    askers.add(asker);
+                }
+                if (!task.screens().isEmpty()) {
+                    found.add(task);
+                }
+            }
+            for (int i = 0; i < order.size(); i++) {
+                if (order.get(i) != null) {
+                    int asker = askers.get(i);
+                    order.get(i).resultTo = asker >= 0 && asker < order.size() ? order.get(asker) : null;
+                    alive.add(order.get(i));
+                }
+            }
+            tasks.addAll(found);
+            restored = !tasks.isEmpty();
+        } finally {
+            all.recycle();
+        }
+    }
+
     /* The bookkeeping. */
 
     private void close(Screen screen) {
@@ -680,6 +861,7 @@ public final class ScreenStack {
             }
             moving = false;
             changed = whenChanged;
+            tellSaved();
             tellDescription();
             Screen front = front();
             if (front != null && front.state == Screen.State.RESUMED && !opened) {
@@ -752,7 +934,7 @@ public final class ScreenStack {
         screen.given = configuration;
         return new LaunchActivityItem(screen.token, screen.intent, screen.ident, screen.info,
                 configuration, new Configuration(), 0, app.name(), null,
-                ActivityManager.PROCESS_STATE_TOP, null, null, new ArrayList<>(screen.results),
+                ActivityManager.PROCESS_STATE_TOP, screen.saved, screen.kept, new ArrayList<>(screen.results),
                 new ArrayList<>(screen.intents), null, true, null, new Binder(), null, new Binder(),
                 false, null, new Binder(), new ActivityWindowInfo(), Display.DEFAULT_DISPLAY);
     }
@@ -787,6 +969,7 @@ public final class ScreenStack {
         for (Screen screen : topFirst(order)) {
             if (screen != front && hidden && !screen.outside && screen.state == Screen.State.PAUSED) {
                 screen.state = Screen.State.STOPPED;
+                screen.saving = true;
                 send(new StopActivityItem(screen.token));
                 return true;
             }

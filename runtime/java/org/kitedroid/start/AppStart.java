@@ -119,6 +119,7 @@ public final class AppStart {
     private final Configuration screen;
     private boolean bound;
     private ScreenStack screens;
+    private InstalledApp installed;
 
     private AppStart(Stages stages, Registry registry, ActivityThread thread, Configuration screen) {
         this.stages = stages;
@@ -190,6 +191,11 @@ public final class AppStart {
         return registry.windows();
     }
 
+    /** The app that was bound; null before. */
+    public InstalledApp app() {
+        return installed;
+    }
+
     public ScreenStack screens() {
         return screens;
     }
@@ -259,6 +265,7 @@ public final class AppStart {
         makeFolder(app.application().dataDir);
         makeFolder(app.application().deviceProtectedDataDir);
         registry.installed(app);
+        installed = app;
         screens = new ScreenStack(thread, app, screen);
         registry.shown(screens);
         return app;

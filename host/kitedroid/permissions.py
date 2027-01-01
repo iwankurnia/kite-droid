@@ -225,6 +225,21 @@ class Permissions:
             if first and _queue:
                 _queue[0]._next()
 
+    def dismiss(self) -> None:
+        """Takes the question away and answers whoever waits with what the app holds now."""
+        waiting = list(self.requests)
+        self.close()
+        for kinds, done in waiting:
+            done(*self.holds(kinds))
+
+    def holds(self, kinds: tuple[str, ...]) -> tuple[list[str], list[str]]:
+        """What of `kinds` is allowed, and what was refused once, by the words of the app's side."""
+        mine = [name for name in kinds if wanted(name, self.asked)]
+        return (
+            [_answer_word(name) for name in mine if settings.decided(self.file, name)],
+            [_answer_word(name) for name in mine if settings.refused_once(self.file, name)],
+        )
+
     def _next(self) -> None:
         while self.requests:
             kinds, done = self.requests[0]
@@ -236,11 +251,7 @@ class Permissions:
                     return
             self.requests.popleft()
             self.seen.clear()
-            mine = [name for name in kinds if wanted(name, self.asked)]
-            done(
-                [_answer_word(name) for name in mine if settings.decided(self.file, name)],
-                [_answer_word(name) for name in mine if settings.refused_once(self.file, name)],
-            )
+            done(*self.holds(kinds))
         _queue.popleft()
         if _queue:
             _queue[0]._next()

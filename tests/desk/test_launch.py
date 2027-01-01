@@ -55,6 +55,8 @@ if "--as-systemd" in sys.argv:
     os.environ.update(LISTEN_PID=str(os.getpid()), LISTEN_FDS="1")
 import boxed
 from kitedroid import daemon
+# This computer may really be short of memory while the tests run, and apps would be ended for it.
+daemon.pressure.PRESSURE = "/nowhere"
 sys.exit(daemon.serve(change=boxed.for_a_container))
 """
 
@@ -305,7 +307,7 @@ def running_app(**parts) -> daemon.Installed:
 
 def test_while_something_is_deleted_nothing_starts_and_no_second_deletion():
     helper = daemon.Helper.__new__(daemon.Helper)
-    helper.busy, helper.apps, helper._rest = set(), {}, mock.Mock()
+    helper.busy, helper.apps, helper._rest, helper.ended = set(), {}, mock.Mock(), None
     assert helper.hold_app(APP) and not helper.hold_app(APP)
     with mock.patch.object(daemon, "Installed") as started:
         with pytest.raises(daemon.Problem, match="being deleted"):
@@ -321,6 +323,47 @@ def test_a_stop_calls_off_the_start_that_waits_for_the_end():
     app = running_app(closing=True, after=[(started, answers.append)])
     app.stop(False, lambda said: None)
     assert not app.after and not started.called and "was stopped" in answers[0]["why"]
+
+
+def test_a_resting_app_that_is_restarted_does_start_again():
+    """One that has saved is gone within `close` itself."""
+    app = running_app()
+    app.close = lambda: [then() for then, _ in app.after]
+    app.restart()()
+    assert app.helper.take.call_args.args[0] == {"do": "run", "app": APP}
+
+
+def test_while_the_helper_ends_no_app_starts():
+    helper = daemon.Helper.__new__(daemon.Helper)
+    helper.ended, helper.busy, helper.apps = mock.Mock(), set(), {}
+    with pytest.raises(daemon.Problem, match="is ending"):
+        helper.run(APP, "", mock.Mock())
+
+
+def test_an_app_whose_window_is_closed_opens_no_other():
+    door, questions = mock.Mock(), mock.Mock()
+    questions.holds.return_value = (["camera"], [])
+    app = running_app(files=door, permissions=questions, unanswered=set(), busy_told=False, greeted=True)
+    said = app.connection.send
+    pick = daemon.FileRequest(5, "pick")
+    permit = daemon.PermitRequest(6, ("camera",))
+    app.away = True
+    app._take(pick)
+    app._take(permit)
+    assert not door.handle.called and not questions.request.called
+    assert [call.args[0]["ok"] for call in said.call_args_list] == [False, True]
+    app.away = False
+    app._take(pick)
+    app._take(permit)
+    assert door.handle.called and questions.request.called
+
+
+def test_an_app_that_stops_after_its_window_was_closed_shows_no_notice():
+    app = running_app(away=True, killed=False, output=bytearray(), running=mock.Mock())
+    app.running.process.wait.return_value = 139
+    app._take_output, app._tell, app._note = mock.Mock(), mock.Mock(), mock.Mock()
+    app._exited()
+    assert app._note.called and app.helper.forget.called and not app._tell.called
 
 
 def test_the_log_says_why_the_desktop_closed_an_app():

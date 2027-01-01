@@ -206,3 +206,6 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T138 A screen reader's name can be checked only with `GTK_A11Y=test`**: without it `test_accessible_has_property` says no to everything.
 - **T139 A made-up app (`daemon --app`) counts as asking for everything**, so a real app in such a test now gets the question for whatever it requests: Fossify Music asks to send notifications, and the window keeps the test's screen from resting. Put the answer into its `settings.json` beforehand.
 - **T140 `shouldShowRequestPermissionRationale` takes `(String, String, int, int)`** in `IPermissionManager`, not a device's name as other calls do: a handler with another signature stops every app at its start, and `kd test` only says "it could not be checked: IllegalStateException".
+- **T141 sway 1.10 never says that a window cannot be seen** (no `suspended`). The desk tests say it in the desktop's place (`tests/desk/test_life.py`).
+- **T142 A GTK window shown again after `set_visible(False)` is a new window to the desktop** and has the program's name: its `app_id` is set again at each `map`.
+- **T143 A frozen process reads nothing.** Whatever the helper sends it waits in the socket, and a full socket closes the link: `Installed.push` holds back or wakes.

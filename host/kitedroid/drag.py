@@ -28,6 +28,11 @@ class Drag:
         target.connect("drag-leave", self._left)
         target.connect("drop", self._dropped)
         window.layers.add_controller(target)
+        self.target = target
+
+    def close(self) -> None:
+        """The window goes on without this app's part."""
+        self.window.layers.remove_controller(self.target)
 
     def _mine(self, drop: Gdk.Drop) -> bool:
         return self.own is not None and drop.get_drag() is self.own

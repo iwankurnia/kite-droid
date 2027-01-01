@@ -607,6 +607,7 @@ WINDOW_TESTS = (
     "open",
     "clipboard",
     "settings",
+    "life",
     "permission",
 )
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
@@ -615,7 +616,7 @@ NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]
 
 def test(arguments: argparse.Namespace) -> int:
     """`lint` is the style checks, `java` the Java tests, `apps` the ten real apps, another name picks tests,
-    no name runs all."""
+    `life-numbers` measures what freezing is to keep (docs/MEASUREMENTS.md), no name runs all."""
     lint = Part("style checks", ["python3", "tools/lint.py"])
     java = Part("Java tests", ["python3", "tools/java_test.py"])
     if alone := {"lint": lint, "java": java}.get(arguments.name):
@@ -636,6 +637,10 @@ def test(arguments: argparse.Namespace) -> int:
     # Android's tests call the desktop's libraries through our program, as it is now.
     if ANDROID_SYSTEM.is_dir() and (code := build_bridge()):
         return code
+    if arguments.name == "life-numbers":
+        script = "tests/desk/measure_life.py"
+        where = "desk-android" if ANDROID_SYSTEM.is_dir() else "desk"
+        return at_once([Part("numbers", [*pytest, script, "-s"], where, RENDER_NODE.exists())])[0]
     if arguments.name == "distros":
         return try_distros()
     # They take longest, so they have a container to themselves.

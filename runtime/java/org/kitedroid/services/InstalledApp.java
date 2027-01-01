@@ -147,6 +147,11 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
         return info.packageName;
     }
 
+    /** Another after an update. */
+    public long version() {
+        return info.getLongVersionCode();
+    }
+
     public ApplicationInfo application() {
         return info.applicationInfo;
     }

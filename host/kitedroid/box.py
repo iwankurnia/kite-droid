@@ -8,7 +8,9 @@ import fcntl
 import os
 import platform
 import re
+import secrets
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -18,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import box_inside, certificates, network, seccomp
+from . import box_inside, certificates, freezer, network, seccomp
 from .paths import Problem, check_app_id
 
 # Android gives its first app this number, and number 0 may do everything (T24).
@@ -291,13 +293,15 @@ def has_systemd(environment: Mapping[str, str] = os.environ) -> bool:
     return bool(runtime and shutil.which("systemd-run") and Path(runtime, "systemd/private").is_socket())
 
 
-def scope(app: str, limits: Limits) -> list[str]:
+def scope(app: str, limits: Limits, unit: str = "") -> list[str]:
     """The words before bubblewrap's that put it, and all it starts, under one limit. systemd-run becomes
     the program it starts, and `env -i` takes away what only systemd-run needed."""
     words = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--description=kite-droid: {app}"]
     words += [f"--property=MemoryMax={limits.memory}", f"--property=TasksMax={limits.processes}"]
     # Counted apart from memory: without it a greedy app fills the computer's swap instead.
     words += [f"--property=MemorySwapMax={limits.memory // 2}"]
+    if unit:
+        words += [f"--unit={unit}"]
     return [*words, "--", "env", "-i"]
 
 
@@ -327,6 +331,27 @@ class Running:
     first: int = 0
     names: socket.socket | None = None
     pasta: network.Pasta | None = None
+    # The scope's name, "" without one, and the number of the box's process space.
+    unit: str = ""
+    space: int = 0
+    held: freezer.Freezer | None = None
+
+    def freeze(self) -> None:
+        """Nothing in the box runs until `thaw`; `--die-with-parent` still ends it. Its network's carrier
+        rests too: it wakes every second, and the app takes nothing anyway."""
+        if self.process.poll() is not None:
+            return
+        self.held = self.held or freezer.Freezer(self.first, self.unit, self.space)
+        self.held.freeze()
+        if self.pasta:
+            self.pasta.process.send_signal(signal.SIGSTOP)
+
+    def thaw(self) -> None:
+        """Safe to call at any time."""
+        if self.held:
+            self.held.thaw()
+        if self.pasta:
+            self.pasta.process.send_signal(signal.SIGCONT)
 
     def restrict(self, rules: str) -> None:
         """Sets the network's rules anew. Where that fails, the network goes: better none than an open one."""
@@ -383,10 +408,12 @@ def start(
     program = [*prefix, bubblewrap()]
     limits = ["0", "0"]
     outside: dict[str, str] = {}
+    unit = ""
     if not has_systemd():
         limits = _kernel_limits(box.limits)
     else:
-        program = [*scope(box.app, box.limits), *program]
+        unit = f"kite-droid-{secrets.token_hex(8)}"
+        program = [*scope(box.app, box.limits, unit), *program]
         wanted = ("PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
         outside = {name: os.environ[name] for name in wanted if name in os.environ}
     folder = tempfile.TemporaryDirectory(prefix="box-", dir=sockets)
@@ -447,7 +474,7 @@ def start(
             os.close(fd)
         ours.close()
         theirs.close()
-    return Running(process, listening, folder, first, names, pasta)
+    return Running(process, listening, folder, first, names, pasta, unit, freezer.process_space(first))
 
 
 def _connect(first: int, folder: Path, streams: Mapping) -> network.Pasta:

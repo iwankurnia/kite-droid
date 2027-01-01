@@ -71,12 +71,16 @@ final class ClientHandler extends Handler {
 
     /**
      * A phone's system server keeps what a stopped screen saved, and so it must pass through a parcel. It is
-     * sent through one here too, so that what cannot is found out here as there. Nobody reads it back: it is
-     * needed when a process was ended, which this one's screens do not outlive.
+     * sent through one here too, so that what cannot is found out here as there. The screens keep it for when
+     * the app was ended and is started again ({@code start/States}).
      */
     void activityStopped(IBinder token, Bundle state, PersistableBundle persistentState) {
         Parcels.send(state);
         Parcels.send(persistentState);
+        ScreenStack screens = app.screens();
+        if (screens != null) {
+            screens.stopped(token, state, persistentState);
+        }
     }
 
     void reportSizeConfigurations(IBinder token, SizeConfigurationBuckets sizes) {

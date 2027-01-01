@@ -22,7 +22,8 @@ LDFLAGS := -nostdlib -Wl,--hash-style=both,-z,max-page-size=16384,-z,defs
 
 .PHONY: all
 all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $(BUILD)/libkd_window.so \
-	$(BUILD)/libkd_sensors.so $(BUILD)/libkd_crash.so $(BUILD)/libkd_bridge.so $(BUILD)/libkd_graphics.so \
+	$(BUILD)/libkd_sensors.so $(BUILD)/libkd_trim.so $(BUILD)/libkd_crash.so $(BUILD)/libkd_bridge.so \
+	$(BUILD)/libkd_graphics.so \
 	$(BUILD)/libGLES_kitedroid.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h

@@ -128,7 +128,8 @@ def test_stop_now_and_removal_leave_nothing(faults):
 
 def test_a_start_while_it_closes_waits_for_its_end(faults):
     old = set(box_processes(faults.desk, APP))
-    faults.desk.run(["swaymsg", f'[app_id="kite-droid-{APP}"]', "kill"])
+    # Closing the window only puts it to rest (test_life.py); a stop ends it.
+    faults.desk.start(["kite-droid", "stop", APP], name="stop")
     wait_for(lambda: not faults.titles(), "the window to go")
     faults.home.open_entry(APP)
     assert faults.titles() == ["Faults"]

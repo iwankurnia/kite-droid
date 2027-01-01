@@ -34,7 +34,9 @@ import org.kitedroid.start.ChildProcess;
 import org.kitedroid.start.BadPackage;
 import org.kitedroid.start.Crash;
 import org.kitedroid.start.Features;
+import org.kitedroid.services.InstalledApp;
 import org.kitedroid.start.StartFailed;
+import org.kitedroid.start.States;
 import org.kitedroid.window.InputEvents;
 import org.kitedroid.window.Life;
 import org.kitedroid.window.PictureWindow;
@@ -140,10 +142,11 @@ public final class Main {
                 String socket = System.getenv("KD_SOCKET");
                 if (socket != null) {
                     join(socket, start);
+                    States.restore(start.app(), screens);
                 }
                 // After the main thread has taken up the window's size.
                 new Handler(Looper.getMainLooper()).post(
-                        () -> open(screens, until.equals("screen"), picture, begun));
+                        () -> open(screens, start.app(), until.equals("screen"), picture, begun));
             }
         } catch (BadPackage bad) {
             give(BAD_PACKAGE, "cannot start this file: " + bad.getMessage(), bad);
@@ -158,6 +161,7 @@ public final class Main {
         Link link = Link.to(socket, () -> System.exit(0));
         Presenter.join(link, start.windows(), start.screens());
         Life.join(link, start.screens());
+        States.join(link, start.app(), start.screens());
         link.on("network", start.connectivity().changed);
         start.drawingProcesses().join(link);
         start.files().join(link);
@@ -175,12 +179,16 @@ public final class Main {
             JSONArray size = welcome.getJSONArray("size");
             start.screens().resize(size.getInt(0), size.getInt(1), welcome.getInt("density"),
                     welcome.optBoolean("dark"), (float) welcome.optDouble("font", 1));
+            if (welcome.optBoolean("fresh")) {
+                States.forget(start.app());
+            }
         } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {
             give(NO_DESKTOP, "the desktop's side did not answer: " + error, error);
         }
     }
 
-    private static void open(ScreenStack screens, boolean untilShown, File picture, long begun) {
+    private static void open(
+            ScreenStack screens, InstalledApp app, boolean untilShown, File picture, long begun) {
         screens.whenFirstShown(() -> {
             said("first screen resumed", begun);
             if (picture != null) {
@@ -190,7 +198,10 @@ public final class Main {
             }
         });
         // With a picture asked for, ending without one is a failure.
-        screens.whenLastClosed(picture == null ? Main::endWhenIdle : () -> {
+        screens.whenLastClosed(picture == null ? () -> {
+            States.forget(app);
+            endWhenIdle();
+        } : () -> {
             System.err.println("kite-droid: the app closed its last screen before the picture was drawn");
             System.exit(NO_PICTURE);
         });

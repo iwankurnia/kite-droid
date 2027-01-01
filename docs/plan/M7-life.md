@@ -3,7 +3,7 @@
 Several apps at once, work in the background, notifications, and a battery that lasts.
 
 ## M7.1 States and rules
-Status: doing (built 2027-01-01; waits for the owner's yes to `docs/life.md`)
+Status: done
 Needs: M3.5
 Model: Opus
 Proof: Manager.java
@@ -31,7 +31,7 @@ Proof: Manager.java
 **Done when** the owner has read `docs/life.md` and said yes; tests cover each transition.
 
 ## M7.2 Freezing and ending
-Status: open
+Status: done
 Needs: M7.1
 Model: Sonnet, then review
 Proof: binder_shim.c (`trim`), Stage.java (`trim`)
@@ -68,6 +68,8 @@ Proof: Manager.java (services, broadcasts, `sendIntentSender`)
 2. Broadcasts: registered and from the manifest, ordered ones with results, sticky battery and connection state from the desktop.
 3. Pending intents, with the rules for changing them (`FLAG_IMMUTABLE`), equality and one-shot.
 4. Parts of an app with their own process run in a second process **in the same box**. Calls between them need real transport: use the experiment of M11.1 if it exists; until then put them into one process, and log that.
+5. The question "Let Messages keep running in the background?", once per app, when its time on its own word is used up (`Why.CLAIM_SPENT`); a switch for it in the settings window and `kite-droid settings`.
+6. At login the apps that have that yes are started without a window, one after the other, and no others; taking the yes back ends that. Nothing of ours starts at login while no app has it.
 
 **Done when** the test app's service cases match a table written from Android's documentation; AntennaPod keeps playing after its window is closed; KeePassDX makes a vault in Documents and opens it again after a restart.
 

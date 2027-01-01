@@ -26,9 +26,9 @@ go on as before.
 
 **While the computer sleeps** nothing runs and no time counts.
 
-## Questions for the owner
+## The owner's choices
 
-Everything else here follows from these, from Android, or from keeping costs low.
+Decided on 2027-01-01, all four as recommended. Everything else here follows from these, from Android, or from keeping costs low.
 
 1. **Does closing a window keep the app in memory for a while?** *Recommended: yes, 30 minutes.* It costs memory (29 MB for our small test app,
    46 to 67 MB for real ones, and more on the graphics chip) and no processor time. The other choice is to end it at once: lightest, but each
@@ -38,7 +38,7 @@ Everything else here follows from these, from Android, or from keeping costs low
 3. **Do windows you cannot see rest too?** *Recommended: yes, after a minute.* A phone does the same, sooner. What is lost: an app behind other
    windows that is busy without saying so (a chess engine, a page that loads) stands still until you look.
 4. **Do allowed apps start by themselves when you log in?** *Recommended: yes, those and no others.* Otherwise a messenger is silent after each
-   restart until you open it. No step of the plan does this yet; it fits M7.3.
+   restart until you open it. M7.3 builds it.
 
 ## The states
 
@@ -125,22 +125,13 @@ or recording, woken for something, in the middle of something with the desktop, 
 
 ## For those who build on it
 
-**M7.2, the helper**
-- One timer, for `Outcome.again`, set anew after each event; `None` means no timer. Use `GLib.get_monotonic_time() // 1000`, which stands still
-  in sleep. Changes are carried out in their order.
-- The link and `hello` say nothing of saving yet: an event `save` with the number, and an event `saved` with the same one, are needed. The
-  app's state is written before `saved` is sent, not after.
-- Today closing ends the box after 2 s and destroys the window (`Installed.close`), and a closed link ends the app. The former must become
-  `closed`; taking back a permission, uninstalling, "not responding" and `kite-droid stop` stay ends.
-- A hidden app that is ended keeps its window with its last picture, which the window must then own; looking at it starts the app. `gone` is
-  for boxes that ended by themselves.
-- **Anything sent to a frozen app waits unread.** Say `woken` first, also for the answer to a question that was open when it was frozen. A
-  frozen app must not get `ping`, or it is said not to respond; network and theme changes are sent when it thaws.
-- `busy` is counted by the helper: on with the first thing in progress, off with the last, also when one fails. Likewise `claims`, over all
-  services of the app.
-- `stop` is final: `shown` or `woken` during it are passed over. Keep them, as `Installed.after` does, until it has gone.
-- On closing, silence streams at once if the app has no service; the rules still give it up to five seconds to save.
-- `sound` and `recording` off is said when the helper closes a frozen app's streams. Until M5 and M6.2 nobody says `on`.
+**M7.2, the helper** (built: `keeper.py`, `daemon.py`, `freezer.py`, `pressure.py`, `start/States.java`)
+- **Which desktops say that a window cannot be seen:** only those that send xdg-shell's `suspended`. The tests' desktop, sway 1.10, does not: there
+  a covered window or one on another workspace goes on running, and only closing rests an app. KiteOS sends it (its Wayfire plug-in
+  `kite-away`, by its source; not tried with us). Which others do was not checked.
+- `kite-droid stop`, clearing data and uninstalling throw the saved state away, as Android's "Force stop" does. Logging out keeps it.
+- Until M7.3 nobody says `claims`, and until M5 and M6.2 nobody says `sound` or `recording`.
+- A stopped `pasta` costs nothing, so it is stopped with its app's box and its connections are left to the other end.
 - `CLAIM_SPENT` is the moment for the question about the background: once per app, kept like the other answers (`settings.py`).
 - Saved state is thrown away at an update of the app, when its data is cleared, and when it crashes while being restored.
 - Before logging out: systemd must leave the helper more than five seconds (`TimeoutStopSec`).

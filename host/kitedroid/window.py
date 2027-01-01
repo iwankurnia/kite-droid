@@ -40,6 +40,7 @@ class AppWindow:
     ):
         """`send` takes what the app is to hear; `shut` is called when the person closes the window."""
         self.send = send
+        self.shut = shut
         self.app_id = app_id
         self.name = title
         self.theme = theme
@@ -61,12 +62,31 @@ class AppWindow:
         self.stack = Gtk.Overlay(child=offload)
         self.window.set_child(self.stack)
         self.window.connect("realize", self._realised)
-        self.window.connect("close-request", lambda _: shut() or True)
+        # A window shown again after `hide` is a new one to the desktop, which GDK names after the program.
+        self.window.connect_after("map", lambda _: self.told and self._name())
+        self.window.connect("close-request", lambda _: self.shut() or True)
         self.window.connect("notify::is-active", lambda *_: self._changed())
         self._listen()
         theme.listeners.append(self._themed)
         self.activate(token)
         self.layers.grab_focus()
+
+    def adopt(
+        self, send: Callable[[dict], None], shut: Callable[[], None], failed: Callable[[str], None]
+    ) -> None:
+        """Another process of the same app takes the window over; the old picture goes."""
+        self.send, self.shut, self.layers.failed = send, shut, failed
+        self.layers.clear()
+        self.draw_wanted = False
+        self.pressed.clear()
+        self.fingers = keys.Fingers()
+
+    def hide(self) -> None:
+        """Out of sight as if closed, with all it holds."""
+        self.window.set_visible(False)
+
+    def visible_now(self) -> bool:
+        return bool(self.told and self.told["visible"])
 
     def held_down(self) -> Gdk.Device | None:
         return self.holding if self.fingers.down else None
@@ -155,7 +175,10 @@ class AppWindow:
             self.when_placed.append(answer)
 
     def destroy(self) -> None:
+        """Safe to call twice."""
         self.send = lambda _: None
+        if self._themed not in self.theme.listeners:
+            return
         self.theme.listeners.remove(self._themed)
         self.uncover()
         self._colour(None)
@@ -211,6 +234,11 @@ class AppWindow:
             "focused": self.window.is_active(),
         }
 
+    def _name(self) -> None:
+        surface = self.window.get_surface()
+        if isinstance(surface, GdkWayland.WaylandToplevel):
+            surface.set_application_id(self.app_id)
+
     def _changed(self) -> bool:
         now = self._state() if self.window.get_realized() else None
         if now and now != self.told:
@@ -220,9 +248,7 @@ class AppWindow:
                 # The desktop file's name, so that docks and switchers show the right icon. Only now is there
                 # a window at the desktop to tell it to: GDK makes it when the first layout is asked for, and
                 # gives it the program's name.
-                surface = self.window.get_surface()
-                if isinstance(surface, GdkWayland.WaylandToplevel):
-                    surface.set_application_id(self.app_id)
+                self._name()
                 for answer in self.when_placed:
                     answer(now)
                 self.when_placed.clear()

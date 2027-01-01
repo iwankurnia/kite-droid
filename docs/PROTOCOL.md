@@ -34,6 +34,7 @@ App to desktop:
 | `text-input` | `on`, `x`, `y`, `h`, `kind` | | a text field has the focus, or none has; where its cursor is, and `kind` text, number, phone, uri, email, password or pin. `x` to `kind` only with `on` true |
 | `background` | | | back at the first screen: put the window out of the way, close nothing |
 | `pong` | `n` | | the main thread has come to the `ping` with this number |
+| `saved` | `n` | | the state asked for by `save` is on the disk |
 
 Desktop to app:
 
@@ -50,7 +51,13 @@ Desktop to app:
 | `back` | | the back button or gesture |
 | `network` | `connected`, `validated`, `metered`, `vpn`, `wifi` | how the connection is now; only to an app with a network, which has the same at its start in `KD_NETWORK` |
 | `ping` | `n` | answer with `pong` once the main thread is through the input before; sent after input only |
-| `close` | | the window is closed: pause and stop every screen; the box ends two seconds later |
+| `close` | | the window is closed: pause and stop every screen; the app runs on until `save` |
+| `save` | `n` | pause and stop every screen, write what Android's saved state holds to the disk, let memory go, then say `saved` with the same `n`; the app is frozen or ended after it |
+| `show` | | its window is seen again after `close` or `save`: start and resume the screens |
+
+The answer to `hello` has `fresh`: true after the person stopped the app, which then throws its saved state away.
+
+**A frozen app reads nothing.** `configure`, `network`, `released` and `frame` wait until it runs again; anything else thaws it first.
 
 **Rules that keep it correct**
 - `fourcc` is the DRM number of `AR24`, `XR24`, `AB24` or `XB24`. Every file of a line arrives with it, and each line says by its fields how many are its own; a file left over closes the connection.
@@ -155,6 +162,8 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 `pictures`). After `withdrawn`, the desktop side gives the app two seconds and then ends its box, because the app may still hold an open camera or folder.
 
 ## Life of an app (M7)
+
+`save`, `saved`, `show` and `close` are above. The rest is still to be built.
 
 | Direction | Message | Meaning |
 |---|---|---|

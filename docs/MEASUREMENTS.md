@@ -265,3 +265,20 @@ One Intel laptop, Mesa 25.0.7, `tools/kd test test_layers` and `tools/kd test ap
 - **46 ms for the box.** About a third is the 88 files of the desktop's libraries: bubblewrap reads the whole list of mounts again after each. In the container that list is longer than on a desktop, because `kd` shows the same files one by one too.
 - The log's socket and the limits are made while bubblewrap does its part. When it waited for them first, it was 54 ms.
 - Nothing of it stays: afterwards there are two sleeping `bwrap` processes.
+
+## Freezing (M7.2)
+
+`tools/kd test life-numbers`, about 90 s: ten of the pinned apps in the helper, all windows but one hidden, in a container without systemd (so
+frozen by signal), 2027-01-01, one Intel laptop. Nine hidden, eight frozen: Fossify Gallery had its permission question open, so it ran on.
+
+| | Measured | Goal |
+|---|---|---|
+| processor time of helper, ten boxes and their `pasta`, over 15 s | 0.000 to 0.067 % of a core (0 or 1 clock tick), four runs | under 0.3 % |
+| thawed app's next picture, its window being there | middle 3 ms, most 62 ms | under 100 ms |
+| `kite-droid run` of a frozen app until the command returns with the window there | 97 to 112 ms, of which the command's own start is 96 to 99 ms | under 100 ms |
+| ended for short memory, started again | same screen and typed text, 0.4 s | the same screen and text |
+
+- Memory of the eight frozen apps: 649 to 660 MB that only they hold, 824 to 828 MB with their share of what is shared.
+- **Letting go of file pages was tried and left out.** `MADV_PAGEOUT` on every mapped file that cannot be written gave 488 MB instead of about
+  655 (about 21 MB per app), but the next picture after reopening took 47 to 58 ms instead of 1 to 3, and a start after ending 0.8 s instead of 0.4.
+  Clean pages are what the kernel takes first, and reads back only if it had to, when memory is really short.
