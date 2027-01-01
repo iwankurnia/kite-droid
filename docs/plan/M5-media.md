@@ -3,7 +3,7 @@
 What the proof did, rebuilt cleanly: PipeWire for sound, the chip for video, FFmpeg's decoders for the rest.
 
 ## M5.1 Redirecting native calls
-Status: open
+Status: done
 Needs: M2.2
 Model: Opus
 Proof: route.h, ndk.h, Ndk.java, Gl.java (`quiet`, `sound`, `route`)

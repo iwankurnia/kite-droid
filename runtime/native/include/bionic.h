@@ -65,10 +65,12 @@ int fflush(void *stream);  // NULL is every stream
 void *dlopen(const char *file, int mode);
 void *dlsym(void *library, const char *name);
 
-// The first two fields only.
+// The first four fields only (Bionic's struct goes on after them).
 struct dl_phdr_info {
     unsigned long dlpi_addr;
     const char *dlpi_name;
+    const void *dlpi_phdr;
+    unsigned short dlpi_phnum;
 };
 int dl_iterate_phdr(int (*each)(struct dl_phdr_info *library, size_t size, void *given), void *given);
 char *dlerror(void);

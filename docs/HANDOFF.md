@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M3 and M4.1 to M4.3 are built** (two real apps wait for M4.4 and M7.3, see the step); **M4.4 is next.** M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M3, M4.1 to M4.3 and M5.1 are built** (two real apps wait for M4.4 and M7.3, see the step); **M4.4 is next** in the plan, M5.2 in the M5 worktree. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -35,6 +35,13 @@
 - Read-only files cost one `bwrap` for each `open`, in the app's file thread: measure before M4.4 shows many.
 - The app's folders in Pictures and so on are remembered in `apps/<id>/kept.json`; after a reinstall the app gets "Name (2)".
 - Not tried: `readonly.py` under Ubuntu's AppArmor profile or on NixOS; the file window of GNOME's or KDE's portal, on X11, and a window that belongs to an app's under a desktop that blocks the parent.
+
+## For the next steps of M5
+
+- `runtime/java/nativecalls/targets.txt` pairs each Android class with our Java class; `tools/native_calls.py` makes the C table at build time and `Replace.install(Class)` registers it. Add a pair when M5.2 to M5.4 add a class; the generator refuses `@CriticalNative` classes by name.
+- Every native method of a paired class is replaced: the ones our class answers call it (Android object or class first), the rest answer 0/nothing. Our methods are static and take the receiver first, as in the proof's `Media`.
+- `tests/runtime/test_native_calls.py` shows the whole path on `android.media.PublicFormatUtils`; `tests/runtime/native/redirect_test.c` tests the jump.
+- Prefer a library of ours loaded first (symbol order) where the caller goes through the linker; `kd_redirect_library` is for calls that do not.
 
 ## Never seen on a real desktop
 
@@ -111,3 +118,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M4.3: Android's pickers and the provider. A pick after a restart hung the link's own reader (T124). KeePassDX and Markor stop at services and `/sdcard`.
 - **2027-01-01** M4.1: the door. A descriptor opened for reading could be turned into one that writes, from inside a real box too (T121). The protocol gained `next` for long lists, `left` for many picks and `errno`.
 - **2027-01-01** M3.8: preparing on the computer (`setup.py`, `progress.py`), shaders kept with the app. The boot image made here equals the one for all processors. The compiler spins under the 2 GiB limit (T120).
+- **2027-01-01** M5.1: `runtime/native/redirect.c` (5-byte jump, table within 2 GB, refusals by name) and `kd_redirect_natives` (`RegisterNatives`), with `tools/native_calls.py`, `runtime/java/nativecalls/targets.txt`, `Replace.java`, `runtime/native/include/jni.h`, `tests/runtime/native/redirect_test.c` and `tests/runtime/test_native_calls.py`. The table is made at build time from Android's real classes and our compiled classes; `Replace.install` hands a class to it. `@CriticalNative` classes are refused (their ABI has no `JNIEnv`). Both tests pass in the containers (`kd test RedirectTest`, `kd test native_calls`). Bionic leaves `d_ptr` unrelocated.

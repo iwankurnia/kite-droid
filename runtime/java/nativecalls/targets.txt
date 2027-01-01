@@ -1,0 +1,8 @@
+# Android classes whose native methods are replaced by ours (docs/redirect.md).
+#
+# One pair per line: the Android class, then our Java class that answers its native methods. For every native
+# method of the Android class, tools/native_calls.py makes a C function that calls the static method of the
+# same name and shape in our class (the Android object or class first), or answers 0/nothing where our class
+# has no such method. The table is made at build time and handed to RegisterNatives by Replace.java.
+#
+# android.media.AudioTrack = org.kitedroid.media.Track

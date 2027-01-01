@@ -55,6 +55,8 @@ def sources(root: Path) -> Iterator[Source]:
             name for name in folders if name not in SKIPPED_ANYWHERE and not (top and name in SKIPPED_AT_TOP)
         )
         for name in sorted(names):
+            if name in SKIPPED_ANYWHERE:
+                continue
             path = Path(folder) / name
             if not path.is_file():
                 continue
