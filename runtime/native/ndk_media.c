@@ -872,12 +872,14 @@ static int show_frame(struct AMediaCodec *c, void *frame, struct window *window,
 static void codec_name(const char *mime, int hw, char *out, size_t size) {
     const char *base = strstr(mime, "/");
     base = base ? base + 1 : mime;
-    char part[64];
-    snprintf(part, sizeof part, "%s", base);
-    if (strncmp(part, "x-vnd.on2.", 10) == 0) memmove(part, part + 10, strlen(part + 10) + 1);
-    if (strcmp(part, "mp4a-latm") == 0) snprintf(part, sizeof part, "aac");
-    else if (strcmp(part, "mpeg") == 0)
-        snprintf(part, sizeof part, "%s", strncmp(mime, "audio", 5) == 0 ? "mp3" : "mpeg");
+    static const char *const others[][2] = {
+        {"audio/mp4a-latm", "aac"}, {"audio/mpeg", "mp3"}, {"audio/3gpp", "amrnb"},
+        {"audio/amr-wb", "amrwb"},  {"video/3gpp", "h263"}, {"video/mp4v-es", "mpeg4"},
+        {"video/av01", "av1"},
+    };
+    const char *part = strncmp(base, "x-vnd.on2.", 10) == 0 ? base + 10 : base;
+    for (size_t i = 0; i < sizeof others / sizeof *others; i++)
+        if (strcmp(mime, others[i][0]) == 0) part = others[i][1];
     snprintf(out, size, "%s%s.decoder", hw ? "c2.kite.chip." : "c2.android.", part);
 }
 
@@ -1311,12 +1313,13 @@ AMediaCodec *kd_codec_create_by_name(const char *name) {
         const char *mime;
     } names[] = {
         {"avc", "video/avc"},        {"hevc", "video/hevc"},      {"vp8", "video/x-vnd.on2.vp8"},
-        {"vp9", "video/x-vnd.on2.vp9"}, {"av1", "video/av01"},    {"mp4v-es", "video/mp4v-es"},
-        {"3gpp", "video/3gpp"},      {"mpeg2", "video/mpeg2"},    {"mjpeg", "video/mjpeg"},
+        {"vp9", "video/x-vnd.on2.vp9"}, {"av1", "video/av01"},    {"mpeg4", "video/mp4v-es"},
+        {"h263", "video/3gpp"},      {"mpeg2", "video/mpeg2"},    {"mjpeg", "video/mjpeg"},
         {"aac", "audio/mp4a-latm"},  {"mp3", "audio/mpeg"},       {"vorbis", "audio/vorbis"},
         {"opus", "audio/opus"},      {"flac", "audio/flac"},      {"alac", "audio/alac"},
-        {"ac3", "audio/ac3"},        {"eac3", "audio/eac3"},      {"amr-wb", "audio/amr-wb"},
-        {"raw", "audio/raw"},        {"g711-alaw", "audio/g711-alaw"}, {"g711-mlaw", "audio/g711-mlaw"},
+        {"ac3", "audio/ac3"},        {"eac3", "audio/eac3"},      {"amrwb", "audio/amr-wb"},
+        {"amrnb", "audio/3gpp"},     {"raw", "audio/raw"},
+        {"g711-alaw", "audio/g711-alaw"}, {"g711-mlaw", "audio/g711-mlaw"},
     };
     if (!name) return NULL;
     const char *part = NULL;

@@ -53,7 +53,11 @@ public final class ApiCheck {
             try {
                 Class.forName(name.replace('/', '.'), true, loader);
             } catch (ClassNotFoundException | LinkageError error) {
-                problems.add(name + " cannot be set up (" + error + ")");
+                // The computer's own Java has none of our libraries; the check inside Android has them.
+                boolean outside = System.getenv("KD_NATIVE") == null;
+                if (!outside || !(error + " " + error.getCause()).contains("UnsatisfiedLinkError")) {
+                    problems.add(name + " cannot be set up (" + error + ")");
+                }
             }
         }
         for (Hidden.MissingMember member : Hidden.missing()) {

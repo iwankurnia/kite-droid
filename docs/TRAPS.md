@@ -240,3 +240,6 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T190 A PipeWire connection cannot be made safe by permissions.** With reading on a speaker's node, which playing needs, an app
   records its monitor, also when the monitor's ports are hidden; the core object names the user; and the client can raise its own
   rights. Never hand one to an app: play, record and film on the desktop's side and share memory ([sound.md](sound.md)).
+- **T191 `listAudioPorts` must give a generation that is not 0.** Android takes 0 for "never asked" and asks again at once, for
+  ever: one thread of every app with a web page then used a whole processor. An answer of "nothing" from a replaced native method is
+  not always harmless.

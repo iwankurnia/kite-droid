@@ -13,14 +13,19 @@ import java.util.Map;
  */
 public final class CodecList {
     private static final List<MediaCodecInfo> ALL = new ArrayList<>();
+    private static boolean begun;
 
     private CodecList() {}
 
-    /** Builds the list once, before anything asks. */
+    /**
+     * Builds the list once, before anything asks. The first description of a codec makes Android set up its
+     * own list, which comes back here while ours is being built.
+     */
     static synchronized void ensure() {
-        if (!ALL.isEmpty()) {
+        if (begun) {
             return;
         }
+        begun = true;
         for (String mime : CodecFacts.VIDEO) {
             if (CodecFacts.chip().contains(mime)) {
                 CodecFacts.add(ALL, mime, true);

@@ -167,7 +167,7 @@ class DesktopSideTest(unittest.TestCase):
     def setUpClass(cls):
         folder = temporary(cls)
         cls.library = folder / "libkd_hello.so"
-        make("bridge", folder)
+        make("bridge", folder, cls.library)
 
     def test_it_loads(self):
         library = ctypes.CDLL(str(self.library))

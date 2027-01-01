@@ -120,12 +120,26 @@ final class CodecFacts {
         return (hw ? "c2.kite.chip." : "c2.android.") + base(mime) + ".encoder";
     }
 
+    /** Each mime a name of its own, Android's: "3gpp" is a kind of film and a kind of sound. */
     private static String base(String mime) {
-        String base = mime.substring(mime.indexOf('/') + 1)
-                .replace("x-vnd.on2.", "")
-                .replace("mp4a-latm", "aac")
-                .replace("mpeg", mime.startsWith("audio") ? "mp3" : "mpeg");
-        return base;
+        switch (mime) {
+            case "audio/mp4a-latm":
+                return "aac";
+            case "audio/mpeg":
+                return "mp3";
+            case "audio/3gpp":
+                return "amrnb";
+            case "audio/amr-wb":
+                return "amrwb";
+            case "video/3gpp":
+                return "h263";
+            case "video/mp4v-es":
+                return "mpeg4";
+            case "video/av01":
+                return "av1";
+            default:
+                return mime.substring(mime.indexOf('/') + 1).replace("x-vnd.on2.", "");
+        }
     }
 
     /** What a codec of this mime can do: profiles, levels, sizes, rates. */

@@ -205,7 +205,7 @@ public final class Main {
             if (welcome.optBoolean("fresh")) {
                 States.forget(start.app());
             }
-            start.schedules().welcomed(welcome.optBoolean("exact", true), welcome.optBoolean("fresh"));
+            start.schedules().welcomed(welcome.optBoolean("exact"), welcome.optBoolean("fresh"));
             Media.ready();
             return welcome;
         } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {

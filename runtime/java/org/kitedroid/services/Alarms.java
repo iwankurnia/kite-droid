@@ -33,7 +33,7 @@ final class Alarms {
     private final Map<String, Listener> listeners = new HashMap<>();
     private final Map<IBinder, String> named = new HashMap<>();
     private int names;
-    private boolean exact = true;
+    private boolean exact;
 
     Alarms(Schedules schedules, PendingIntents pending) {
         this.schedules = schedules;

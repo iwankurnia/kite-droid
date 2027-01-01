@@ -252,6 +252,9 @@ class PinsTest(ServerTest):
                 "android-dev.sdk-image",
                 "android-dev.system",
                 "apksig",
+                "dav1d",
+                "ffmpeg",
+                "opus",
                 "r8",
             ],
         )

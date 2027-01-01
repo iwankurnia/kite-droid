@@ -10,7 +10,9 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * MediaCodec inside Android, called as an app calls it: the list of codecs, a film decoded to memory with the
@@ -154,8 +156,11 @@ public final class CodecTest {
         int count = MediaCodecList.getCodecCount();
         assert count > 0 : count;
         boolean avc = false, aac = false, chip = false;
+        Set<String> names = new HashSet<>();
         for (int i = 0; i < count; i++) {
             MediaCodecInfo info = MediaCodecList.getCodecInfoAt(i);
+            assert names.add(info.getName()) : "two codecs are called " + info.getName();
+            assert info.getSupportedTypes().length == 1 : info.getName();
             for (String type : info.getSupportedTypes()) {
                 if (type.equals("video/avc")) {
                     avc = true;

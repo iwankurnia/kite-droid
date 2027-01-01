@@ -192,8 +192,17 @@ public final class SystemAudio {
         return 0;
     }
 
-    /** The image's shape (T73): the jar's has no type. No ports: the desktop's sound is one output. */
+    /**
+     * The image's shape (T73): the jar's has no type. No ports: the desktop's sound is one output. The
+     * generation must not be 0: Android takes that for "not asked yet" and asks for ever (T191).
+     */
     public static int listAudioPorts(Object self, ArrayList<Object> ports, int[] generation, int type) {
+        generation[0] = 1;
+        return 0;
+    }
+
+    public static int listAudioPatches(Object self, ArrayList<Object> patches, int[] generation) {
+        generation[0] = 1;
         return 0;
     }
 }

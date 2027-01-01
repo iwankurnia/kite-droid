@@ -127,6 +127,7 @@ def test_every_stage_is_logged_in_order(started):
     assert [match[1] for match in found if match] == [
         # prepare: the same for every app
         "stand-in services",
+        "sound",
         "shared settings block",
         "compatibility rules",
         "graphics",

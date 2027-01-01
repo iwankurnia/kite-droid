@@ -166,30 +166,35 @@ class CommandTest(unittest.TestCase):
     def test_nothing_is_unpacked_after_a_failed_download(self):
         self.assertEqual(self.fetched(1), (1, ["fetch.py online"]))
 
-    def built(self, codes: tuple[int, ...]) -> tuple[int, list[tuple[str, str]]]:
-        """The exit code of `kd build`, and for each container its image and what it was given to run."""
-        asked: list[tuple[str, str]] = []
+    def built(self, **codes: int) -> tuple[int, list[str], dict[str, str]]:
+        """The exit code of `kd build`, the images in the order they ended, and what each was given to run."""
+        ended: list[str] = []
+        given: dict[str, str] = {}
 
         def in_container(command, kind):
-            asked.append((kind, command[-1]))
-            return codes[len(asked) - 1]
+            kind = "check" if "glibc_check.py" in command[-1] else kind
+            given[kind] = command[-1]
+            ended.append(kind)
+            return codes.get(kind, 0)
 
         with mock.patch.object(kd, "in_container", in_container):
-            return kd.main(["build"]), asked
+            return kd.main(["build"]), ended, given
 
-    def test_the_desktop_side_is_built_on_the_old_glibc_then_checked(self):
-        code, asked = self.built((0, 0, 0))
+    def test_the_parts_are_built_each_in_its_image_then_checked(self):
+        code, ended, given = self.built()
         self.assertEqual(code, 0)
-        self.assertEqual([kind for kind, _ in asked], ["build", "bridge", "build"])
-        self.assertIn("-C runtime/native", asked[0][1])
-        self.assertIn("-C bridge", asked[1][1])
-        self.assertIn("glibc_check.py", asked[2][1])
+        self.assertEqual((sorted(ended[:3]), ended[3:]), (["bridge", "build", "media"], ["check"]))
+        self.assertIn("-C runtime/native", given["build"])
+        # On the oldest glibc we support.
+        self.assertIn("-C bridge", given["bridge"])
+        self.assertIn("build-media.sh", given["media"])
 
-    def test_a_failed_build_stops_there(self):
-        for codes, ran in (((2,), 1), ((0, 2), 2), ((0, 0, 1), 3)):
-            with self.subTest(codes=codes):
-                code, asked = self.built(codes)
-                self.assertEqual((code, len(asked)), (codes[-1], ran))
+    def test_after_a_failed_part_nothing_is_checked(self):
+        for kind in ("build", "bridge", "media"):
+            with self.subTest(kind):
+                code, ended, _ = self.built(**{kind: 2})
+                self.assertEqual((code, len(ended)), (2, 3))
+        self.assertEqual(self.built(check=1)[0], 1)
 
     def test_every_image_has_its_file(self):
         for kind, path in kd.DOCKERFILES.items():
@@ -310,12 +315,15 @@ class TestCommandTest(unittest.TestCase):
             f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media", "alarm")
         )
         permission = "tests/desk/test_permission.py"
+        sound = "tests/desk/test_sound.py"
+        codecs = "tests/desk/test_codecs.py"
+        film = "tests/desk/test_film.py"
         # Dealt out in turn to four containers, and between them all of them.
         queues = (
             (7, (windows, crash, media, permission)),
-            (8, (surfaces, web, opening)),
-            (9, (text, start, clips)),
-            (10, (launch, documents, cares)),
+            (8, (surfaces, web, opening, sound)),
+            (9, (text, start, clips, codecs)),
+            (10, (launch, documents, cares, film)),
         )
         for number, files in queues:
             self.assertTrue(asked[number][2].endswith(" ".join((*files, "-s"))), asked[number][2])
@@ -337,6 +345,9 @@ class TestCommandTest(unittest.TestCase):
             clips,
             cares,
             permission,
+            sound,
+            codecs,
+            film,
             life,
             *unseen.split(),
         )

@@ -310,7 +310,7 @@ def running_app(**parts) -> daemon.Installed:
 def helper_that_asks(tmp_path, monkeypatch, **parts):
     helper = daemon.Helper.__new__(daemon.Helper)
     helper.library, helper._rest, helper.questions, helper.apps = mock.Mock(), mock.Mock(), {}, {}
-    helper.notes = mock.Mock()
+    helper.notes, helper.scheduler = mock.Mock(), mock.Mock()
     helper.library.folder.return_value = tmp_path
     helper.library.info.return_value = {"label": "Parts"}
     vars(helper).update(parts)
