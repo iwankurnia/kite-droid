@@ -165,7 +165,7 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 
 ## Life of an app (M7)
 
-`save`, `saved`, `show` and `close` are above. `service`, `empty`, `ready`, `battery`, `clicked`, `notify` and `unnotify` are built; the rest is still to be built.
+`save`, `saved`, `show` and `close` are above. `service`, `empty`, `ready`, `battery`, `clicked`, `notify`, `unnotify`, `media` and `media_key` are built; the rest is still to be built.
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -174,6 +174,8 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 | to the app | event `clicked`: `key`, `which` (`default` or a button's number), `reply`, `blob` | the person pressed a notification |
 | from the app | event `notify`: `key` (≤300), `title`, `text`, `channel`, `channel_name`, `quiet`, `service`, `group`, `summary`, `screen`, `blob`, `buttons` (≤3: `label`, `screen`, `reply`, `blob`), `progress` (0–100), `width` and `height` (≤256) with one memfd of RGBA pixels | show or replace a notification |
 | from the app | event `unnotify`: `key` (empty: all) | remove it |
+| from the app | event `media`: `on`; and `state` (`playing`, `paused`, `stopped`), `title`, `artist`, `album` (≤1024), `duration`, `position` (ms), `speed` (0–1600, percent), `can` (`play`, `pause`, `stop`, `next`, `previous`, `seek`), `art` (`same`) or `width` and `height` (≤256) with one memfd of RGBA pixels | the app's one media session, as an MPRIS player |
+| to the app | event `media_key`: `key` (as in `can`), `position` (ms, for `seek`) | a media key or the desktop's player; only what `can` offers |
 | from the app | event `service`: `on` | a foreground service runs, or none any more: a claim, good for a limited time ([life.md](life.md)) |
 | from the app | event `ready` | started without a window, the app is there |
 | from the app | event `empty` | the last screen has closed and the app stays for a service: its window goes |

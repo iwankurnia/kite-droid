@@ -138,3 +138,34 @@ def test_a_notifications_picture_is_small_and_plain_memory():
     with pytest.raises(messages.BadMessage, match="plain memory"):
         parse(good, [reading])
     os.close(writing)
+
+
+def test_a_media_session_is_held_to_its_shape():
+    good = {"ev": "media", "on": True, "state": "playing", "duration": 1, "position": 0, "speed": 100}
+    good |= {"can": ["play"]}
+    assert parse(good).words["speed"] == 1.0
+    assert parse({"ev": "media", "on": False}).words is None
+    for wrong in (
+        {"state": "loud"},
+        {"title": "x" * 2000},
+        {"position": -1},
+        {"duration": 2**63},
+        {"speed": 1.5},
+        {"can": ["quit"]},
+        {"can": [{}]},
+        {"width": 4000, "height": 1},
+    ):
+        with pytest.raises(messages.BadMessage):
+            parse(good | wrong, [memfd(16)])
+
+
+def test_a_media_picture_that_nobody_would_close_is_refused():
+    good = {"ev": "media", "on": True, "state": "paused", "duration": 0, "position": 0, "speed": 0}
+    good |= {"can": ["play"], "width": 2, "height": 2}
+    assert parse(good, [memfd(16)]).size == (2, 2)
+    for wrong in ({"on": False}, {"art": "same"}):
+        handle = memfd(16)
+        with pytest.raises(messages.BadMessage, match="not asked for"):
+            parse(good | wrong, [handle])
+        with pytest.raises(OSError):
+            os.fstat(handle)

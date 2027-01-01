@@ -304,7 +304,7 @@ class TestCommandTest(unittest.TestCase):
         clips = "tests/desk/test_clipboard.py"
         cares = "tests/desk/test_settings.py"
         life = "tests/desk/test_life.py"
-        unseen = "tests/desk/test_background.py tests/desk/test_notifications.py"
+        unseen = " ".join(f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media"))
         permission = "tests/desk/test_permission.py"
         # Every other one in each of two containers, and between the two all of them.
         halves = (

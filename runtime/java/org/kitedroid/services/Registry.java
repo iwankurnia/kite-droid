@@ -58,6 +58,7 @@ public final class Registry {
     private ServiceRunner runner;
     private Broadcasts broadcasts;
     private Notifications notifications;
+    private MediaSessions media;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -99,6 +100,7 @@ public final class Registry {
         ActivityHandler activity = new ActivityHandler(app, drawing, files, runner, broadcasts);
         Notifications notifications = new Notifications(app, activity.pending);
         runner.notifications = notifications;
+        MediaSessions media = new MediaSessions(own -> made.get().object(own));
         Registry registry = install(app, List.of(
                 connectivity,
                 web,
@@ -108,6 +110,7 @@ public final class Registry {
                 new AppOpsHandler(app),
                 activity,
                 new NotificationHandler(notifications),
+                new SessionManagerHandler(media),
                 new UriGrantsHandler(files),
                 new ContentHandler(),
                 new TaskHandler(app),
@@ -131,6 +134,7 @@ public final class Registry {
         registry.runner = runner;
         registry.broadcasts = broadcasts;
         registry.notifications = notifications;
+        registry.media = media;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
@@ -162,6 +166,10 @@ public final class Registry {
     /** The app's own services; null where only some handlers were asked for. */
     public ServiceRunner services() {
         return runner;
+    }
+
+    public MediaSessions media() {
+        return media;
     }
 
     public Notifications notifications() {
@@ -199,6 +207,15 @@ public final class Registry {
         screens.whenChanged(windows::screensChanged);
     }
 
+    /** A stand-in for one of many objects of an interface, such as a session, answered by {@code own}. */
+    IInterface object(Handler own) {
+        own.bind();
+        Binder binder = new Binder();
+        IInterface face = face(own.answered(), binder, own);
+        binder.attachInterface(face, own.answered().getName());
+        return face;
+    }
+
     /** The stand-in for an interface that is not asked for by a service's name. */
     IInterface standIn(Class<?> type) {
         return returned.computeIfAbsent(type, wanted -> new LocalBinder(null).face(wanted));
@@ -210,6 +227,11 @@ public final class Registry {
     }
 
     private IInterface standInFor(Class<?> type, IBinder binder) {
+        return face(type, binder, null);
+    }
+
+    /** {@code own} answers for it, or else the service's handler of that interface, where there is one. */
+    private IInterface face(Class<?> type, IBinder binder, Handler own) {
         InvocationHandler answer = (self, method, arguments) -> {
             if (method.getDeclaringClass() == Object.class) {
                 return ofObject(self, type, method, arguments);
@@ -217,7 +239,7 @@ public final class Registry {
             if (arguments == null && method.getName().equals("asBinder")) {
                 return binder;
             }
-            Handler handler = handlers.get(type);
+            Handler handler = own != null ? own : handlers.get(type);
             if (handler != null && handler.answers(method)) {
                 return handler.answer(method, arguments);
             }

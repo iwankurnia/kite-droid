@@ -150,5 +150,9 @@ shows whether or not the app may notify, and goes with the claim, the window com
 press on them could reach nothing. Ended for memory or for being unused: the others stay, and what a press on one means travels with it (as much of
 the intent as can be written down, at most 6,000 bytes; one that cannot be does nothing once the app has ended, though the app is started).
 
+**Media keys (M7.4).** An app with an active session that offers something is a player of the desktop's (MPRIS), gone with its box. A key or the
+player's buttons are the person's press (`PRESSED`): they thaw a frozen app and bring no window; `Raise` opens it. That a session says "playing" is the
+app's claim and keeps nothing awake: only a foreground service does, and from M5 the sound.
+
 **M7.5** Nothing here limits how *often* an app is woken. An alarm every half minute would keep it awake for ever, so `schedule.py` must set the
 least distance.

@@ -27,6 +27,10 @@ NUMBER = 2**31 - 1
 KEY_AT_MOST = 300
 BLOB_AT_MOST = 8 * 1024
 LABEL_AT_MOST = 128
+# A media session's words, its times, and what it can offer.
+MEDIA_WORDS_AT_MOST = 1024
+MILLISECONDS_AT_MOST = 10**12
+MEDIA_CAN = ("play", "pause", "stop", "next", "previous", "seek")
 PICTURE_SIDE = 256
 NOTE_TEXTS = (("title", 1024), ("text", 4096), ("channel", 256), ("group", 256))
 TITLE_AT_MOST = 256
@@ -305,6 +309,16 @@ class Ready(Message):
 
 
 @dataclass
+class Media(Message):
+    """The app's media session: `words` for `mpris.State`, or None where there is none. `size` as with a
+    notification; `same` where the picture is the one sent before."""
+
+    words: dict | None = None
+    size: tuple[int, int] | None = None
+    same: bool = False
+
+
+@dataclass
 class Notify(Message):
     """A notification. `size` is the picture's width and height; `files` then holds its pixels."""
 
@@ -577,14 +591,7 @@ def _notify(about: dict, files: list[int]) -> Notify:
         }
         for one in (_list(about, "buttons", 0, 3) if "buttons" in about else [])
     )
-    size = None
-    if "width" in about:
-        size = (_whole(about, "width", 1, PICTURE_SIDE), _whole(about, "height", 1, PICTURE_SIDE))
-        try:
-            # Only plain memory has seals: reading it cannot hang, whatever else the app could hand over.
-            fcntl.fcntl(files[0], F_GET_SEALS)
-        except OSError as error:
-            raise BadMessage("a picture that is not plain memory") from error
+    size = _picture(about, files)
     return Notify(
         key=_text(about, "key", most=KEY_AT_MOST),
         channel_name=_text(about, "channel_name", "", TITLE_AT_MOST),
@@ -592,6 +599,37 @@ def _notify(about: dict, files: list[int]) -> Notify:
         size=size,
         files=tuple(files),
     )
+
+
+def _media(about: dict, files: list[int]) -> Media:
+    # Nobody would close a picture that belongs to no session, or that came beside "the same as before".
+    if files and ("art" in about or not _yes(about, "on")):
+        raise BadMessage("a picture that is not asked for")
+    if not _yes(about, "on"):
+        return Media(words=None)
+    words: dict = {name: _text(about, name, "", MEDIA_WORDS_AT_MOST) for name in ("title", "artist", "album")}
+    words["status"] = _one_of(about, "state", ("playing", "paused", "stopped"))
+    words["duration"] = _whole(about, "duration", 0, MILLISECONDS_AT_MOST)
+    words["position"] = _whole(about, "position", 0, MILLISECONDS_AT_MOST)
+    words["speed"] = _whole(about, "speed", 0, 1600) / 100
+    can = about.get("can")
+    if not isinstance(can, list) or len(can) > len(MEDIA_CAN) or not all(one in MEDIA_CAN for one in can):
+        raise BadMessage("can is not a list of what a player can do")
+    words["can"] = frozenset(can)
+    return Media(words=words, size=_picture(about, files), same="art" in about, files=tuple(files))
+
+
+def _picture(about: dict, files: list[int]) -> tuple[int, int] | None:
+    """The width and height of the pixels that came with a message, where some did."""
+    if "width" not in about:
+        return None
+    size = (_whole(about, "width", 1, PICTURE_SIDE), _whole(about, "height", 1, PICTURE_SIDE))
+    try:
+        # Only plain memory has seals: reading it cannot hang, whatever else the app could hand over.
+        fcntl.fcntl(files[0], F_GET_SEALS)
+    except OSError as error:
+        raise BadMessage("a picture that is not plain memory") from error
+    return size
 
 
 def _unnotify(about: dict, files: list[int]) -> Unnotify:
@@ -608,7 +646,7 @@ def _file_count(kind: str, about: dict) -> int:
         return len(_list(about, "planes", 1, PLANES_AT_MOST))
     if kind == "shm":
         return 1
-    if kind == "notify":
+    if kind in ("notify", "media"):
         return 1 if "width" in about else 0
     if kind == "present":
         return _whole(about, "fences", 0, FILES_AT_MOST) if "fences" in about else 0
@@ -629,6 +667,7 @@ EVENTS = {
     "service": _service,
     "empty": _empty,
     "ready": _ready,
+    "media": _media,
     "notify": _notify,
     "unnotify": _unnotify,
 }

@@ -302,6 +302,7 @@ def running_app(**parts) -> daemon.Installed:
     app.files = app.desktop = app.permissions = None
     app.notices, app.sharing, app.monitor = [], None, None
     app.posted = {}
+    app.player = app.media_posted = app.media_picture = None
     vars(app).update(parts)
     return app
 
@@ -346,6 +347,14 @@ def test_an_app_that_never_stops_posting_has_its_settings_read_a_few_times_a_sec
     daemon.GLib.source_remove(app.timers["notes"])
     assert app._notes_due() and app.helper.may_notify.call_count == 2
     assert not app._notes_due() and not app.timers, "no timer where nothing comes"
+
+
+def test_an_app_that_is_closing_gets_no_player_back():
+    app = running_app(timers={}, closing=True)
+    last = mock.Mock(same=False)
+    app.media_said(last)
+    last.close.assert_called_once_with()
+    assert app.player is None and not app.timers
 
 
 def test_while_something_is_deleted_nothing_starts_and_no_second_deletion():

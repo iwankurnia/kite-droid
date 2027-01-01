@@ -59,6 +59,7 @@ from . import (
     logs,
     manage,
     messages,
+    mpris,
     names,
     network,
     notifications,
@@ -87,6 +88,7 @@ from .messages import (
     FileRequest,
     ForegroundService,
     Hello,
+    Media,
     Message,
     NoScreens,
     Notify,
@@ -558,8 +560,8 @@ class App:
             else:
                 message.close()
                 self._reply({"id": message.id, "ok": False, "why": "no files here"}, None)
-        elif isinstance(message, (ForegroundService, NoScreens, Notify, Unnotify)):
-            # Only an installed app has a life of its own, and notifications (`Installed`).
+        elif isinstance(message, (ForegroundService, Media, NoScreens, Notify, Unnotify)):
+            # Only an installed app has a life of its own, notifications and a player (`Installed`).
             message.close()
         elif isinstance(message, UnknownRequest):
             self.push({"id": message.id, "ok": False, "why": "unknown", "errno": 0})
@@ -714,6 +716,10 @@ class Installed(App):
         self.asking_to_notify = False
         # What the app has posted since it was last looked at, with the names of the channels.
         self.posted: dict[str, tuple[notifications.Note, str]] = {}
+        self.player: mpris.Player | None = None
+        # The latest said of the media session and its picture, until looked at.
+        self.media_posted: Media | None = None
+        self.media_picture: Media | None = None
         self.unseen_timer = 0
         library = helper.library
         sockets = helper.folder / "apps"
@@ -766,6 +772,68 @@ class Installed(App):
         return {"boot": self.background and self.at_login, "background": self.background and self.away}
 
     # --- notifications ---
+
+    def media_said(self, message: Media) -> None:
+        """Looked at a few times a second at most, however often the app says it."""
+        if self.closing:
+            # Its player has gone, and must not come back for the app's last words.
+            message.close()
+            return
+        self.media_posted = message
+        if not message.same:
+            if self.media_picture:
+                self.media_picture.close()
+            self.media_picture = message if message.size else None
+        if "media" not in self.timers:
+            self._look_at_media()
+            self.timers["media"] = GLib.timeout_add(NOTES_MS, self._media_due)
+
+    def _media_due(self) -> bool:
+        if not self.media_posted:
+            del self.timers["media"]
+            return False
+        self._look_at_media()
+        return True
+
+    def _look_at_media(self) -> None:
+        message, self.media_posted = self.media_posted, None
+        if not message:
+            return
+        if message.words is None:
+            if self.player:
+                self.player.show(None, None)
+            return
+        if not self.player:
+            folder = self.helper.folder / "art"
+            self.player = mpris.Player(
+                self.app, self.title, folder, self.media_command, time.monotonic, _in_seconds
+            )
+        picture = None
+        if held := self.media_picture:
+            width, height = held.size
+            pixels = os.pread(held.files[0], 4 * width * height, 0)
+            if len(pixels) == 4 * width * height:
+                picture = (width, height, pixels)
+        self.player.show(mpris.State(**message.words), picture)
+
+    def _no_player(self) -> None:
+        self.media_posted = None
+        if self.media_picture:
+            self.media_picture.close()
+            self.media_picture = None
+        if self.player:
+            self.player.close()
+            self.player = None
+
+    def media_command(self, what: str, position: int) -> None:
+        """A media key, or a button of the desktop's player: the person's press."""
+        if self.closing or self.resting or self.failed:
+            return
+        self.helper.keeper.tell("woken", self.app, Wake.PRESSED)
+        if what == "raise":
+            self.come_back("")
+        else:
+            self.push({"ev": "media_key", "key": what, "position": position})
 
     def notified(self, message: Notify) -> None:
         words = dict(message.words)
@@ -1195,6 +1263,8 @@ class Installed(App):
             self.ready()
         elif isinstance(message, Notify):
             self.notified(message)
+        elif isinstance(message, Media):
+            self.media_said(message)
         elif isinstance(message, Unnotify):
             self.held_notes.pop(message.key, None)
             self.posted.pop(message.key, None)
@@ -1452,6 +1522,7 @@ class Installed(App):
     def stop(self, now: bool, answer: Callable[[dict], None]) -> None:
         """`answer` hears when nothing of the app is left."""
         self.posted.clear()
+        self._no_player()
         if self.resting:
             self.stoppers.append(answer)
             self.helper.forget(self)
@@ -1548,6 +1619,7 @@ class Installed(App):
             # An app may post and end at once.
             self._look_at_posted()
         # A service's notification goes with its service; the others stay, as on Android.
+        self._no_player()
         self.claims = False
         self.tell_unseen()
         self.helper.notes.cancel_all(self.app, lambda note: note.service)
@@ -2186,6 +2258,9 @@ def serve(change: Callable = lambda words: words, parts: Parts | None = None) ->
     except BlockingIOError:
         print("kite-droidd: another helper is running", file=sys.stderr)
         return 0
+    # Pictures for players that a helper which was killed left behind.
+    if (folder / "art").is_dir():
+        shutil.rmtree(folder / "art")
     listening = _given_socket()
     own = listening is None
     if own:

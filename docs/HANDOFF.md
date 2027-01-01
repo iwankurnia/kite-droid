@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M4 and M6.1 are built**; **M6.2 to M6.4 wait for M5**, M6.5 is open. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.4 points 1 to 5** (notifications) are built; point 6, media players over MPRIS, is left. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M4 and M6.1 are built**; **M6.2 to M6.4 wait for M5**, M6.5 is open. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -29,7 +29,8 @@
 
 - **No sound** (M5; AntennaPod's play button ends in "AudioTrack init failed", its service stays in front), **no camera, microphone or screen sharing** (M5, M6), **no sensors** (M6.5).
 - A yes to camera or microphone opens nothing yet: the app holds the permission and finds no such service behind it.
-- Notifications were never shown by a real desktop's service: only a made-up one. No media controls (M7.4 point 6).
+- Notifications were never shown by a real desktop's service: only a made-up one.
+- Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod and a local folder: title, artist, length and picture show, a seek from the bus moves it and Play makes it try again; it stays "Stopped" with no audio output. **M5 must show:** it goes "Playing", the position moves, Pause works, and it plays on with its window closed. It offers no next or previous.
 - AntennaPod installs a crypto provider of its own: its app record's signing keys may have the same fault as the web view's had (T145).
 - A final "no" can be undone only with `kite-droid settings camera on --app ID`; the settings window does not show refusals.
 - **Hidden windows rest only where the desktop says that they are hidden** (not sway 1.10); closed ones always do. Numbers in [MEASUREMENTS.md](MEASUREMENTS.md).
@@ -148,3 +149,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M7.3, points 1 to 4: services (through `ActivityThread`'s own calls), broadcasts, pending intents, claims to the rules. Both real apps tried by a temporary script: KeePassDX passes; AntennaPod needed three things that were not services (no name for media figures, T144; signing keys in the web view's record, T145; an empty memory answer to the web view, T146) and stops at sound. Since Android 14 a finished receiver names the app's thread, not itself (T147). The question and the login start are left.
 - **2027-01-01** M7.3, points 5 and 6: the background question and its switch, starts without a window, start at login by one autostart file, boot completed from our side. With no screen resumed the stack looked empty to itself and ended the app (T148).
 - **2027-01-02** M7.4, points 1 to 5: notifications, with limits and permission on the desktop's side; a press on an ended app carries what it meant; the life tests are two parts of the run. T149, T150.
+- **2027-01-02** M7.4, point 6: media sessions as MPRIS players, one bus connection per app. Tried with AntennaPod and a local folder, without sound. T151.

@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.pm.ParceledListSlice;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -240,22 +241,37 @@ public final class Notifications {
             if (width <= 0 || height <= 0) {
                 return message;
             }
-            float small = Math.min(1f, (float) PICTURE_SIDE / Math.max(width, height));
-            width = Math.max(1, (int) (width * small));
-            height = Math.max(1, (int) (height * small));
-            Bitmap into = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(into);
-            if (large != null) {
-                Bitmap soft = large.copy(Bitmap.Config.ARGB_8888, false);
-                canvas.drawBitmap(soft, null, new android.graphics.Rect(0, 0, width, height), null);
-            } else {
-                drawn.setBounds(0, 0, width, height);
-                drawn.draw(canvas);
-            }
-            return message.with("width", width).with("height", height).carrying(pixels(into));
-        } catch (RuntimeException | ErrnoException | IOException error) {
+            return large != null ? withPixels(message, large) : drawnInto(message, drawn, width, height);
+        } catch (RuntimeException error) {
             // The words are shown without it.
             Log.w(TAG, "a notification's picture cannot be drawn", error);
+            return message;
+        }
+    }
+
+    /** {@code message} with the picture made small enough, or as it was where that cannot be done. */
+    static Message withPixels(Message message, Bitmap picture) {
+        try {
+            Bitmap soft = picture.copy(Bitmap.Config.ARGB_8888, false);
+            BitmapDrawable drawn = new BitmapDrawable((android.content.res.Resources) null, soft);
+            return drawnInto(message, drawn, picture.getWidth(), picture.getHeight());
+        } catch (RuntimeException error) {
+            Log.w(TAG, "a picture cannot be drawn", error);
+            return message;
+        }
+    }
+
+    private static Message drawnInto(Message message, Drawable drawn, int width, int height) {
+        float small = Math.min(1f, (float) PICTURE_SIDE / Math.max(width, height));
+        int w = Math.max(1, (int) (width * small));
+        int h = Math.max(1, (int) (height * small));
+        Bitmap into = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        drawn.setBounds(0, 0, w, h);
+        drawn.draw(new Canvas(into));
+        try {
+            return message.with("width", w).with("height", h).carrying(pixels(into));
+        } catch (ErrnoException | IOException error) {
+            Log.w(TAG, "a picture cannot be sent", error);
             return message;
         }
     }
@@ -321,7 +337,7 @@ public final class Notifications {
         pending.send(kept != null ? kept.sender() : live.getTarget(), 0, fill, null);
     }
 
-    private static String cut(CharSequence words, int most) {
+    static String cut(CharSequence words, int most) {
         if (words == null) {
             return "";
         }

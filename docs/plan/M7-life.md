@@ -74,7 +74,7 @@ Proof: Manager.java (services, broadcasts, `sendIntentSender`)
 **Done when** the test app's service cases match a table written from Android's documentation; AntennaPod keeps playing after its window is closed; KeePassDX makes a vault in Documents and opens it again after a restart.
 
 ## M7.4 Notifications
-Status: open (points 1 to 5 built; point 6, MPRIS, and its AntennaPod check are left)
+Status: open (all built; only AntennaPod playing under a media controller is to be heard, with M5)
 Needs: M7.3
 Model: Sonnet
 Proof: Notes.java

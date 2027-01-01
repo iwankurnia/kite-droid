@@ -612,7 +612,7 @@ WINDOW_TESTS = (
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 # Apps' lives wait on the clock for the most part, so they have two containers of their own.
 LIFE = ["tests/desk/test_life.py"]
-UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications")]
+UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media")]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN)]
 
 

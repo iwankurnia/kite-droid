@@ -147,7 +147,7 @@ class Desktop:
             print(f"kite-droidd: notifications may be left behind: {error.message}", file=sys.stderr)
 
 
-def _line(text: str, most: int) -> str:
+def one_line(text: str, most: int) -> str:
     return life.clean(text.replace("\n", " "), 1)[:most]
 
 
@@ -284,7 +284,7 @@ class Notes:
             name = f"b{number}"
             if button.reply and "inline-reply" in caps and not replying:
                 name, replying = "inline-reply", True
-            actions += [name, _line(button.label, LABEL_AT_MOST) or "…"]
+            actions += [name, one_line(button.label, LABEL_AT_MOST) or "…"]
         icon = icons.name_of(app)
         hints = {
             "desktop-entry": GLib.Variant("s", icon),
@@ -302,10 +302,10 @@ class Notes:
             hints["image-data"] = GLib.Variant("(iiibiiay)", data)
         # The app's name is our record of it, never what the notification says of itself.
         return (
-            _line(record.label, TITLE_AT_MOST) or app,
+            one_line(record.label, TITLE_AT_MOST) or app,
             record.number,
             icon,
-            _line(note.title, TITLE_AT_MOST) or _line(record.label, TITLE_AT_MOST),
+            one_line(note.title, TITLE_AT_MOST) or one_line(record.label, TITLE_AT_MOST),
             body,
             actions,
             hints,

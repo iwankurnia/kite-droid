@@ -219,3 +219,5 @@ Found when the proof was moved from the community build (first Android 17) to Go
   an accessor or a `join`, stops every app at its start (`no method of that name`). Put our own work in a second class.
 - **T150 javac cannot read some annotations in Android's classes** (`Icon`'s `RequiresPermission`), and `-Werror` makes
   that an error. Our runtime reaches such a class through `Hidden`; test apps are compiled with `-classfile` off.
+- **T151 `MediaSession.setQueue` writes into a binder the session service hands out** (`getBinderForSetQueue`); answered with
+  nothing, the app ends on a null. One that takes every transaction is enough.
