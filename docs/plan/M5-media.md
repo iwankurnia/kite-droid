@@ -106,7 +106,7 @@ Proof: Ndk.java, ndk.h
 **Done when** the native test decodes a film to a surface and to memory; VLC uses the chip (its log says which decoder).
 
 ## M5.6 Encoders and recording
-Status: open
+Status: done
 Needs: M5.3
 Model: Opus
 Proof: - (not done in the proof)

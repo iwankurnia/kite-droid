@@ -38,6 +38,8 @@ public final class Media {
         Replace.install(android.media.MediaExtractor.class);
         Replace.install(android.media.MediaPlayer.class);
         Replace.install(android.media.MediaMetadataRetriever.class);
+        Replace.install(android.media.MediaMuxer.class);
+        Replace.install(android.media.MediaRecorder.class);
     }
 
     /** The desktop's side, for the connection to play through. */

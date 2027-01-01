@@ -33,13 +33,14 @@ MEDIA ?= /opt/media
 MEDIA_CFLAGS := -I$(MEDIA)/include $(shell pkg-config --cflags libva libdrm)
 MEDIA_LIBS := $(MEDIA)/lib/libavformat.a $(MEDIA)/lib/libavcodec.a $(MEDIA)/lib/libavutil.a \
 	$(MEDIA)/lib/libswscale.a $(MEDIA)/lib/libswresample.a $(MEDIA)/lib/libdav1d.a \
+	$(MEDIA)/lib/libopus.a \
 	$(shell pkg-config --libs libva libva-drm libdrm) -lm -lpthread
 
 .PHONY: media
 media: $(BUILD)/libkd_media.so
 
 $(BUILD)/libkd_media.so: media/media.h media/internal.h media/decode.c media/chip.c media/frames.c \
-		media/demux.c Makefile
+		media/demux.c media/encode.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(MEDIA_CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) -Wl,-Bsymbolic \
-		media/decode.c media/chip.c media/frames.c media/demux.c $(MEDIA_LIBS) -o $@
+		media/decode.c media/chip.c media/frames.c media/demux.c media/encode.c $(MEDIA_LIBS) -o $@

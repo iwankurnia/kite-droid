@@ -1,11 +1,14 @@
 # How Android decodes films and sound
 
 `MediaCodec` decodes H.264, HEVC, VP8, VP9 and AV1, and MP3, AAC, FLAC, Vorbis and Opus. Video goes to the graphics
-chip where it can decode it (VA-API), on the processor otherwise; sound always on the processor. `MediaExtractor`
-reads films and songs, `MediaPlayer` plays them, `MediaMetadataRetriever` gives titles, covers and pictures. Apps
-written in C and C++ get the same decoders and reader through `AMediaCodec`, `AMediaExtractor` and
-`AMediaFormat`. Built in M5.3 to M5.5; the code is in `bridge/media/`, `tools/container/build-media.sh`,
-`tools/container/media.Dockerfile`, `runtime/java/org/kitedroid/media/` and `runtime/native/ndk_*.c`.
+chip where it can decode it (VA-API), on the processor otherwise; sound always on the processor. `MediaCodec` also
+encodes: Opus through libopus, AAC through FFmpeg's own encoder, H.264 and HEVC on the graphics chip (VA-API) from
+an input surface without a copy. `MediaMuxer` writes MP4, WebM, 3GPP and OGG; `MediaRecorder` records sound and a
+film through them. `MediaExtractor` reads films and songs, `MediaPlayer` plays them, `MediaMetadataRetriever` gives
+titles, covers and pictures. Apps written in C and C++ get the same decoders and reader through `AMediaCodec`,
+`AMediaExtractor` and `AMediaFormat`. Built in M5.3 to M5.6; the code is in `bridge/media/`,
+`tools/container/build-media.sh`, `tools/container/media.Dockerfile`, `runtime/java/org/kitedroid/media/` and
+`runtime/native/ndk_*.c`.
 
 ```
 app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on the processor
@@ -38,6 +41,13 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 | `tests/runtime/java/PlayerTest.java` | `MediaPlayer` inside Android: prepare, length and size, a file with an offset, a `MediaDataSource`, prepareAsync, a film with no sound to its end, volume, looping, reset, junk |
 | `tests/runtime/java/MetadataTest.java` | `MediaMetadataRetriever` inside Android: title, artist, album, length and cover of songs, a film's size and length, pictures at a time and index, scaled, thumbnail, junk |
 | `tests/apps/player/` | a test app that plays `flash.mp4` in a `SurfaceView`; `tests/desk/test_player.py` checks the flash and the beep are under 20 ms apart |
+| `bridge/media/encode.c` | the encoders and the muxer: Opus (libopus), AAC (FFmpeg's own), H.264 and HEVC on the chip (VA-API), a window buffer to NV12 on the chip, MP4/3GPP/WebM/OGG written by FFmpeg's muxers |
+| `runtime/native/encode.c` | Android's side of `Encoder.java`, `Muxer.java` and `Recorder.java` over the bridge, and the input surface's window |
+| `runtime/java/org/kitedroid/media/Encoder.java` | one encoder of ours: open, start, send sound or a picture, get packets, codec data, the input surface |
+| `runtime/java/org/kitedroid/media/Muxer.java` | `MediaMuxer`'s native methods: tracks with their codec data, start, samples, orientation, stop |
+| `runtime/java/org/kitedroid/media/Recorder.java` | `MediaRecorder`'s native methods: sources, encoders, output format, parameters, prepare, start, stop, reset, release |
+| `tests/runtime/test_encode.py` | the encoder tests: a tone as Opus and AAC, a film on the chip, a 10 s 720p recording, no encoder without a chip, and the same through Android's `MediaCodec`, `MediaMuxer` and `MediaRecorder` |
+| `tests/runtime/java/EncodeTest.java` | the same inside Android, as an app calls it: `MediaCodec`'s encoders with `MediaMuxer`, an input surface, `MediaRecorder` |
 | `runtime/native/ndk_media.c` | the NDK's `AMediaFormat`, `AMediaExtractor` and `AMediaCodec` over the bridge: a checked table of handles, a pump and a thread for asynchronous callbacks, pictures into a window |
 | `runtime/native/ndk_image.c` | loads Android's own `libmediandk.so` by path and fills the jumpers for everything we do not answer (`AImageReader`, `AImage`, `ACodec`, ...) |
 | `runtime/native/ndk_calls.txt` | the table of NDK names and our functions; `tools/ndk_calls.py` makes the exported C functions and the assembly jumpers from it |
@@ -46,11 +56,13 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 
 ## Choices
 
-- **FFmpeg 7.1 and dav1d 1.5.0, pinned, LGPL only.** `platform/pins.toml` holds the versions and checksums;
-  `tools/kd fetch` downloads them into `cache/downloads`, and `build-media.sh` unpacks and builds them with
-  `--disable-everything`: decoders only, no encoders, no network, no programs, no GPL, no nonfree. dav1d (BSD-2) decodes
-  AV1 on the processor; FFmpeg's own AV1 decoder is not built. The licences are copied beside the result
-  (`build/bridge/licenses/`) with the build script that made it.
+- **FFmpeg 7.1, dav1d 1.5.0 and libopus 1.5.2, pinned, LGPL only.** `platform/pins.toml` holds the versions and
+  checksums; `tools/kd fetch` downloads them into `cache/downloads`, and `build-media.sh` unpacks and builds them
+  with `--disable-everything`: the decoders, the encoders of M5.6 (AAC, libopus, VA-API H.264 and HEVC) and the
+  muxers of M5.6 (MP4, 3GPP, WebM, Matroska, OGG), no network, no programs, no GPL, no nonfree. dav1d (BSD-2)
+  decodes AV1 on the processor; FFmpeg's own AV1 decoder is not built. libopus (BSD-3) encodes and decodes Opus.
+  There is no software H.264 encoder: x264 is GPL, so a picture is encoded on the chip or not at all. The licences
+  are copied beside the result (`build/bridge/licenses/`) with the build script that made it.
 - **The chip is asked, not assumed.** `kd_media_chip()` asks VA-API for the profile's entry points
   (`vaQueryConfigEntrypoints`), `kd_media_profiles()` lists the profiles it really decodes, and `kd_media_limits()`
   reads the largest picture it takes. The decoder is opened with VA-API only when the chip says yes; otherwise the
@@ -115,8 +127,40 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
   does the same in `configure` and `setOutputSurface` (a window an app's EGL already connected answers an error
   and stays connected). A window from `AImageReader` has no producer connected until then.
 - **What is not there yet:** encoders, `MediaMuxer`, `MediaDrm`, `MediaDataSource`, crypto and input surfaces
-  answer `AMEDIA_ERROR_UNSUPPORTED` (M5.6 adds encoders and the muxer). Forwarding `AMediaMuxer` to Android's own
-  would not understand our `AMediaFormat` handles, so an app mixing them would fail.
+  answer `AMEDIA_ERROR_UNSUPPORTED`. Forwarding `AMediaMuxer` to Android's own would not understand our
+  `AMediaFormat` handles, so an app mixing them would fail.
+
+## Recording
+
+- **Sound first.** `kd_media_enc_open("audio/opus")` uses libopus; `"audio/mp4a-latm"` uses FFmpeg's own AAC
+  encoder. Both take interleaved 16 bit samples at the app's rate and channels; the encoder buffers them into its
+  own frame size (960 samples for Opus at 48 kHz, 1024 for AAC), resampling to 48 kHz for Opus when the app asks
+  another rate. The codec data (`OpusHead`, `AudioSpecificConfig`) is ready when the encoder opens.
+- **Pictures on the chip, without a copy.** `kd_media_enc_open("video/avc")` (or `"video/hevc"`) asks VA-API for
+  an encode entry point (`EncSliceLP` or `EncSlice`) for the mime's profile. Without one it says there is no
+  encoder: no software fallback, no GPL encoder. FFmpeg's `h264_vaapi`/`hevc_vaapi` encoder is fed VA-API surfaces.
+  An app draws into the encoder's input surface (a window, like any other); its buffer becomes a VA-API surface
+  through DRM prime and the chip's video processor makes it NV12 in the encoder's surface, so the processor never
+  reads the picture. `kd_media_enc_send` with NV12 bytes is the path for tests and raw buffers.
+- **The muxer is FFmpeg's, over our own file descriptor.** `kd_media_mux_open` takes a file descriptor and a
+  format (0 MP4, 1 WebM, 2 3GPP, 4 OGG); `kd_media_mux_track` takes Android's mime, the size or rate and channels,
+  the rotation and the codec data (H.264: SPS and PPS with start codes, as `MediaCodec` gives them; AAC:
+  `AudioSpecificConfig`; Opus: `OpusHead`); `kd_media_mux_write` takes samples with their times. Each sample's
+  duration is the time to the next one on its track, so OGG's granule positions and MP4's sample tables are right.
+- **Android's classes sit on top.** `Codec.java` has an encoder path (configure opens the encoder, `start`,
+  `createInputSurface`, `queueInputBuffer`/`dequeueOutputBuffer`/`getOutputFormat` with `csd-0`/`csd-1`,
+  `signalEndOfInputStream`); `Muxer.java` answers `MediaMuxer`'s native methods; `Recorder.java` answers
+  `MediaRecorder`'s and runs a thread that feeds the sound encoder and writes the packets of both encoders to the
+  muxer. `MediaCodecList` lists the encoders after the decoders (`c2.kite.chip.avc.encoder` where the chip
+  encodes, `c2.android.aac.encoder`, `c2.android.opus.encoder`).
+- **The microphone is M6.3.** `MediaRecorder` sound records silence until the door lets an app record from the
+  desktop's source: the encoder and the muxer are the same, and the capture path is M6.3's.
+- **What is not there:** VP8, VP9 and AV1 encoding (this chip has no encode entry point for them), `MediaDrm`,
+  `MediaDataSource`, crypto and input surfaces from the app (an app's own `Surface` given to `MediaRecorder`), and
+  `AMediaMuxer`/`AMediaCodec` encoders in the NDK (they answer `AMEDIA_ERROR_UNSUPPORTED`).
+- **Checked:** the recordings (Opus in OGG/WebM/MP4, AAC in MP4, H.264 in MP4 and 3GP) read back and decode with
+  `ffprobe`/`ffmpeg` 5.1; VLC playback was not run. This chip's VA driver (iHD 25.2.3) offers only CQP for H.264
+  encode, so the encoder asks VA-API and sets `rc_mode`/`qp` when bitrate control is not there.
 
 ## Measured
 

@@ -14,3 +14,5 @@ android.media.MediaCodecList = org.kitedroid.media.CodecList
 android.media.MediaExtractor = org.kitedroid.media.Extractor
 android.media.MediaPlayer = org.kitedroid.media.Player
 android.media.MediaMetadataRetriever = org.kitedroid.media.Metadata
+android.media.MediaMuxer = org.kitedroid.media.Muxer
+android.media.MediaRecorder = org.kitedroid.media.Recorder

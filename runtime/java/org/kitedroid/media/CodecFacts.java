@@ -45,6 +45,8 @@ final class CodecFacts {
     static final Map<String, MediaCodecInfo> INFOS = new HashMap<>();
 
     private static Set<String> chip;
+    private static Set<String> encoders;
+    private static Set<String> chipEncode;
 
     private static final Hidden.Type LEGACY =
             Hidden.type("android.media.MediaCodecInfo$CodecCapabilities$CodecCapsLegacyImpl");
@@ -82,13 +84,48 @@ final class CodecFacts {
         return chip;
     }
 
+    /** The mimes we can encode, asked once (M5.6). */
+    static synchronized Set<String> encoders() {
+        if (encoders != null) {
+            return encoders;
+        }
+        encoders = new HashSet<>();
+        for (String mime : Encoder.encoders()) {
+            encoders.add(mime);
+        }
+        return encoders;
+    }
+
+    /** The video codecs the graphics chip can encode, asked once (M5.6). */
+    static synchronized Set<String> chipEncode() {
+        if (chipEncode != null) {
+            return chipEncode;
+        }
+        chipEncode = new HashSet<>();
+        for (String mime : VIDEO) {
+            if (Encoder.chip(mime) == 1) {
+                chipEncode.add(mime);
+            }
+        }
+        return chipEncode;
+    }
+
     /** The name Android gives a codec of ours: the chip's or the processor's. */
     static String name(String mime, boolean hw) {
+        return (hw ? "c2.kite.chip." : "c2.android.") + base(mime) + ".decoder";
+    }
+
+    /** The name Android gives an encoder of ours. */
+    static String encoderName(String mime, boolean hw) {
+        return (hw ? "c2.kite.chip." : "c2.android.") + base(mime) + ".encoder";
+    }
+
+    private static String base(String mime) {
         String base = mime.substring(mime.indexOf('/') + 1)
                 .replace("x-vnd.on2.", "")
                 .replace("mp4a-latm", "aac")
                 .replace("mpeg", mime.startsWith("audio") ? "mp3" : "mpeg");
-        return (hw ? "c2.kite.chip." : "c2.android.") + base + ".decoder";
+        return base;
     }
 
     /** What a codec of this mime can do: profiles, levels, sizes, rates. */
@@ -159,6 +196,16 @@ final class CodecFacts {
         CodecCapabilities[] caps = {caps(mime, hw)};
         String n = name(mime, hw);
         MediaCodecInfo info = INFO_NEW.call(n, n, hw ? 2 | 8 : 4, caps);
+        all.add(info);
+        MIMES.put(n, mime);
+        INFOS.put(n, info);
+    }
+
+    /** Adds one encoder to the list, and remembers its name. */
+    static void addEncoder(List<MediaCodecInfo> all, String mime, boolean hw) {
+        CodecCapabilities[] caps = {caps(mime, hw)};
+        String n = encoderName(mime, hw);
+        MediaCodecInfo info = INFO_NEW.call(n, n, 1 | (hw ? 2 | 8 : 4), caps);
         all.add(info);
         MIMES.put(n, mime);
         INFOS.put(n, info);

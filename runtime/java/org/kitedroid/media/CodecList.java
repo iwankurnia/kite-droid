@@ -32,6 +32,21 @@ public final class CodecList {
         for (String mime : CodecFacts.AUDIO) {
             CodecFacts.add(ALL, mime, false);
         }
+        for (String mime : CodecFacts.VIDEO) {
+            if (CodecFacts.chipEncode().contains(mime)) {
+                CodecFacts.addEncoder(ALL, mime, true);
+            }
+        }
+        for (String mime : CodecFacts.VIDEO) {
+            if (CodecFacts.encoders().contains(mime) && !CodecFacts.chipEncode().contains(mime)) {
+                CodecFacts.addEncoder(ALL, mime, false);
+            }
+        }
+        for (String mime : CodecFacts.AUDIO) {
+            if (CodecFacts.encoders().contains(mime)) {
+                CodecFacts.addEncoder(ALL, mime, false);
+            }
+        }
     }
 
     private static MediaCodecInfo at(int index) {
@@ -66,7 +81,10 @@ public final class CodecList {
 
     public static int getAttributes(Object list, int index) {
         MediaCodecInfo info = at(index);
-        return info == null ? 0 : (info.isHardwareAccelerated() ? 2 | 8 : 4);
+        if (info == null) {
+            return 0;
+        }
+        return (info.isEncoder() ? 1 : 0) | (info.isHardwareAccelerated() ? 2 | 8 : 4);
     }
 
     public static String[] getSupportedTypes(Object list, int index) {

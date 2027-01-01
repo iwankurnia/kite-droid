@@ -52,6 +52,7 @@ PRELOADED = (
     "media_jni",
     "extractor",
     "ndk_media",
+    "encode",
 )
 ENVIRONMENT = {
     "ANDROID_ROOT": "/system",

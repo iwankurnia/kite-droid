@@ -1,7 +1,6 @@
 package org.kitedroid.services;
 
 import android.app.ActivityManager;
-import android.app.ActivityThread;
 import android.app.AlarmManager;
 import android.app.LocaleManager;
 import android.app.NotificationManager;
@@ -21,7 +20,6 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.os.LocaleList;
-import android.os.Looper;
 import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.ServiceManager;
@@ -36,12 +34,10 @@ import android.view.KeyEvent;
 import android.view.autofill.AutofillManager;
 import android.view.inputmethod.InputMethodManager;
 import com.android.internal.infra.AndroidFuture;
-import com.android.internal.os.ApplicationSharedMemory;
 import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.kitedroid.start.Features;
 
 /**
  * The stand-in services inside Android, asked as an app asks: by their managers. Run by {@code kd test}
@@ -49,20 +45,11 @@ import org.kitedroid.start.Features;
  */
 public final class ServicesTest {
     static Registry registry;
-    private static Context context;
 
     /** The stand-ins, then Android's own context for the system, whose managers go through them. */
-    // prepareMainLooper is deprecated, and ActivityThread wants a main looper to be there.
-    @SuppressWarnings("deprecation")
-    static synchronized Context context() {
-        if (context == null) {
-            Looper.prepareMainLooper();
-            registry = Registry.install(Features.here(false));
-            // What starting an app will set up (T12); the window session is not handed out without it.
-            ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create());
-            context = ActivityThread.systemMain().getSystemContext();
-        }
-        return context;
+    static Context context() {
+        registry = SystemContext.registry();
+        return SystemContext.get();
     }
 
     private static <T> T manager(Class<T> type) {

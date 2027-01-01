@@ -70,3 +70,48 @@ int kd_media_in_tag(void *in, const char *name, char *out, int size);
 int kd_media_in_cover(void *in, void *out, int size);
 // kd_media_in_format: the container's name ("mov,mp4,m4a,3gp,3g2,mj2"), into out; returns its length.
 int kd_media_in_format(void *in, char *out, int size);
+
+// The encoders (M5.6). Android's side: runtime/native/encode.c, Encoder.java, Muxer.java, Recorder.java.
+// kd_media_encode_chip: 1 if the graphics chip can encode this mime (VA-API encode entrypoint), else 0.
+int kd_media_encode_chip(const char *mime);
+// kd_media_encoders: the mimes we can encode, separated by spaces; returns the length.
+int kd_media_encoders(char *out, int size);
+// kd_media_enc_open: an encoder for mime. opts[0] = width or sample rate, opts[1] = height or channels,
+// opts[2] = bit rate in bits a second (0 = a good default), opts[3] = frame rate (video), opts[4] = use the
+// chip (1) or not (0), opts[5] = key frame interval in frames (0 = one second's worth), opts[6] = profile
+// (0 = default). NULL if there is no encoder: why says why.
+void *kd_media_enc_open(const char *mime, const int64_t *opts, char *why, int size);
+void kd_media_enc_close(void *enc);
+int kd_media_enc_start(void *enc);
+// kd_media_enc_send: sound as interleaved 16 bit samples, or a picture as NV12, at pts_us. end: the last.
+// 0 taken, -11 try again, -5 broken, -12 no memory.
+int kd_media_enc_send(void *enc, const void *data, int size, int64_t pts_us, int end);
+// kd_media_enc_rgba: a picture drawn in plain memory (a Canvas), RGBA, turned into NV12 on the processor.
+int kd_media_enc_rgba(void *enc, const void *rgba, int width, int height, int stride, int64_t pts_us);
+// kd_media_enc_surface: a picture from a window buffer without a copy, as kd_media_show takes it:
+// b = {id low, id high, file, width, height, bytes a line, fourcc, size low, size high, modifier low,
+// modifier high, plain}. pts_us: when it is shown. 0 if taken.
+int kd_media_enc_surface(void *enc, const int64_t *b, int64_t pts_us);
+// kd_media_enc_get: info[0] = 0 a packet, 1 nothing yet, 2 the end, 3 broken; info[1] = time in us,
+// info[2] = flags (1 = key frame), info[3] = width or sample rate, info[4] = height or channels.
+// The packet's bytes are copied into out (up to room); returns their size, 0 if none.
+int kd_media_enc_get(void *enc, int64_t *info, void *out, int room);
+// kd_media_enc_extra: the codec data (H.264: SPS and PPS with start codes; AAC: AudioSpecificConfig;
+// Opus: OpusHead), into out; returns its size (0 if none yet).
+int kd_media_enc_extra(void *enc, void *out, int room);
+
+// The muxer: films and songs written (M5.6). Android's side: runtime/native/encode.c, Muxer.java.
+// kd_media_mux_open: a writer for a file descriptor (dup'd here). format 0 = MP4, 1 = WebM, 2 = 3GPP,
+// 4 = OGG. NULL and why on failure.
+void *kd_media_mux_open(int fd, int format, char *why, int size);
+void kd_media_mux_close(void *mux);
+// kd_media_mux_track: adds a track. mime is Android's; opts[0] = width or sample rate, opts[1] = height or
+// channels, opts[2] = rotation degrees, opts[3] = bit rate. extra is the codec data (csd-0 and csd-1
+// joined). Returns the track's number (0, 1, ...), or -1 and why.
+int kd_media_mux_track(void *mux, const char *mime, const int64_t *opts, const void *extra, int extra_size,
+                       char *why, int size);
+int kd_media_mux_start(void *mux, char *why, int size);
+// kd_media_mux_write: a sample of track t at pts_us; key: a key frame (video). Its duration is the time to
+// the track's next sample. 0 if done.
+int kd_media_mux_write(void *mux, int t, const void *data, int size, int64_t pts_us, int key);
+int kd_media_mux_stop(void *mux, char *why, int size);

@@ -110,7 +110,7 @@ static inline uint64_t kd_whole(const uint32_t half[2]) {
 struct kd_buffer *kd_buffer_of(const struct native_handle *handle);
 
 // The memory from the processor's side, or NULL. Never read the chip's own memory this way: T21.
-void *kd_buffer_map(struct kd_buffer *buffer);
+KD_EXPORT void *kd_buffer_map(struct kd_buffer *buffer);
 
 // A picture of 16 bits a pixel that the processor drew, once more with the 32 bits that the desktop takes
 // (XB24, `width` rounded up to 64 pixels in a row, at the start of the file). 0 if the buffer is of another

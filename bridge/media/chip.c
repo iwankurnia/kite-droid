@@ -188,6 +188,7 @@ int kd_chip_show(void *frame, const int64_t *b) {
                                                                               : VA_SOURCE_RANGE_REDUCED;
     q.output_color_properties.color_range = VA_SOURCE_RANGE_FULL;
     VABufferID bid = VA_INVALID_ID;
+    pthread_mutex_lock(&vm);
     VAStatus e = vaCreateBuffer(va, vctx, VAProcPipelineParameterBufferType, sizeof q, 1, &q, &bid);
     if (e == VA_STATUS_SUCCESS) e = vaBeginPicture(va, vctx, dst);
     if (e == VA_STATUS_SUCCESS) {
@@ -197,7 +198,83 @@ int kd_chip_show(void *frame, const int64_t *b) {
     }
     if (e == VA_STATUS_SUCCESS) e = vaSyncSurface(va, dst);
     if (bid != VA_INVALID_ID) vaDestroyBuffer(va, bid);
+    pthread_mutex_unlock(&vm);
     return e == VA_STATUS_SUCCESS ? 0 : -4;
+}
+
+// A VA surface over a window buffer's memory (DRM prime), without a copy. The caller keeps it and destroys
+// it with vaDestroySurfaces. VA_INVALID_ID if it cannot be made.
+VASurfaceID kd_chip_buffer_surface(const int64_t *b) {
+    if (!graphics()) return VA_INVALID_ID;
+    if (b[6] != DRM_FORMAT_XBGR8888 && b[6] != DRM_FORMAT_ABGR8888) return VA_INVALID_ID;
+    VADRMPRIMESurfaceDescriptor p = {0};
+    p.fourcc = b[6] == DRM_FORMAT_XBGR8888 ? VA_FOURCC_RGBX : VA_FOURCC_RGBA;
+    p.width = (uint32_t)b[3];
+    p.height = (uint32_t)b[4];
+    p.num_objects = 1;
+    p.num_layers = 1;
+    p.objects[0].fd = (int)b[2];
+    p.objects[0].size = (uint32_t)(b[7] | (int64_t)((uint64_t)b[8] << 32));
+    p.objects[0].drm_format_modifier = (uint64_t)(b[9] | (int64_t)((uint64_t)b[10] << 32));
+    p.layers[0].drm_format = (uint32_t)b[6];
+    p.layers[0].num_planes = 1;
+    p.layers[0].pitch[0] = (uint32_t)b[5];
+    p.layers[0].offset[0] = 0;
+    VASurfaceAttrib a[2] = {
+        {VASurfaceAttribMemoryType, VA_SURFACE_ATTRIB_SETTABLE,
+         {VAGenericValueTypeInteger, {.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2}}},
+        {VASurfaceAttribExternalBufferDescriptor, VA_SURFACE_ATTRIB_SETTABLE,
+         {VAGenericValueTypePointer, {.p = &p}}},
+    };
+    VASurfaceID dst = VA_INVALID_ID;
+    VAStatus e = vaCreateSurfaces(va, VA_RT_FORMAT_RGB32, (unsigned)b[3], (unsigned)b[4], &dst, 1, a, 2);
+    return e == VA_STATUS_SUCCESS ? dst : VA_INVALID_ID;
+}
+
+// The copier from one surface to another: colours and size as it goes. 0 if done.
+int kd_chip_vpp(VASurfaceID src, int sw, int sh, VASurfaceID dst, int dw, int dh, int full_range,
+                int colorspace) {
+    if (!graphics() || vctx == VA_INVALID_ID) return -1;
+    VARectangle from = {0, 0, (int16_t)sw, (int16_t)sh};
+    VARectangle to = {0, 0, (int16_t)dw, (int16_t)dh};
+    VAProcPipelineParameterBuffer q = {0};
+    q.surface = src;
+    q.surface_region = &from;
+    q.output_region = &to;
+    q.surface_color_standard = colorspace == SWS_CS_BT2020   ? VAProcColorStandardBT2020
+                               : colorspace == SWS_CS_ITU709 ? VAProcColorStandardBT709
+                                                             : VAProcColorStandardBT601;
+    q.output_color_standard = VAProcColorStandardBT709;
+    q.input_color_properties.color_range = full_range ? VA_SOURCE_RANGE_FULL : VA_SOURCE_RANGE_REDUCED;
+    q.output_color_properties.color_range = VA_SOURCE_RANGE_REDUCED;
+    VABufferID bid = VA_INVALID_ID;
+    pthread_mutex_lock(&vm);
+    VAStatus e = vaCreateBuffer(va, vctx, VAProcPipelineParameterBufferType, sizeof q, 1, &q, &bid);
+    if (e == VA_STATUS_SUCCESS) e = vaBeginPicture(va, vctx, dst);
+    if (e == VA_STATUS_SUCCESS) {
+        e = vaRenderPicture(va, vctx, &bid, 1);
+        VAStatus g = vaEndPicture(va, vctx);
+        if (e == VA_STATUS_SUCCESS) e = g;
+    }
+    if (e == VA_STATUS_SUCCESS) e = vaSyncSurface(va, dst);
+    if (bid != VA_INVALID_ID) vaDestroyBuffer(va, bid);
+    pthread_mutex_unlock(&vm);
+    return e == VA_STATUS_SUCCESS ? 0 : -4;
+}
+
+// 1 if the chip has an encoder (VA-API EncSliceLP or EncSlice) for this mime, else 0.
+int kd_chip_can_encode(const char *mime) {
+    if (!graphics()) return 0;
+    VAProfile p = profile_of(mime);
+    if (p == VAProfileNone) return 0;
+    VAEntrypoint e[16];
+    int n = 0;
+    pthread_mutex_lock(&vm);
+    if (vaQueryConfigEntrypoints(va, p, e, &n)) n = 0;
+    pthread_mutex_unlock(&vm);
+    while (n--)
+        if (e[n] == VAEntrypointEncSliceLP || e[n] == VAEntrypointEncSlice) return 1;
+    return 0;
 }
 
 // The chip's display and copier, for the decoder's own use.

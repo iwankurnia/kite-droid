@@ -83,6 +83,12 @@ public final class Codec {
     private boolean dead;
     private boolean tellRendered;
     private boolean broken;
+    private boolean encoder;
+    private boolean encoderFormatSent;
+    private Encoder enc;
+    private Surface inputSurface;
+    private boolean inputEnded;
+    private long lastEncPts;
     private int gen;
     private long dec;
     private Surface surface;
@@ -147,12 +153,35 @@ public final class Codec {
     public static void native_init(Object s) {}
 
     public static void native_setup(Object s, String n, boolean isType, boolean encoder, int pid, int uid) {
-        if (encoder) {
-            throw wrong("no encoders yet");
-        }
         CodecList.ensure();
         String mime = null;
         boolean hw = false;
+        if (encoder) {
+            if (isType) {
+                mime = n;
+                if (!CodecFacts.encoders().contains(mime)) {
+                    throw wrong("no encoder for " + mime);
+                }
+                hw = CodecFacts.chipEncode().contains(mime);
+                n = CodecFacts.encoderName(mime, hw);
+            } else {
+                mime = CodecFacts.MIMES.get(n);
+                hw = n.startsWith("c2.kite.chip.");
+                if (mime == null || !CodecFacts.encoders().contains(mime)) {
+                    throw wrong("no encoder named " + n);
+                }
+            }
+            Codec c = new Codec(s);
+            c.name = n;
+            c.mime = mime;
+            c.video = mime.startsWith("video");
+            c.hw = hw;
+            c.encoder = true;
+            synchronized (CODECS) {
+                CODECS.put(s, c);
+            }
+            return;
+        }
         if (isType) {
             mime = n;
             hw = CodecFacts.chip().contains(mime);
@@ -193,6 +222,20 @@ public final class Codec {
             c.pcm = num(m, "pcm-encoding", 2);
             c.turn = num(m, "rotation-degrees", 0);
             c.inSize = c.video ? Math.max(1 << 20, c.w * c.h / 2) : 1 << 16;
+            if (c.encoder) {
+                long bitrate = m.get("bit-rate") instanceof Number nb ? nb.longValue() : 0;
+                int fps = num(m, "frame-rate", 30);
+                int gop = num(m, "i-frame-interval", 0);
+                int profile = num(m, "profile", 0);
+                if (c.video && (c.w <= 0 || c.h <= 0)) {
+                    throw wrong("the picture's size is not set");
+                }
+                if (!c.video && (c.rate <= 0 || c.ch <= 0)) {
+                    throw wrong("the sound's rate or channels are not set");
+                }
+                c.enc = Encoder.open(c.mime, c.w, c.h, c.rate, c.ch, bitrate, fps, c.hw, gop, profile);
+                return;
+            }
             for (int i = 0; i < 4; i++) {
                 Object v = m.get("csd-" + i);
                 if (v instanceof ByteBuffer b) {
@@ -344,10 +387,31 @@ public final class Codec {
             ArrayList<Object> values) {}
 
     public static Surface createInputSurface(Object s) {
-        return null;
+        Codec c = of(s);
+        synchronized (c) {
+            if (!c.encoder || !c.video || c.enc == null) {
+                throw wrong("only a picture encoder has an input surface");
+            }
+            if (c.inputSurface == null) {
+                c.inputSurface = c.enc.inputSurface();
+            }
+            if (c.inputSurface == null) {
+                throw wrong("no input surface");
+            }
+            return c.inputSurface;
+        }
     }
 
-    public static void signalEndOfInputStream(Object s) {}
+    public static void signalEndOfInputStream(Object s) {
+        Codec c = of(s);
+        synchronized (c) {
+            if (!c.encoder || c.enc == null || c.inputEnded) {
+                return;
+            }
+            c.inputEnded = true;
+            c.enc.end();
+        }
+    }
 
     public static void native_releasePersistentInputSurface(Object s, Surface surface) {}
 
@@ -377,6 +441,23 @@ public final class Codec {
                 throw new IllegalStateException("released");
             }
             c.running = true;
+            if (c.encoder) {
+                if (c.enc == null) {
+                    throw wrong("the encoder is not set up");
+                }
+                for (int i = 0; i < c.in.length; i++) {
+                    c.in[i] = new Slot();
+                    c.in[i].index = i;
+                    c.freeIn.add(i);
+                }
+                for (int i = 0; i < c.out.length; i++) {
+                    c.out[i] = new Slot();
+                    c.out[i].index = i;
+                }
+                c.encoderFormatSent = false;
+                c.enc.start();
+                return;
+            }
             if (c.worker == null) {
                 for (int i = 0; i < c.in.length; i++) {
                     c.in[i] = new Slot();
@@ -427,6 +508,9 @@ public final class Codec {
 
     public static void native_flush(Object s) {
         Codec c = of(s);
+        if (c.encoder) {
+            return;
+        }
         synchronized (c.pen) {
             synchronized (c.busy) {
                 synchronized (c) {
@@ -443,13 +527,46 @@ public final class Codec {
     }
 
     public static void native_stop(Object s) {
-        of(s).close(false);
+        Codec c = of(s);
+        if (c.encoder) {
+            return;
+        }
+        c.close(false);
     }
 
     public static void native_reset(Object s) {
         Codec c = of(s);
+        if (c.encoder) {
+            c.closeEncoder();
+            c.async = false;
+            return;
+        }
         c.close(false);
         c.async = false;
+    }
+
+    private void closeEncoder() {
+        synchronized (this) {
+            if (enc != null) {
+                enc.close();
+                enc = null;
+            }
+            inputSurface = null;
+            inputEnded = false;
+            encoderFormatSent = false;
+            running = false;
+            for (int i = 0; i < in.length; i++) {
+                in[i] = null;
+            }
+            for (Slot o : out) {
+                if (o != null) {
+                    o.out = false;
+                }
+            }
+            freeIn.clear();
+            ready.clear();
+            waitingOut = 0;
+        }
     }
 
     public static void native_release(Object s) {
@@ -467,6 +584,11 @@ public final class Codec {
     }
 
     private void close(boolean forever) {
+        if (encoder) {
+            closeEncoder();
+            dead = false;
+            return;
+        }
         Thread t;
         synchronized (this) {
             dead = true;
@@ -745,6 +867,12 @@ public final class Codec {
             if (c.broken) {
                 throw wrong("the decoder stopped");
             }
+            if (c.encoder) {
+                if (c.inputSurface != null) {
+                    return TRY;
+                }
+                return c.freeIn.isEmpty() ? TRY : c.freeIn.poll();
+            }
             c.pause(us, false);
             return c.freeIn.isEmpty() ? TRY : c.freeIn.poll();
         }
@@ -755,6 +883,23 @@ public final class Codec {
         synchronized (c) {
             if (c.broken) {
                 throw wrong("the decoder stopped");
+            }
+            if (c.encoder) {
+                if (!c.encoderFormatSent) {
+                    c.encoderFormatSent = true;
+                    return CHANGED;
+                }
+                if (c.ready.isEmpty()) {
+                    c.pollEncoder();
+                }
+                Integer i = c.ready.peek();
+                if (i == null) {
+                    return TRY;
+                }
+                c.ready.poll();
+                Slot o = c.out[i];
+                b.set(0, o.n, o.pts, o.flags);
+                return i;
             }
             c.pause(us, true);
             Integer i = c.ready.peek();
@@ -773,10 +918,65 @@ public final class Codec {
         }
     }
 
+    // Takes one packet from the encoder, if it has one, into a free output slot.
+    private void pollEncoder() {
+        if (enc == null || broken) {
+            return;
+        }
+        Slot o = slot();
+        ByteBuffer info = room(64);
+        int cap = 2 * 1024 * 1024;
+        int n = enc.get(info, o.index, cap);
+        info.position(0);
+        long[] v = new long[8];
+        info.asLongBuffer().get(v);
+        if (n == -12) {
+            n = enc.get(info, o.index, (int) Math.max(v[1], 4 * 1024 * 1024));
+            info.position(0);
+            info.asLongBuffer().get(v);
+        }
+        if (n < 0) {
+            o.out = false;
+            waitingOut--;
+            return;
+        }
+        if (v[0] == 0) {
+            o.n = n;
+            o.pts = v[1];
+            o.flags = (v[2] & 1) != 0 ? 1 : 0;
+            o.format = null;
+            lastEncPts = v[1];
+            ready.add(o.index);
+        } else if (v[0] == 2) {
+            o.n = 0;
+            o.pts = lastEncPts;
+            o.flags = EOS;
+            o.format = null;
+            ready.add(o.index);
+        } else if (v[0] == 3) {
+            o.out = false;
+            waitingOut--;
+            broken = true;
+            throw wrong("the encoder stopped");
+        } else {
+            o.out = false;
+            waitingOut--;
+        }
+    }
+
     public static void native_queueInputBuffer(Object s, int i, int off, int n, long pts, int flags) {
         Codec c = of(s);
         synchronized (c) {
             Slot x = c.in[i];
+            if (c.encoder) {
+                ByteBuffer data = n > 0 ? c.enc.input(i, c.inSize) : null;
+                int r = c.enc.send(data, off, n, pts, (flags & EOS) != 0);
+                if (r < 0) {
+                    throw wrong("the encoder refused a buffer (" + r + ")");
+                }
+                c.freeIn.add(i);
+                return;
+            }
             if (n > 0) {
                 if (x.mem == null || x.mem.capacity() < n) {
                     x.mem = room(Math.max(n, 4096));
@@ -827,8 +1027,44 @@ public final class Codec {
             if (input) {
                 return new HashMap<>(c.asked);
             }
+            if (c.encoder) {
+                Map<String, Object> m = new HashMap<>(c.asked);
+                m.put("mime", c.mime);
+                if (c.video) {
+                    m.put("width", c.w);
+                    m.put("height", c.h);
+                } else {
+                    m.put("sample-rate", c.rate);
+                    m.put("channel-count", c.ch);
+                }
+                byte[] extra = c.enc != null ? c.enc.extra() : new byte[0];
+                if (extra.length > 0) {
+                    if (c.mime.equals("video/avc")) {
+                        // SPS and PPS, each with its start code, as Android's encoders give them.
+                        int second = startCodeAt(extra, 4);
+                        if (second > 0) {
+                            m.put("csd-0", ByteBuffer.wrap(extra, 0, second).slice());
+                            m.put("csd-1", ByteBuffer.wrap(extra, second, extra.length - second).slice());
+                        } else {
+                            m.put("csd-0", ByteBuffer.wrap(extra));
+                        }
+                    } else {
+                        m.put("csd-0", ByteBuffer.wrap(extra));
+                    }
+                }
+                return m;
+            }
             return new HashMap<>(c.shownFormat != null ? c.shownFormat : c.asked);
         }
+    }
+
+    private static int startCodeAt(byte[] b, int from) {
+        for (int i = from; i + 3 < b.length; i++) {
+            if (b[i] == 0 && b[i + 1] == 0 && (b[i + 2] == 1 || (b[i + 2] == 0 && b[i + 3] == 1))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     public static void releaseOutputBuffer(Object s, int i, boolean render, boolean timed, long ns) {
@@ -907,11 +1143,18 @@ public final class Codec {
         Codec c = of(s);
         synchronized (c) {
             if (input) {
-                return nativeInput(c.dec, i, c.inSize);
+                return c.encoder ? c.enc.input(i, c.inSize) : nativeInput(c.dec, i, c.inSize);
             }
             Slot o = c.out[i];
-            if (!o.out || c.video && c.surface != null) {
+            if (!o.out || !c.encoder && c.video && c.surface != null) {
                 return null;
+            }
+            if (c.encoder) {
+                ByteBuffer r = c.enc.output(i, Math.max(1, o.n));
+                if (r != null) {
+                    r.order(ByteOrder.nativeOrder());
+                }
+                return r;
             }
             c.plain(o, i);
             ByteBuffer r = nativeOutput(c.dec, i, Math.max(1, o.n));
@@ -941,9 +1184,13 @@ public final class Codec {
         Codec c = of(s);
         ByteBuffer[] all = new ByteBuffer[input ? c.in.length : c.out.length];
         for (int i = 0; i < all.length; i++) {
-            all[i] = input
-                    ? nativeInput(c.dec, i, c.inSize)
-                    : nativeOutput(c.dec, i, c.video ? Math.max(1, c.w * c.h * 3 / 2) : 65536);
+            if (c.encoder) {
+                all[i] = input ? c.enc.input(i, c.inSize) : c.enc.output(i, 2 * 1024 * 1024);
+            } else {
+                all[i] = input
+                        ? nativeInput(c.dec, i, c.inSize)
+                        : nativeOutput(c.dec, i, c.video ? Math.max(1, c.w * c.h * 3 / 2) : 65536);
+            }
         }
         return all;
     }

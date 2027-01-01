@@ -11,6 +11,7 @@ typedef signed char jbyte;
 typedef unsigned short jchar;
 typedef short jshort;
 typedef int jint;
+typedef jint jsize;
 typedef int64_t jlong;
 typedef float jfloat;
 typedef double jdouble;
@@ -18,6 +19,9 @@ typedef void *jobject;
 typedef void *jclass;
 typedef void *jstring;
 typedef void *jarray;
+typedef void *jbyteArray;
+typedef void *jintArray;
+typedef void *jlongArray;
 typedef void *jthrowable;
 typedef void *jmethodID;
 typedef void *jfieldID;
@@ -50,6 +54,8 @@ enum {
     JNI_GET_ARRAY_LENGTH = 171,
     JNI_GET_BYTE_ARRAY_REGION = 200,
     JNI_GET_SHORT_ARRAY_REGION = 202,
+    JNI_GET_INT_ARRAY_REGION = 203,
+    JNI_GET_LONG_ARRAY_REGION = 204,
     JNI_GET_FLOAT_ARRAY_REGION = 205,
     JNI_REGISTER_NATIVES = 215,
     JNI_NEW_DIRECT_BUFFER = 229,

@@ -242,7 +242,7 @@ void kd_fence_wait(int fence) {
     if (fence >= 0) close(fence);
 }
 
-void *kd_buffer_map(struct kd_buffer *buffer) {
+KD_EXPORT void *kd_buffer_map(struct kd_buffer *buffer) {
     enum { PROT_READ_WRITE = 3, MAP_SHARED = 1 };
     void *at = (void *)kd_whole(buffer->mapped);
     if (at != NULL) return (char *)at + (buffer->plain ? buffer->offsets[0] : 0);
