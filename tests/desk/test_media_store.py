@@ -229,13 +229,17 @@ def test_no_is_kept_and_yes_is_told_to_the_app(asker):
     asker.you.key("Tab")  # from "Don't allow", which has the focus, to "Allow"
     asker.you.key("Return")
     assert asker.answered(1) == "asked [-1, 0] holds false true"
-    assert asker.kept() == {"pictures": False, "music": True}
+    assert asker.kept() == {"pictures_refused": True, "music": True}
     notice = wait_for(lambda: asker.nodes("Media must start again"), "the word about starting again")[0]
     asker.desk.run(["swaymsg", f"[con_id={notice['id']}] kill"])
     wait_for(lambda: not asker.nodes("must start again"), "the notice to go")
-    # Neither comes back.
+    # The first no lets the app ask once more; the second is the last.
     asker.touch()
+    asker.question("Pictures")
+    asker.you.key("Return")
     assert asker.answered(2) == "asked [-1, 0] holds false true"
+    asker.touch()
+    assert asker.answered(3) == "asked [-1, 0] holds false true"
     assert not asker.nodes("Let Media")
 
 
@@ -317,7 +321,9 @@ class Phone:
         (home / "Documents/note.md").write_text("# Made up note\n")
         folder = desk.folder / "org.kitedroid.App"
         folder.mkdir(mode=0o700)
-        (folder / "settings.json").write_text(json.dumps(dict.fromkeys(ALLOWED, True)))
+        # Notifications are refused already: Fossify Music would have the person asked.
+        kept = dict.fromkeys(ALLOWED, True) | {"notifications": False}
+        (folder / "settings.json").write_text(json.dumps(kept))
         link = desk.folder / "run.sock"
         helper = ["env", f"PYTHONPATH={ROOT / 'host'}", "python3", "-m", "kitedroid.daemon"]
         desk.start([*helper, "--app", str(link), "org.kitedroid.App", name], name="helper")

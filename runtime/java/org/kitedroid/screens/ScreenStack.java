@@ -261,9 +261,9 @@ public final class ScreenStack {
     }
 
     /**
-     * Android's permission dialog is a screen of its own. Nobody can be asked yet (M6 asks the person), so it
-     * is answered at once and without a window, as Android answers for a permission it may not ask about:
-     * what the app holds is granted, and the rest is refused.
+     * Android's permission dialog is a screen of its own. Here the desktop's side asks the person, in its own
+     * window; where there is nothing to ask about, it is answered at once, as Android answers for a
+     * permission it may not ask about: what the app holds is granted, and the rest is refused.
      */
     private int answerPermissions(Intent asked, Screen from, String resultWho, int requestCode) {
         String[] names = asked.getStringArrayExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_NAMES);
@@ -275,11 +275,13 @@ public final class ScreenStack {
             // As on a phone, the old storage permissions give a newer app nothing.
             missing = missing.stream().filter(name -> !name.endsWith("_EXTERNAL_STORAGE")).toList();
         }
-        // Refused at once where no folder of the person's would give it.
-        if (elsewhere != null && !from.closing && requestCode >= 0 && elsewhere.asksFor(missing)) {
+        // Refused at once where there is nothing to ask the person.
+        if (elsewhere != null && !from.closing && requestCode >= 0
+                && elsewhere.asksFor(missing)) {
             Screen screen = outside(asked, from, resultWho, requestCode);
-            elsewhere.permit(missing, folders -> {
-                app.shared(folders);
+            List<String> wanted = missing;
+            elsewhere.permit(wanted, (allowed, again) -> {
+                app.answered(wanted, allowed, again);
                 finish(screen.token, Activity.RESULT_OK, answerTo(asked, names), 0);
             });
             return ActivityManager.START_SUCCESS;

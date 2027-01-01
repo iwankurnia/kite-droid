@@ -39,7 +39,7 @@ gi.require_version("Graphene", "1.0")
 with contextlib.suppress(ValueError):
     gi.require_version("GdkX11", "4.0")
     from gi.repository import GdkX11  # noqa: F401
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 from . import (
     box,
@@ -103,6 +103,8 @@ END_SECONDS = 5
 CLOSE_SECONDS = 2
 # How long the buttons of a question about the person's folders cannot be pressed.
 ASK_WAIT_MS = 1000
+# After `withdrawn`, how long the app has before it is ended (T26).
+WITHDRAWN_SECONDS = 2
 # How long the lines of a log may wait in memory.
 LOG_SECONDS = 5
 # How much of what an app's box printed is kept: the words of a crash are at its end.
@@ -190,6 +192,9 @@ class App:
         self.files: Files | None = None
         self.desktop: Generic | None = None
         self.permissions: permissions.Permissions | None = None
+        self.monitor: Gio.FileMonitor | None = None
+        # The timer after which an app that lost a permission is ended.
+        self.ending = 0
         self.notices: list[life.Notice] = []
         self.sharing: share.Window | None = None
         self.welcomed = False
@@ -244,6 +249,11 @@ class App:
         self.shared = media.shared(
             allowed, asked, lambda kind: chosen.get(kind) or user_folder(kind), self.files.off_limits
         )
+        # What is taken back while the app runs ends it: `had` is what it may be using.
+        self.kept, self.asked = kept, asked
+        self.had = permissions.held(kept, asked)
+        self.monitor = Gio.File.new_for_path(str(kept)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self.monitor.connect("changed", lambda *_: self.review())
         self.permissions = permissions.Permissions(
             kept, asked, partial(self._ask, asked), self._choose, self.files.off_limits, self._given
         )
@@ -257,6 +267,38 @@ class App:
             media.Shown(path, f"{androids[kind]}/{os.path.basename(path)}", True)
             for kind, path in own.items()
         ]
+
+    def review(self) -> None:
+        """Looks whether something that the app had has been taken back, by whatever changed its settings."""
+        if not self.monitor:
+            return
+        try:
+            now = permissions.held(self.kept, self.asked)
+        except Problem:
+            # Settings that cannot be read allow nothing.
+            now = {}
+        lost = [name for name, folder in self.had.items() if now.get(name) != folder]
+        # A device is opened at the time of use, so a yes that came from outside counts as had.
+        self.had = {name: folder for name, folder in self.had.items() if name not in lost}
+        self.had |= {name: folder for name, folder in now.items() if name in permissions.DEVICES}
+        if not lost:
+            return
+        if self.permissions:
+            self.permissions.close()
+        for name in lost:
+            if self.welcomed and self.connection:
+                self.connection.send({"ev": "withdrawn", "what": name})
+        self.end_soon()
+
+    def end_soon(self) -> None:
+        """The app may still hold what was taken back: it has WITHDRAWN_SECONDS, then it is ended."""
+        if not self.ending:
+            self.ending = GLib.timeout_add_seconds(WITHDRAWN_SECONDS, self._ended_for_that)
+
+    def _ended_for_that(self) -> bool:
+        self.ending = 0
+        self._drop("a permission was taken back")
+        return False
 
     def _settings_window(self) -> bool:
         """Only an installed app has one."""
@@ -315,7 +357,6 @@ class App:
         self, asked: tuple[str, ...] | None, kind: str, done: Callable[[str], None]
     ) -> Callable[[], None]:
         """The question, in a window of ours that names the app by what was installed."""
-        name = media.KINDS[kind].theirs
         label = life.clean(self.title, 1)
         notice: list[life.Notice] = []
 
@@ -323,15 +364,17 @@ class App:
             notice[0].destroy()
             done(word)
 
+        buttons = [
+            ("Don\u2019t allow", lambda: answer(permissions.NO)),
+            ("Allow", lambda: answer(permissions.YES)),
+        ]
+        if kind not in permissions.DEVICES:
+            buttons.insert(0, ("Choose another folder", lambda: answer(permissions.OTHER)))
         notice.append(
             life.Notice(
                 self.app_id,
-                *permissions.question(label, name, asked),
-                [
-                    ("Choose another folder", lambda: answer(permissions.OTHER)),
-                    ("Don\u2019t allow", lambda: answer(permissions.NO)),
-                    ("Allow", lambda: answer(permissions.YES)),
-                ],
+                *permissions.question(label, kind, asked),
+                buttons,
                 lambda: answer(permissions.UNANSWERED),
                 focus="Don\u2019t allow",
                 # So that a press or a key meant for the app does not answer.
@@ -346,7 +389,12 @@ class App:
         return self.desktop.choose_files(question, lambda paths, why="": done(paths[0][0] if paths else None))
 
     def _given(self, kind: str) -> None:
-        """The box was made without the folder: the app sees it from its next start."""
+        """The box was made without a folder: the app sees it from its next start."""
+        now = permissions.held(self.kept, self.asked)
+        if kind in now:
+            self.had[kind] = now[kind]
+        if kind not in media.KINDS:
+            return
         label = life.clean(self.title, 1)
         notice: list[life.Notice] = []
 
@@ -378,6 +426,9 @@ class App:
         return False
 
     def close_files(self) -> None:
+        if self.monitor:
+            self.monitor.cancel()
+            self.monitor = None
         if self.permissions:
             self.permissions.close()
         if self.sharing:
@@ -468,13 +519,13 @@ class App:
             self.drag.start(request, answer)
 
     def _permit(self, request: PermitRequest) -> None:
-        def answer(places: list[str]) -> None:
-            self._reply({"id": request.id, "ok": True, "allowed": places}, None)
+        def answer(allowed: list[str], again: list[str]) -> None:
+            self._reply({"id": request.id, "ok": True, "allowed": allowed, "again": again}, None)
 
         if self.permissions:
             self.permissions.request(request.what, answer)
         else:
-            answer([])
+            answer([], [])
 
     def _reply(self, answer: dict, handle: int | None) -> None:
         carried = None if handle is None else Descriptor(handle)
@@ -607,6 +658,15 @@ class Installed(App):
         if self.shared:
             kinds = ",".join(one.place + (":w" if one.write else "") for one in self.shared)
             more.setdefault("settings", {})["KD_SHARED"] = kinds
+        # What Android's side is told it holds (services/Grants.java). The desktop's doors ask for themselves.
+        said = more.setdefault("settings", {})
+        said["KD_INSTALL"] = ",".join(permissions.INSTALLED)
+        said["KD_ALLOWED"] = ",".join(name for name in permissions.DEVICES if name in self.had)
+        said["KD_AGAIN"] = ",".join(
+            name if name in permissions.DEVICES else media.KINDS[name].androids
+            for name in permissions.ASKED_FOR
+            if settings.refused_once(self.kept, name)
+        )
         description = box.Box(
             self.app,
             shared={one.place: (Path(one.path), one.write) for one in self.folders_in_box},
@@ -879,6 +939,23 @@ class Installed(App):
         self.helper.forget(self)
 
     # --- the end ---
+
+    def end_soon(self) -> None:
+        if "withdrawn" not in self.timers:
+            self.timers["withdrawn"] = GLib.timeout_add_seconds(WITHDRAWN_SECONDS, self._ended_for_that)
+
+    def _ended_for_that(self) -> bool:
+        del self.timers["withdrawn"]
+        self._note("ended: a permission was taken back")
+        if not self.shown or not self.connection:
+            self._answer({"ok": False, "why": f"A permission of {self.title} was taken back."})
+            self.helper.forget(self)
+        else:
+            self.closing = self.killed = True
+            self.answering.quiet()
+            self._drop_window()
+            self.running.process.kill()
+        return False
 
     def _shut(self) -> None:
         """The person closed the window."""
@@ -1236,6 +1313,9 @@ class Helper:
 
     def change_setting(self, app: str, name: str, word: str) -> None:
         manage.set_for_app(self.library, self.menu, app, name, word)
+        # At once, and not only when the file's monitor says so.
+        if running := self.apps.get(app):
+            running.review()
 
     def forget_files(self, app: str, keys: list[str] | None) -> None:
         """`keys` of picked files, or all of them. A running app loses them at once."""

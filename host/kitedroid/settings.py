@@ -27,11 +27,16 @@ KNOWN = {
     "music": Setting(False, "the app gets your Music folder" + CHANGES),
     "documents": Setting(False, "the app gets your Documents folder" + CHANGES),
     "downloads": Setting(False, "the app gets your Downloads folder" + CHANGES),
+    "camera": Setting(False, "the app may use the camera"),
+    "microphone": Setting(False, "the app may use the microphone"),
+    "notifications": Setting(False, "the app may show notifications"),
     "links": Setting(False, "the desktop offers the app for the links it claims, such as mailto:"),
 }
 # What can be set for one app only: saying yes for every app at once is not offered.
 FOLDERS = ("pictures", "videos", "music", "documents", "downloads")
-ONLY_FOR_AN_APP = (*FOLDERS, "links")
+# What the person is asked about that is no folder.
+DEVICES = ("camera", "microphone", "notifications")
+ONLY_FOR_AN_APP = (*FOLDERS, *DEVICES, "links")
 # What can be set for one app, in the app's own folder.
 FOR_AN_APP = ("network", *ONLY_FOR_AN_APP)
 WORDS = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}
@@ -71,6 +76,7 @@ def change(file: Path, name: str, word: str) -> bool:
     found[name] = value
     # Switched here, it is the usual folder again, not one that was chosen when the app asked.
     found.pop(f"{name}_folder", None)
+    found.pop(f"{name}_refused", None)
     _write(file, found)
     return value
 
@@ -86,9 +92,26 @@ def decide(file: Path, name: str, value: bool, folder: str = "") -> None:
     found = _changed(file)
     found[name] = value
     found.pop(f"{name}_folder", None)
+    found.pop(f"{name}_refused", None)
     if folder:
         found[f"{name}_folder"] = folder
     _write(file, found)
+
+
+def refuse(file: Path, name: str) -> None:
+    """The person said no to a question. The first time the app may ask once more, as on Android; the second
+    time is the last."""
+    if refused_once(file, name):
+        decide(file, name, False)
+        return
+    found = _changed(file)
+    found[f"{name}_refused"] = True
+    _write(file, found)
+
+
+def refused_once(file: Path, name: str) -> bool:
+    """One no, and the app may still ask."""
+    return decided(file, name) is None and _changed(file).get(f"{name}_refused") is True
 
 
 def chosen_folder(file: Path, name: str) -> str:

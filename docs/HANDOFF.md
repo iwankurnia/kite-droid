@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M4 are built** (one real app waits for M7.3); **M6.1 is next.** M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M4 and M6.1 are built** (one real app waits for M7.3); **M6.2 to M6.4 wait for M5**, M6.5 is open. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -13,7 +13,8 @@
 - A network with the computer itself closed to apps; web pages, drawn in a second box; crashes and hangs are said.
 - The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, and the desktop's own file window (`backends/`, `portal.py`) for `pick`.
 - Android's side (`runtime/java/org/kitedroid/files/`): open, save, choose folder, get content and photo pickers; a documents provider over the keys; kept addresses over restarts; thumbnails the desktop already has.
-- The person's folders (`door/media.py`, `files/MediaShelf.java`): an app that requests pictures, videos or music has the person asked (`permissions.py`), and `kite-droid settings pictures on APP` (also `videos`, `music`, `documents`, `downloads`) switches them by hand; seen from the next start: as `/sdcard` and as MediaStore, new files without a restart. An app saves its own into `Pictures/<name>` and `DownloadManager` into `Downloads/<name>` without a switch.
+- Permissions (`permissions.py`): one table says which are asked, granted at install or refused. Camera, microphone, notifications and three folders have a question, in a window of the desktop's; a second no is the last. The answer is kept on the desktop's side (`permissions.allows` is what a door asks); taking one back (window, command line, by hand) ends a running app after 2 s. The app's side is told by `KD_INSTALL`, `KD_ALLOWED` and `KD_AGAIN`.
+- The person's folders (`door/media.py`, `files/MediaShelf.java`): `kite-droid settings pictures on APP` (also `videos`, `music`, `documents`, `downloads`) switches them by hand; seen from the next start: as `/sdcard` and as MediaStore, new files without a restart. An app saves its own into `Pictures/<name>` and `DownloadManager` into `Downloads/<name>` without a switch.
 - Links and files leave an app after a press (`outward.py`, `door/opening.py`, `screens/Outside.java`), sharing has its own window (`share.py`), and the desktop opens files and links with an app (`incoming.py`, `kite-droid run ID FILE...`, `MimeType=` in the entry; `kite-droid settings links on APP` offers it for its links). Markor edits a file of the desktop's in place, once it has the storage permission (`settings documents on`).
 - A settings window for each app (`ui/app_settings.py`, `manage.py`): from its menu entry, `kite-droid settings ID`, or Android's app settings after a press. Folders and picked files taken back, network and links, sizes, clearing cache or data, uninstalling with or without the data (kept data goes to the same signer only; `kite-droid remove ID` deletes it).
 - Copy, paste, drag and drop both ways (`clipboard.py`, `drag.py`, `files/Clips.java`, `window/Dragging.java`), decided on the desktop's side: nothing in the background. Apps that ask who would open a link or take a share are told "Desktop".
@@ -21,7 +22,9 @@
 
 ## What does not
 
-- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no permission questions beyond those three folders** (refused at once, M6), **no sensors** (M6.5).
+- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no sensors** (M6.5).
+- A yes to camera, microphone or notifications opens nothing yet: the app holds the permission and finds no such service behind it. Notifications it posts go nowhere (M7).
+- A final "no" can be undone only with `kite-droid settings camera on --app ID`; the settings window does not show refusals.
 - **No services, receivers or pending intents:** with the last screen the app ends (M7). K-9 Mail's first start waits for one for ever.
 - A drag from the desktop is announced by the kinds the desktop names: files as `text/uri-list` until they are dropped, so a view that asks for `image/*` at the start refuses a dragged file. The drag's icon is a plain one, not the app's shadow. An app that copies what only an `Intent` says replaces the desktop's clipboard with nothing it can use.
 - Clipboard and drag were never tried with a real app, by touch, or between two Android apps.
@@ -36,7 +39,7 @@
 ## Left open in M4
 
 - A refused `pick` is `cancelled` or an error with `errno`: Android's pickers answer "nothing chosen" to both.
-- The settings window has no camera, microphone, notification or background controls: M6 and M7 add them. Data kept at uninstall is shown nowhere (`list` leaves it out).
+- The settings window has no background controls (M7), and for camera, microphone and notifications only takes a yes back. Data kept at uninstall is shown nowhere (`list` leaves it out).
 - Never seen on a real desktop: the settings window, its menu entry action, a screen reader.
 - M6 adds to `backends/base.py`; `portal.Portal` is per app and answers later.
 - A picker is a screen without an activity (`Screen.outside`): the caller is paused, not stopped. Where its asker finishes, it goes too, but the desktop's window stays until answered (no request takes it away); a further `pick` gets `EBUSY`.
@@ -53,7 +56,7 @@ Everything was tried in containers, mostly on the hidden sway desktop. Organic M
 
 - `doctor` on the owner's laptop says MISSING: `gir1.2-gtk-4.0` is not installed, so the helper cannot open windows there.
 - KeePassDX chose a place and a keyfile and opened a file in the desktop's window; no app's kept address was seen over a restart but our own. Drag-selecting photos in the picker with `EXTRA_PICK_IMAGES_MAX` was tried with one file only.
-- The question about a folder on a real desktop (focus, where it appears); its "Start again now" button has no test at all.
+- The permission questions on a real desktop (also an app of target SDK below 33 with notifications); the question about a folder (focus, where it appears); its "Start again now" button has no test at all.
 - The menu, systemd's socket, a token raising a window, an on-screen keyboard, minimising, the title bar's colour, the windows of crashes, hangs and preparation.
 - NetworkManager, systemd-networkd, a VPN, no IPv6, `pasta` under AppArmor; a real website over https; a page's video or sound.
 - Ubuntu with AppArmor's namespace limit, rootless Docker, a desktop without portals; AMD or NVIDIA; the memory limit (needs systemd).
@@ -127,3 +130,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M4.5: links, sharing, opening with other programs. The desktop lists programs by type from `mimeinfo.cache` (T131); Markor opens nothing without the storage permission, even a file handed to it (T132).
 - **2027-01-01** M4.6: copy, paste, drag and drop both ways, and an answer for apps that ask who opens a link or takes a share. A long drag's shadow ended the app (T134).
 - **2027-01-01** M4.7: the settings window, in the helper; `remove --keep-data`. Its desk tests install a new app of ours (`tests/apps/gadget`) and take about 2 minutes. T137, T138.
+- **2027-01-01** M6.1: the permission table, questions for camera, microphone and notifications, Android's second no, and taking back ends the app. T139, T140.

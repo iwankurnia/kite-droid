@@ -83,7 +83,7 @@ A picked file or folder is known to the app only as a random `key`; `rel` is a p
 | `keep` | `key`, `off` | remember it after a restart |
 | `kept` | | `keys:[...]` |
 | `thumbnail` | `key`, `rel` | one open file: a picture |
-| `permit` | `what`: one to three of `pictures`, `videos`, `music` | `allowed`: Android's names of the folders the person allows. Answered when the person has, which may be long |
+| `permit` | `what`: one or more of `pictures`, `videos`, `music`, `camera`, `microphone`, `notifications` | `allowed`: what the person allows (a folder by Android's name, such as `Movies`); `again`: what was refused once and may be asked anew. Answered when the person has, which may be long |
 | `media` | `from` | `files:[{id,root,rel,at,name,size,time,mime,w,h,duration,title,artist,album,track,year}]`, `next` |
 
 - The answer to `open` has `"file":true` and one file, on a mount of its own, so that it names no folder of the person's; read-only where the file was picked or kept for reading only (T121).
@@ -140,17 +140,19 @@ Asked for once, when the app first plays something. It needs no question.
 
 ## Questions, camera, microphone and screen (M6)
 
+Questions are `permit` (above). Nothing an app sends is an answer: the desktop's side keeps and reads its own. At its start an app's side is told what it
+holds (`KD_INSTALL`, `KD_ALLOWED`, `KD_AGAIN`, `KD_SHARED`); that is for `checkSelfPermission` alone, and every door looks for itself
+(`permissions.allows`).
+
 | Request | Fields | Answer |
 |---|---|---|
-| `state` | | `{"camera":"yes","microphone":"ask"}`: yes, no or ask |
-| `permission` | `what` camera or microphone | `allowed` |
 | `camera` | | `cameras:n` and a PipeWire connection that sees cameras only |
 | `microphone` | | a PipeWire connection that may record from the chosen source only |
 | `screen` | | `key`, `node`, `w`, `h` and a PipeWire connection; always asks |
 | `end` | `key` | stop sharing |
 
-Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it) and `withdrawn` with `what`. After `withdrawn`, the desktop side gives the
-app two seconds and then ends its box, because the app may still hold an open camera.
+Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; M6.4) and `withdrawn` with `what` (a setting's name, such as `camera` or
+`pictures`). After `withdrawn`, the desktop side gives the app two seconds and then ends its box, because the app may still hold an open camera or folder.
 
 ## Life of an app (M7)
 

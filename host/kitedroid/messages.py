@@ -75,7 +75,7 @@ FILE_REQUESTS = (
     "media",
 )
 # The folders that an app may ask the person for (permissions.ASKED_FOR).
-PERMIT_KINDS = ("pictures", "videos", "music")
+PERMIT_KINDS = ("pictures", "videos", "music", "camera", "microphone", "notifications")
 OPEN_MODES = ("r", "w", "wt", "wa", "rw", "rwt")
 PICK_KINDS = ("open", "save", "folder")
 TEXT_AT_MOST = 4096
@@ -162,7 +162,7 @@ class ClipRequest(Message):
 
 @dataclass
 class PermitRequest(Message):
-    """The app wants the person asked for some of their folders."""
+    """The app wants the person asked for some of permissions.ASKED_FOR."""
 
     id: int
     what: tuple[str, ...]
@@ -580,7 +580,7 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
         if do == "permit":
             what = about.get("what")
             if not isinstance(what, list) or not 1 <= len(what) <= len(PERMIT_KINDS):
-                raise BadMessage("what is not a list of folders")
+                raise BadMessage("what is not a list of things")
             if not all(isinstance(one, str) and one in PERMIT_KINDS for one in what):
                 raise BadMessage(f"what holds something that is none of {', '.join(PERMIT_KINDS)}")
             return PermitRequest(number, tuple(dict.fromkeys(what)))

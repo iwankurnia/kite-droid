@@ -89,7 +89,7 @@ class AppSettings:
         self.restart.connect("clicked", lambda _: self._restart())
         box.append(self.restart)
 
-        box.append(_label("Folders and files it may use", "heading"))
+        box.append(_label("What it may use", "heading"))
         self.grants = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.append(self.grants)
 
@@ -169,6 +169,10 @@ class AppSettings:
         """What the app may use now: the words, the name for a screen reader, and what takes it back."""
         allowed = settings.load(self._file())
         found = []
+        for name in settings.DEVICES:
+            if allowed[name]:
+                words = name.capitalize()
+                found.append((words, words, lambda name=name: self._folder_off(name)))
         for name in settings.FOLDERS:
             if allowed[name]:
                 chosen = settings.chosen_folder(self._file(), name)
@@ -217,16 +221,15 @@ class AppSettings:
             everything.connect("clicked", lambda _: self._remove_all())
             self.grants.append(everything)
         else:
-            self.grants.append(_label("None of your folders or files."))
+            self.grants.append(_label("Nothing of yours."))
 
-    def _after_removal(self, later: bool) -> None:
+    def _after_removal(self, ends: bool) -> None:
         self.refresh_grants()
         # The button that was pressed is gone: the keyboard goes on from the next one.
         first = self.removers[0] if self.removers else self.actions[0]
         first.grab_focus()
-        if later:
-            self.say(f"The folder is taken back. {NEXT_START}")
-            self.restart.set_visible(self.host.running(self.app))
+        if ends and self.host.running(self.app):
+            self.say(f"Taken back. {self.title} is closed, so that it loses it now.")
         else:
             self.say("Taken back.")
 
@@ -240,7 +243,7 @@ class AppSettings:
 
     def _remove_all(self) -> None:
         allowed = settings.load(self._file())
-        folders = [name for name in settings.FOLDERS if allowed[name]]
+        folders = [name for name in (*settings.DEVICES, *settings.FOLDERS) if allowed[name]]
         for name in folders:
             if not self._try(lambda name=name: self.host.change_setting(self.app, name, "off")):
                 return

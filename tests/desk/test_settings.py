@@ -159,12 +159,15 @@ def test_taking_back_a_folder_and_a_file_and_the_network(world):
     rect = world.window()["rect"]
     world.you.press(rect["x"] + rect["width"] - 60, y)
     wait_for(lambda: not Store(world.app / "kept.json").kept, "the picked file to be forgotten")
-    # The folder and the network count from the next start, and the window offers it.
+    # Taking a folder back ends the app, which had it.
     world.press("Remove all")
-    world.you.find_text("Restart Gadget")
+    wait_for(lambda: "Gadget" not in world.titles(), "the app to be ended")
+    assert settings.load(world.app / "settings.json")["pictures"] is False
+    # The network counts from the next start, and the window offers that to an app that runs.
+    world.start()
+    world.focus()
     world.switch("Network")
     wait_for(lambda: not settings.load(world.app / "settings.json")["network"], "the network to be off")
-    assert settings.load(world.app / "settings.json")["pictures"] is False
     world.press("Restart Gadget now")
     later = world.again()
     assert {"pictures false", "network false", "data kept"} <= set(later)

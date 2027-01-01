@@ -88,6 +88,28 @@ public final class GrantsTest {
         assert !written.holds(media + "VIDEO");
     }
 
+    public void testTheDesktopsListBoundsTheNormalOnes() {
+        Map<String, Integer> android = Map.of("listed", NORMAL, "unlisted", NORMAL, "dangerous", DANGEROUS);
+        Grants all = grants(android.keySet(), Map.of(), android);
+        assert all.holds("unlisted");
+        Grants grants = new Grants(android.keySet(), Map.of(), android::get, Set.of(),
+                Set.of("listed", "dangerous"));
+        assert grants.holds("listed") && !grants.holds("unlisted") && !grants.holds("dangerous");
+    }
+
+    public void testTheDesktopsWordsAndARefusalToExplain() {
+        String camera = "android.permission.CAMERA";
+        assert Grants.toldBy(null).isEmpty();
+        assert Grants.toldBy("camera,").equals(Set.of(camera));
+        assert Grants.toldBy("Music").contains("android.permission.READ_MEDIA_AUDIO");
+        Grants grants = grants(Set.of(camera), Map.of(), Map.of(camera, DANGEROUS));
+        assert !grants.explains(camera);
+        grants.refusedOnce(Grants.toldBy("camera"));
+        assert grants.explains(camera) && !grants.holds(camera);
+        grants.allow(Grants.toldBy("camera"));
+        assert !grants.explains(camera) && grants.holds(camera);
+    }
+
     public void testAndroidsOwnListIsRead() {
         PlatformPermissions android = new PlatformPermissions();
         level(NORMAL, android, "android.permission.INTERNET");

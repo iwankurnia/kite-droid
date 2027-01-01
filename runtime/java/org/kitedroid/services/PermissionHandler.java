@@ -20,6 +20,12 @@ final class PermissionHandler extends Handler {
         return AppHolder.answer(app.runningAs(uid), permission);
     }
 
+    boolean shouldShowRequestPermissionRationale(String packageName, String permission, int device,
+            int userId) {
+        InstalledApp held = app.called(packageName);
+        return held != null && held.grants().explains(permission);
+    }
+
     /** Left unanswered this would say 0, "granted" (T25). */
     int getPermissionRequestState(String packageName, String permission, int device) {
         InstalledApp held = app.called(packageName);

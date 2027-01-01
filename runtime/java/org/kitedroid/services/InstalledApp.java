@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -51,11 +52,14 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
         }
     }
 
-    /** The person has said yes to these folders, by Android's names, while the app runs. */
-    public void shared(List<String> folders) {
-        if (!folders.isEmpty()) {
-            grants.allow(Grants.sharedBy(String.join(",", folders)));
-        }
+    /**
+     * What the desktop's side answered while the app runs, by its words ({@link Grants#toldBy}): what is
+     * allowed, and what was refused once. A refusal of {@code asked} that is in neither is the last.
+     */
+    public void answered(List<String> asked, List<String> allowed, List<String> again) {
+        grants.forget(Set.copyOf(asked));
+        grants.allow(Grants.toldBy(String.join(",", allowed)));
+        grants.refusedOnce(Grants.toldBy(String.join(",", again)));
     }
 
     /** Whether the app has this permission now, as {@link Grants} decides. */

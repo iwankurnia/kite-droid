@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.BiConsumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -89,27 +88,33 @@ final class Pickers implements Elsewhere {
     @Override
     public boolean asksFor(List<String> permissions) {
         // Without the desktop's side there is nobody to ask, and the answer is no at once.
-        return door.joined() && !folders(permissions).isEmpty();
+        return door.joined() && !things(permissions).isEmpty();
     }
 
     @Override
-    public void permit(List<String> permissions, Consumer<List<String>> answered) {
-        Message question = Message.request("permit").with("what", new JSONArray(folders(permissions)));
-        door.ask(question, answer -> {
-            JSONArray allowed = answer == null ? null : answer.optJSONArray("allowed");
-            List<String> folders = new ArrayList<>();
-            for (int i = 0; allowed != null && i < allowed.length(); i++) {
-                folders.add(allowed.optString(i));
-            }
-            answered.accept(folders);
-        });
+    public void permit(List<String> permissions, BiConsumer<List<String>, List<String>> answered) {
+        Message question = Message.request("permit").with("what", new JSONArray(things(permissions)));
+        door.ask(question, answer ->
+                answered.accept(words(answer, "allowed"), words(answer, "again")));
     }
 
-    /** The folders that the desktop's side has a question for, by the names of its settings. */
-    private static List<String> folders(List<String> permissions) {
+    private static List<String> words(JSONObject answer, String name) {
+        JSONArray found = answer == null ? null : answer.optJSONArray(name);
+        List<String> words = new ArrayList<>();
+        for (int i = 0; found != null && i < found.length(); i++) {
+            words.add(found.optString(i));
+        }
+        return words;
+    }
+
+    /** What the desktop's side has a question for, by the names of its settings. */
+    private static List<String> things(List<String> permissions) {
         Set<String> found = new LinkedHashSet<>();
         for (String permission : permissions) {
             switch (permission) {
+                case "android.permission.CAMERA" -> found.add("camera");
+                case "android.permission.RECORD_AUDIO" -> found.add("microphone");
+                case "android.permission.POST_NOTIFICATIONS" -> found.add("notifications");
                 case "android.permission.READ_MEDIA_IMAGES" -> found.add("pictures");
                 case "android.permission.READ_MEDIA_VIDEO" -> found.add("videos");
                 case "android.permission.READ_MEDIA_AUDIO" -> found.add("music");

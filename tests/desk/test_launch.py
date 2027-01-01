@@ -298,7 +298,7 @@ def running_app(**parts) -> daemon.Installed:
     app.helper, app.connection, app.answering = mock.Mock(), mock.Mock(), mock.Mock()
     app.window, app.after, app.stoppers = None, [], []
     app.files = app.desktop = app.permissions = None
-    app.notices, app.sharing = [], None
+    app.notices, app.sharing, app.monitor = [], None, None
     vars(app).update(parts)
     return app
 

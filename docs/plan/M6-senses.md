@@ -3,7 +3,7 @@
 Each asks once, by the app's name, in a window of the desktop, and can be taken back at any time. Tests use only made-up devices.
 
 ## M6.1 Questions and answers
-Status: open
+Status: done
 Needs: M4.7
 Model: Sonnet, then review
 Proof: scripts/door.py (`allowed`, `do_state`, `do_permission`, `window`), Outside.java

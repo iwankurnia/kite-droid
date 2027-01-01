@@ -300,10 +300,11 @@ class TestCommandTest(unittest.TestCase):
         opening = "tests/desk/test_open.py"
         clips = "tests/desk/test_clipboard.py"
         cares = "tests/desk/test_settings.py"
+        permission = "tests/desk/test_permission.py"
         self.assertTrue(
             asked[7][2].endswith(
                 f"{windows} {surfaces} {text} {launch} {crash} {web} {start} {documents} {media} "
-                f"{opening} {clips} {cares} -s"
+                f"{opening} {clips} {cares} {permission} -s"
             ),
             asked[7][2],
         )
@@ -322,6 +323,7 @@ class TestCommandTest(unittest.TestCase):
             opening,
             clips,
             cares,
+            permission,
         )
         others = " ".join(["tests/desk", *(f"--ignore={file}" for file in ignored), "-m"])
         self.assertTrue(asked[9][2].endswith(f"{others} not needs_gpu"), asked[9][2])

@@ -93,8 +93,10 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
     else:
         for key, on in values.items():
             print(f"{key}: {'on' if on else 'off'}  ({settings.KNOWN[key].means})")
-        if name in settings.FOLDERS:
+        if name in settings.FOLDERS and settings.WORDS[value.lower() if value else "off"]:
             print("It counts from the app's next start: close the app if it is open.")
+        elif name in (*settings.FOLDERS, *settings.DEVICES):
+            print("An app that is open and had it is closed now.")
     return 0
 
 
