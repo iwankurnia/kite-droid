@@ -92,7 +92,7 @@ Proof: Reader.java, Player.java, Media.java
 **Done when** flash and beep films: picture and sound under 20 ms apart in `MediaPlayer`, VLC and Fossify Gallery; Fossify Music plays with title and cover; a local HLS stream plays.
 
 ## M5.5 The native media interfaces
-Status: open
+Status: done
 Needs: M5.3
 Model: Sonnet, then review
 Proof: Ndk.java, ndk.h

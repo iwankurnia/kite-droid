@@ -23,11 +23,12 @@ boot=${KD_BOOT:-/data/boot}
 # libkd_sensors answers for the sensor service, without which an app that asks for a sensor stands still.
 # The last two are the way to the desktop's libraries, and the memory, driver and windows for drawing.
 # libkd_audio is the app's sound, and libkd_aaudio and libkd_opensl are named libaaudio.so and libOpenSLES.so
-# inside, so the app's own native code finds ours before Android's own (docs/sound.md).
+# inside, so the app's own native code finds ours before Android's own (docs/sound.md). libkd_ndk_media is
+# named libmediandk.so inside, for the same reason (docs/media.md).
 preload=
 for library in libkd_crash.so libkd_binder.so libkd_memory.so libkd_window.so libkd_sensors.so \
     libkd_bridge.so libkd_graphics.so libkd_audio.so libkd_aaudio.so libkd_opensl.so libkd_codec.so \
-    libkd_media_jni.so libkd_extractor.so; do
+    libkd_media_jni.so libkd_extractor.so libkd_ndk_media.so; do
     if [ ! -f "$KD_NATIVE/$library" ]; then
         echo "start.sh: $KD_NATIVE/$library is not there: run tools/kd build" >&2
         exit 2

@@ -2,9 +2,10 @@
 
 `MediaCodec` decodes H.264, HEVC, VP8, VP9 and AV1, and MP3, AAC, FLAC, Vorbis and Opus. Video goes to the graphics
 chip where it can decode it (VA-API), on the processor otherwise; sound always on the processor. `MediaExtractor`
-reads films and songs, `MediaPlayer` plays them, `MediaMetadataRetriever` gives titles, covers and pictures. Built
-in M5.3 and M5.4; the code is in `bridge/media/`, `tools/container/build-media.sh`,
-`tools/container/media.Dockerfile` and `runtime/java/org/kitedroid/media/`.
+reads films and songs, `MediaPlayer` plays them, `MediaMetadataRetriever` gives titles, covers and pictures. Apps
+written in C and C++ get the same decoders and reader through `AMediaCodec`, `AMediaExtractor` and
+`AMediaFormat`. Built in M5.3 to M5.5; the code is in `bridge/media/`, `tools/container/build-media.sh`,
+`tools/container/media.Dockerfile`, `runtime/java/org/kitedroid/media/` and `runtime/native/ndk_*.c`.
 
 ```
 app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on the processor
@@ -37,6 +38,11 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 | `tests/runtime/java/PlayerTest.java` | `MediaPlayer` inside Android: prepare, length and size, a file with an offset, a `MediaDataSource`, prepareAsync, a film with no sound to its end, volume, looping, reset, junk |
 | `tests/runtime/java/MetadataTest.java` | `MediaMetadataRetriever` inside Android: title, artist, album, length and cover of songs, a film's size and length, pictures at a time and index, scaled, thumbnail, junk |
 | `tests/apps/player/` | a test app that plays `flash.mp4` in a `SurfaceView`; `tests/desk/test_player.py` checks the flash and the beep are under 20 ms apart |
+| `runtime/native/ndk_media.c` | the NDK's `AMediaFormat`, `AMediaExtractor` and `AMediaCodec` over the bridge: a checked table of handles, a pump and a thread for asynchronous callbacks, pictures into a window |
+| `runtime/native/ndk_image.c` | loads Android's own `libmediandk.so` by path and fills the jumpers for everything we do not answer (`AImageReader`, `AImage`, `ACodec`, ...) |
+| `runtime/native/ndk_calls.txt` | the table of NDK names and our functions; `tools/ndk_calls.py` makes the exported C functions and the assembly jumpers from it |
+| `tests/runtime/native/ndk_media_test.c` | the native test: a film to memory and to an `AImageReader` window, asynchronous callbacks, sound, formats, bad handles |
+| `tests/runtime/test_ndk_media.py` | the same inside Android, and the chip's decoder name on the chip |
 
 ## Choices
 
@@ -91,6 +97,26 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 - **The show log is the app's to ask for.** `Player.java` logs each shown frame's presentation time and the time
   it was handed to the screen when the app sets the system property `kd.player.tell`; the test app does, and
   `tests/desk/test_player.py` compares those times with the recorded silent speaker.
+
+## For apps in C and C++
+
+- **Our library takes Android's name.** `libkd_ndk_media.so` has the soname `libmediandk.so` and is preloaded with
+  the other `libkd_*` libraries, so an app's link to `libmediandk` finds ours first. `AMediaFormat`,
+  `AMediaExtractor` and `AMediaCodec` are ours, over the same bridge as `Codec.java` and `Extractor.java`. Every
+  other function of Android's `libmediandk.so` (`AImageReader`, `AImage`, `ACodec`, `AMediaMuxer`, `AMediaDrm`,
+  ...) is handed on to Android's own library, loaded by its path in `ndk_image.c`; the jumpers are made by
+  `tools/ndk_calls.py` from `runtime/native/ndk_calls.txt`. `AHardwareBuffer` is Android's own, from
+  `libnativewindow.so`.
+- **Handles are checked.** A format, extractor or codec is a small number (a slot and a generation) looked up in a
+  table; a wrong or freed one gives `AMEDIA_ERROR_INVALID_OBJECT` (`-10004`), not a crash.
+- **Callbacks come on our thread.** `AMediaCodec_setAsyncNotifyCallback` starts a thread of ours that pumps the
+  decoder and calls the app's input, output, format and error callbacks without holding the codec's lock.
+- **A window is connected before it is shown in.** Android's codec connects a surface as a media producer; ours
+  does the same in `configure` and `setOutputSurface` (a window an app's EGL already connected answers an error
+  and stays connected). A window from `AImageReader` has no producer connected until then.
+- **What is not there yet:** encoders, `MediaMuxer`, `MediaDrm`, `MediaDataSource`, crypto and input surfaces
+  answer `AMEDIA_ERROR_UNSUPPORTED` (M5.6 adds encoders and the muxer). Forwarding `AMediaMuxer` to Android's own
+  would not understand our `AMediaFormat` handles, so an app mixing them would fail.
 
 ## Measured
 

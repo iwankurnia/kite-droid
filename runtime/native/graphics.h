@@ -63,7 +63,13 @@ struct window {
 // WIDTH and HEIGHT are the queue's; the DEFAULT ones what the app set, or else what the last buffer brought.
 enum { WINDOW_WIDTH = 0, WINDOW_HEIGHT = 1 };
 enum { WINDOW_DEFAULT_WIDTH = 6, WINDOW_DEFAULT_HEIGHT = 7, WINDOW_BUFFER_AGE = 13 };
-enum { WINDOW_SET_TIME = 7, WINDOW_SET_USAGE = 30, WINDOW_SET_DEQUEUE_TIMEOUT = 37 };
+enum {
+    WINDOW_API_CONNECT = 13,
+    WINDOW_SET_TIME = 7,
+    WINDOW_SET_USAGE = 30,
+    WINDOW_SET_DEQUEUE_TIMEOUT = 37,
+    API_MEDIA = 3,
+};
 
 // android_pixel_format_t
 enum { RGBA_8888 = 1, RGBX_8888 = 2, RGB_565 = 4, BGRA_8888 = 5, RGBA_FP16 = 22, BLOB = 33,

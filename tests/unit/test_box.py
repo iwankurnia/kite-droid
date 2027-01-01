@@ -95,6 +95,7 @@ def test_the_whole_command_line():
             "codec",
             "media_jni",
             "extractor",
+            "ndk_media",
         )
     )
     assert dict(zip(rest[1::3], rest[2::3], strict=False)) == {

@@ -25,7 +25,7 @@ all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $
 	$(BUILD)/libkd_sensors.so $(BUILD)/libkd_crash.so $(BUILD)/libkd_bridge.so $(BUILD)/libkd_graphics.so \
 	$(BUILD)/libkd_redirect.so $(BUILD)/libGLES_kitedroid.so $(BUILD)/libkd_audio.so \
 	$(BUILD)/libkd_aaudio.so $(BUILD)/libkd_opensl.so $(BUILD)/libkd_codec.so \
-	$(BUILD)/libkd_media_jni.so $(BUILD)/libkd_extractor.so
+	$(BUILD)/libkd_media_jni.so $(BUILD)/libkd_extractor.so $(BUILD)/libkd_ndk_media.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 
@@ -100,6 +100,25 @@ $(BUILD)/libkd_extractor.so: extractor.c bridge.h $(BUILD)/libkd_bridge.so inclu
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) extractor.c $(BUILD)/libkd_bridge.so \
 		$(LIBC) $(BIONIC)/libdl.so -o $@
 
+# The NDK's media interfaces for apps in C and C++ (docs/media.md, M5.5). AMediaFormat, AMediaExtractor and
+# AMediaCodec are ours (ndk_media.c); AImageReader and the rest of libmediandk are Android's own, handed on
+# through jumpers (ndk_image.c). The soname is Android's, so an app's link to libmediandk finds ours first.
+NDK_GENERATED := $(BUILD)/ndk_calls.c $(BUILD)/ndk_forward.S $(BUILD)/ndk_forward_names.c
+$(BUILD)/ndk_generated.stamp: $(REPO)/tools/ndk_calls.py ndk_calls.txt $(ANDROID_LIBRARIES)/libmediandk.so
+	@mkdir -p $(@D)
+	python3 $(REPO)/tools/ndk_calls.py --into $(BUILD)/ndk_calls.c \
+		--forward-lib $(ANDROID_LIBRARIES)/libmediandk.so --forward-asm $(BUILD)/ndk_forward.S \
+		--forward-names $(BUILD)/ndk_forward_names.c
+	touch $@
+$(NDK_GENERATED): $(BUILD)/ndk_generated.stamp
+$(BUILD)/libkd_ndk_media.so: ndk_media.c ndk_image.c ndk.h $(NDK_GENERATED) $(BUILD)/libkd_bridge.so \
+		include/bionic.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,libmediandk.so \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) ndk_media.c ndk_image.c $(BUILD)/ndk_calls.c \
+		$(BUILD)/ndk_forward.S $(BUILD)/ndk_forward_names.c $(BUILD)/libkd_bridge.so \
+		$(ANDROID_LIBRARIES)/liblog.so $(LIBC) $(BIONIC)/libdl.so -o $@
+
 # Stands in for Android's libmedia_jni.so, which MediaCodec's static initializer loads (docs/media.md).
 $(BUILD)/libkd_media_jni.so: media_jni.c include/bionic.h include/jni.h Makefile
 	@mkdir -p $(@D)
@@ -147,3 +166,13 @@ $(BUILD)/test/egl_test: egl_test.c graphics.h $(BUILD)/libkd_graphics.so $(BUILD
 	$(CC) $(CFLAGS) $(LDFLAGS) -pie -Wl,--dynamic-linker=/system/bin/linker64 \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) -I. $< $(BUILD)/libkd_graphics.so $(BUILD)/libkd_bridge.so \
 		$(addprefix $(ANDROID_LIBRARIES)/,libEGL.so libGLESv2.so libnativewindow.so liblog.so) $(LIBC) -o $@
+
+# Linked against ours (soname libmediandk.so), which is preloaded in place of Android's own.
+$(BUILD)/test/ndk_media_test: ndk_media_test.c ndk.h graphics.h $(BUILD)/libkd_bridge.so \
+		$(BUILD)/libkd_ndk_media.so include/bionic.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -pie -Wl,--dynamic-linker=/system/bin/linker64 \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) -I. $< $(BUILD)/libkd_bridge.so \
+		$(BUILD)/libkd_ndk_media.so \
+		$(addprefix $(ANDROID_LIBRARIES)/,libnativewindow.so liblog.so) $(LIBC) \
+		$(BIONIC)/libdl.so -o $@
