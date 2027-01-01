@@ -40,8 +40,8 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | Wi-Fi | state, connection and DHCP details, `startScan` | on, name and addresses unknown, no scan, no networks listed | null crash |
 | app operations | `checkOperation*`, `noteOperation*`, `startOperation*`, `noteProxyOperation*`, `checkPackage` | as the permission it belongs to; those the owner of a phone switches on are off (`Grants`) | "allowed": drawing over other apps, all files |
 | activity manager | services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M7 | most apps |
-| alarm | set, cancel | M7.5 | WhatsApp stops |
-| job scheduler | `schedule`, `enqueue`, `cancel`, `getAllPendingJobs` | M7.5 | background work never runs |
+| alarm | `set`, `remove`, `removeAll`, `canScheduleExactAlarms`, `hasScheduleExactAlarm`, `getNextAlarmClock` (`Alarms.java`). The times are watched on the desktop's side | M7.5 | WhatsApp stops |
+| job scheduler | `schedule`, `cancel`, `cancelAll`, `getPendingJob`, `getAllPendingJobs`; a job's service is bound and `IJobCallback` answered (`Jobs.java`). `enqueue` fails, content triggers never fire | M7.5 | background work never runs |
 | notification | `enqueueNotificationWithTag`, cancel, channels (kept in the app), `areNotificationsEnabledForPackage` (`Notifications.java`). Groups of channels, toasts and listeners are answered with nothing | M7.4 | nothing is shown |
 | media session | `createSession`; each session and its controller: state, metadata, active, transport controls, the app's own callbacks (`MediaSessions.java`). Queue, extras, remote volume and other apps' sessions are answered with nothing | M7.4 | players end at start, no media keys |
 | connectivity | active network, its abilities, `requestNetwork`, `listenForNetwork` with a callback | from the desktop's connection | "no network" although there is one |

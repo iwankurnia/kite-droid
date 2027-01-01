@@ -593,7 +593,8 @@ def take_app_pictures() -> int:
     return 0
 
 
-# These run in two containers of their own, every other one in each, with Android in it.
+# These run in WINDOW_QUEUES containers with Android in them, dealt out in turn.
+WINDOW_QUEUES = 4
 WINDOW_TESTS = (
     "app_window",
     "surfaces",
@@ -612,7 +613,7 @@ WINDOW_TESTS = (
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 # Apps' lives wait on the clock for the most part, so they have two containers of their own.
 LIFE = ["tests/desk/test_life.py"]
-UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media")]
+UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media", "alarm")]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN)]
 
 
@@ -623,7 +624,7 @@ def test(arguments: argparse.Namespace) -> int:
     java = Part("Java tests", ["python3", "tools/java_test.py"])
     if alone := {"lint": lint, "java": java}.get(arguments.name):
         return in_container(alone.command)
-    pytest = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "--strict-markers", "-rs"]
+    pytest = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "--strict-markers", "-rs", "--durations=8"]
     pick = ["-k", arguments.name] if arguments.name else []
     if arguments.name:
         java.command.append(arguments.name)
@@ -688,14 +689,15 @@ def test(arguments: argparse.Namespace) -> int:
         ),
         *(
             Part(
-                f"apps in windows, {half}",
-                [*pytest, *files, "-s", *pick],
+                f"apps in windows, {queue + 1} of {WINDOW_QUEUES}",
+                [*pytest, *IN_WINDOWS[queue::WINDOW_QUEUES], "-s", *pick],
                 # Android in the desktop's image; without Android the tests say why they are skipped.
                 "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
                 RENDER_NODE.exists(),
-                minutes=3,
+                # The longest of all, so they start first.
+                minutes=5,
             )
-            for half, files in (("first half", IN_WINDOWS[::2]), ("second half", IN_WINDOWS[1::2]))
+            for queue in range(WINDOW_QUEUES)
         ),
         Part(
             "closed and hidden apps",

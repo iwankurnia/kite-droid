@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Our own app with alarms and jobs: it says in the log what rang and what ran. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.kitedroid.clock"
+    android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="37" android:targetSdkVersion="37" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
+    <application android:label="@string/app_name">
+        <activity android:name="org.kitedroid.clock.MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name="org.kitedroid.clock.Ring" android:exported="false" />
+        <service android:name="org.kitedroid.clock.Work"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
+</manifest>

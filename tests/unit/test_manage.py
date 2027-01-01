@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
-from kitedroid import desktop_entry, install, library, manage, paths, settings
+from kitedroid import desktop_entry, install, library, manage, paths, scheduler, settings
 from kitedroid.door.store import Entry, Store
 from test_install import APP, ONE, TWO, Box, app, part, put
 
@@ -38,6 +38,7 @@ def filled(tmp_path: Path, apps: library.Library) -> tuple[Path, Path]:
     (data / "user_de/cache").symlink_to(own)
     Store(apps.folder(APP) / "kept.json").keep("key", Entry(str(own / "inner/mine.jpg"), False, False))
     settings.change(apps.folder(APP) / "settings.json", "pictures", "on")
+    (apps.folder(APP) / scheduler.FILE).write_text("{}")
     return own / "inner/mine.jpg", data
 
 
@@ -73,6 +74,7 @@ def test_clearing_the_data_follows_no_link_and_forgets_the_picked_files(tmp_path
     manage.clear_data(apps, APP)
     assert not data.exists() and mine.stat().st_size == 100_000
     assert not Store(apps.folder(APP) / "kept.json").kept
+    assert not (apps.folder(APP) / scheduler.FILE).exists(), "its alarms go with what they meant"
     assert settings.load(apps.folder(APP) / "settings.json")["pictures"]
     assert apps.installed() == [APP]
 
@@ -112,6 +114,7 @@ def kept(tmp_path, apps, menu, version=2) -> Path:
     assert apps.installed() == [] and (data / "user/files/kept").exists()
     assert not (apps.folder(APP) / "versions").exists()
     assert not (apps.folder(APP) / "settings.json").exists()
+    assert not (apps.folder(APP) / scheduler.FILE).exists()
     assert not Store(apps.folder(APP) / "kept.json").kept
     return data
 

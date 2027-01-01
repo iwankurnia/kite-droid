@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M4, M6.1 and M6.5 are built**; **M6.2 to M6.4 wait for M5**. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M4, M6.1 and M6.5 are built**; **M6.2 to M6.4 wait for M5**. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.5** (alarms and jobs) is built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -13,6 +13,7 @@
 - Broadcasts within the app (registered, manifest, ordered, sticky; battery and connection from the desktop), and what only a phone's system sends is refused. Pending intents: immutable, one-shot, equality (`Broadcasts.java`, `PendingIntents.java`; `tests/runtime/test_parts.py` is the table).
 - The background: `kite-droid settings background on --app ID` or the settings window; asked once when a closed app's own time is used up (`daemon.py`). Allowed apps start at login without a window (`autostart.py`, `kite-droid login`), hear `BOOT_COMPLETED`, and get a window when opened.
 - Notifications (`notifications.py`, `Notifications.java`): title, text, picture, three buttons, reply, progress, groups, silent channels, only after a yes; a switch per app and per channel in the settings window; a press reaches a frozen or an ended app; what runs with nothing on the screen is said, with "Stop".
+- Alarms and jobs (`schedule.py`, `scheduler.py`, `Alarms.java`, `Jobs.java`): kept over restarts, one timer, a systemd user timer while the helper does not run, jobs grouped on a battery; WorkManager works (AntennaPod). Rules in [life.md](life.md).
 - `kite-droid install`, `list`, `info`, `run`, `stop`, `logs`, `remove`, `doctor`, `settings`, each with `--json`; installed apps in the desktop's menu.
 - An app runs in its own box ([security.md](security.md)) and keeps its data: windows, dialogs, menus, pictures inside a window, the graphics chip, typing, dark mode, text size, title and colour.
 - Hardware that is not there says so at once (M6.5): location switched off, no Bluetooth adapter, no sensors, vibration dropped, no fingerprint reader, Wi-Fi with nothing known of the network. One line in the log for each kind (`tests/runtime/java/AbsentHardwareTest.java`).
@@ -28,17 +29,19 @@
 
 ## What does not
 
+- A tap in the moment when an app is made anew for its window's size, just after its start, gets lost (`Asker.touch` in `test_media_store.py`).
 - No location, Bluetooth or accelerometer for apps. Organic Maps was seen only as far as its offline "download the map" screen.
 - **No sound** (M5; AntennaPod's play button ends in "AudioTrack init failed", its service stays in front), **no camera, microphone or screen sharing** (M5, M6).
 - A yes to camera or microphone opens nothing yet: the app holds the permission and finds no such service behind it.
 - Notifications were never shown by a real desktop's service: only a made-up one.
 - Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod and a local folder: title, artist, length and picture show, a seek from the bus moves it and Play makes it try again; it stays "Stopped" with no audio output. **M5 must show:** it goes "Playing", the position moves, Pause works, and it plays on with its window closed. It offers no next or previous.
 - AntennaPod installs a crypto provider of its own: its app record's signing keys may have the same fault as the web view's had (T145).
+- Alarms and jobs were never tried with a real systemd, a real sleep or a clock that is set, logind, UPower or NetworkManager. Not tried end to end: repeating and alarm-clock alarms, a job stopped because a condition went, an alarm waking a frozen app, uninstalling or clearing data with a plan. An alarm is lost where its app cannot be started then. A job that waits for the network or the charger keeps the helper running. `JobScheduler.enqueue` is not taken.
 - A final "no" can be undone only with `kite-droid settings camera on --app ID`; the settings window does not show refusals.
 - **Hidden windows rest only where the desktop says that they are hidden** (not sway 1.10); closed ones always do. Numbers in [MEASUREMENTS.md](MEASUREMENTS.md).
 - Starting at login was never tried at a real login: the tests run `kite-droid login` themselves. It needs `kite-droid` on the session's `PATH` (M10). The helper it starts is a plain child, not the systemd unit.
 - The question is not put over a full-screen window of ours only; another program's cannot be seen from here. Not shown then, it comes the next time the app's time is used up.
-- A part with its own process runs in the app's one (M11.1), and a line in the log says so. A pending result for a screen is not sent. Alarms and jobs are M7.5. No sticky service is restarted after a crash.
+- A part with its own process runs in the app's one (M11.1), and a line in the log says so. A pending result for a screen is not sent. No sticky service is restarted after a crash.
 - A drag from the desktop is announced by the kinds the desktop names: files as `text/uri-list` until they are dropped, so a view that asks for `image/*` at the start refuses a dragged file. The drag's icon is a plain one, not the app's shadow. An app that copies what only an `Intent` says replaces the desktop's clipboard with nothing it can use.
 - Clipboard and drag were never tried with a real app, by touch, or between two Android apps.
 - A file refused when the desktop opens it with an app is only said in the helper's log. "Save to a folder", "Copy" and "E-mail" of the share window were never pressed, nor a real mail program.
@@ -153,3 +156,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M7.4, points 1 to 5: notifications, with limits and permission on the desktop's side; a press on an ended app carries what it meant; the life tests are two parts of the run. T149, T150.
 - **2027-01-02** M7.4, point 6: media sessions as MPRIS players, one bus connection per app. Tried with AntennaPod and a local folder, without sound. T151.
 - **2027-01-02** M6.5: absent hardware answers at once (location off, no Bluetooth adapter, no sensors, no fingerprint reader, Wi-Fi with nothing of the network); no accelerometer, as the desktop reports no acceleration; location stays refused without a question. Organic Maps seen only to its offline download screen. T152 to T155.
+- **2027-01-02** M7.5: alarms and jobs, the plan on the desktop's side and what they mean in the app's data. A helper class that drops unknown messages broke Tasks.org's window test once jobs were sent. T170 to T172.

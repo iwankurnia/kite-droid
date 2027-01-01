@@ -56,7 +56,8 @@ def sources(root: Path) -> Iterator[Source]:
         )
         for name in sorted(names):
             path = Path(folder) / name
-            if not path.is_file():
+            # In a second working copy `.git` is a file that says where the first one is.
+            if not path.is_file() or (top and name == ".git"):
                 continue
             data = path.read_bytes()
             if b"\0" not in data:

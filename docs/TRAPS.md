@@ -227,3 +227,9 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T155 javac wants `androidx.annotation.RequiresApi`** to read Android's Wi-Fi classes under `-Werror`; it is a stub of ours (`runtime/stubs`).
 - **T156 Android asks whether a pending intent is aimed at a package** before it takes one for location or USB (`isIntentSenderTargetedToPackage`). Unanswered, that is "no", and the call throws.
 - **T157 Killing bubblewrap does not end a box that is still being made.** Its inner process takes up `--die-with-parent` only just before the app runs. Until then it goes on alone, and an opened gate lets the app run without limits. End the process group, before the gate opens (`box._kill_group`).
+- **T170 A periodic job whose flex is its whole period** (Android's default) is due again the moment it ends unless the
+  period has an end of its own that moves on (`Job.ends`). On a shown app, which nothing else spaces, that is a loop.
+- **T171 An app sets alarms and jobs before the desktop's side has answered** (WorkManager from a content provider, before
+  `Application.onCreate`): what is sent then must wait for the welcome (`Schedules.send`).
+- **T172 GLib's timeouts stand still while the computer sleeps**, and know nothing of a clock that is set: alarms need
+  `timerfd` on `CLOCK_BOOTTIME` and one with `TFD_TIMER_CANCEL_ON_SET` (`timers.py`).

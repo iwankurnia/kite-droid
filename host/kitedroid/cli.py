@@ -21,6 +21,7 @@ from . import (
     manage,
     paths,
     progress,
+    scheduler,
     settings,
     setup,
 )
@@ -49,6 +50,7 @@ def parser() -> Parser:
     command.add_argument("app", metavar="ID")
     command.add_argument("files", metavar="FILE", nargs="*", help="a file, or a link")
     add("login", "start the apps that you let run in the background (what the desktop runs at login)")
+    add("wake", "carry out the alarms and jobs that are due (what systemd's timer runs)")
     command = add("stop", "end an app")
     command.add_argument("app", metavar="ID")
     command.add_argument("--now", action="store_true", help="do not wait for it to save")
@@ -291,7 +293,9 @@ def run_login() -> int:
 def run_stop(app: str, now: bool, as_json: bool) -> int:
     where = paths.find()
     Library(where.apps).info(check_app_id(app))
-    client.ask(where, {"do": "stop", "app": app, "now": now}, start=False)
+    if client.ask(where, {"do": "stop", "app": app, "now": now}, start=False) is None:
+        # No helper to take it: its alarms are cancelled here.
+        scheduler.forget(Library(where.apps), app)
     print(json.dumps({"stopped": app}) if as_json else f"{app} is not running now.")
     return 0
 
@@ -362,6 +366,9 @@ def main(words: list[str]) -> int:
             return run_run(arguments.app, as_json, tuple(arguments.files))
         if arguments.command == "login":
             return run_login()
+        if arguments.command == "wake":
+            client.ask(paths.find(), {"do": "wake"})
+            return 0
         if arguments.command == "stop":
             return run_stop(arguments.app, arguments.now, as_json)
         if arguments.command == "logs":

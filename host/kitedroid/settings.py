@@ -32,12 +32,14 @@ KNOWN = {
     "notifications": Setting(False, "the app may show notifications"),
     "links": Setting(False, "the desktop offers the app for the links it claims, such as mailto:"),
     "background": Setting(False, "the app may go on in the background, and starts when you log in"),
+    # As Android 14, which asks the person for apps that are neither clocks nor calendars.
+    "exact_alarms": Setting(False, "the app may wake at an exact time, not only roughly"),
 }
 # What can be set for one app only: saying yes for every app at once is not offered.
 FOLDERS = ("pictures", "videos", "music", "documents", "downloads")
 # What the person is asked about that is no folder.
 DEVICES = ("camera", "microphone", "notifications")
-ONLY_FOR_AN_APP = (*FOLDERS, *DEVICES, "links", "background")
+ONLY_FOR_AN_APP = (*FOLDERS, *DEVICES, "links", "background", "exact_alarms")
 # What can be set for one app, in the app's own folder.
 FOR_AN_APP = ("network", *ONLY_FOR_AN_APP)
 WORDS = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}

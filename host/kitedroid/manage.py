@@ -7,7 +7,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import autostart, box, logs, settings
+from . import autostart, box, logs, scheduler, settings
 from .desktop_entry import LINK_SCHEMES, Menu
 from .door.store import Store
 from .library import DATA, Library
@@ -66,6 +66,9 @@ def uninstall(
     else:
         library.remove(app, also)
     logs.remove(logs_folder, app)
+    # With its data kept, its folder stays, and its alarms must not.
+    if keep_data:
+        scheduler.forget(library, app)
     autostart.sync(library, at_login)
 
 
@@ -77,6 +80,8 @@ def clear_cache(library: Library, app: str) -> None:
 def clear_data(library: Library, app: str) -> None:
     library.info(app)
     library.discard(app, (DATA,))
+    # What its alarms and jobs mean was kept there.
+    scheduler.forget(library, app)
     # The keys to picked files went with the app's data, as on Android.
     if (library.folder(app) / "kept.json").exists():
         picked(library, app).forget_all()

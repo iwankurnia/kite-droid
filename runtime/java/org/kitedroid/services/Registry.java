@@ -64,6 +64,7 @@ public final class Registry {
     private Broadcasts broadcasts;
     private Notifications notifications;
     private MediaSessions media;
+    private Schedules schedules;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -106,6 +107,7 @@ public final class Registry {
         Notifications notifications = new Notifications(app, activity.pending);
         runner.notifications = notifications;
         MediaSessions media = new MediaSessions(own -> made.get().object(own));
+        Schedules schedules = new Schedules(app, activity.pending, runner);
         Registry registry = install(app, List.of(
                 connectivity,
                 web,
@@ -116,6 +118,8 @@ public final class Registry {
                 activity,
                 new NotificationHandler(notifications),
                 new SessionManagerHandler(media),
+                new AlarmHandler(app, schedules.alarms()),
+                new JobHandler(schedules.jobs()),
                 new UriGrantsHandler(files),
                 new ContentHandler(),
                 new TaskHandler(app),
@@ -144,6 +148,7 @@ public final class Registry {
         registry.broadcasts = broadcasts;
         registry.notifications = notifications;
         registry.media = media;
+        registry.schedules = schedules;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
@@ -179,6 +184,10 @@ public final class Registry {
 
     public MediaSessions media() {
         return media;
+    }
+
+    public Schedules schedules() {
+        return schedules;
     }
 
     public Notifications notifications() {

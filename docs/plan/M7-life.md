@@ -96,7 +96,7 @@ Proof: Notes.java
 **Done when** desk tests with a made-up notification service check text, buttons, progress, a press on a frozen app and on an ended app; AntennaPod is controlled by `playerctl`.
 
 ## M7.5 Alarms and scheduled work
-Status: open
+Status: done
 Needs: M7.2
 Model: Sonnet, then review
 Proof: Manager.java (`alarm`)
@@ -115,6 +115,10 @@ Proof: Manager.java (`alarm`)
 5. `kite-droidd` need not run for this: a systemd user timer starts it; without systemd it stays only while something is planned.
 
 **Done when** an alarm of the test app fires within 1 s with the app ended and the helper stopped; five apps with jobs every 15 minutes cause one wake-up, not five.
+
+**Measured (2027-01-02)** An exact alarm rang 26 ms late with the app ended and the helper stopped, started by a stand-in for systemd's timer.
+Five copies of one app with a job every quarter of an hour, on a battery and with quarter hours run as quarter minutes, were woken together twice
+in a row. Point 2's setting to wake the computer is left out: `WakeSystem=` needs rights that a person's systemd does not have.
 
 ## M7.6 A whole day
 Status: open

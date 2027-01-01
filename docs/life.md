@@ -154,5 +154,19 @@ the intent as can be written down, at most 6,000 bytes; one that cannot be does 
 player's buttons are the person's press (`PRESSED`): they thaw a frozen app and bring no window; `Raise` opens it. That a session says "playing" is the
 app's claim and keeps nothing awake: only a foreground service does, and from M5 the sound.
 
-**M7.5** Nothing here limits how *often* an app is woken. An alarm every half minute would keep it awake for ever, so `schedule.py` must set the
-least distance.
+**Alarms and jobs (M7.5, `schedule.py`).** They are Android's and need no yes of yours: a reminder rings for an app that may not run in the background,
+and that changes none of the four choices. Such a wake is bounded like any other: 30 seconds for an alarm, 10 minutes at most for a job, no window,
+then the app rests, or is ended where it was started for this. It gives the app no new time of its own.
+
+- **How often** an app with nothing on the screen is woken: exact alarms a minute apart at least, everything else 15 minutes apart, as Android
+  spaces them while a phone rests. Alarms that may wait ring with whatever wakes us first.
+- **Exact alarms** are for clocks and calendars, and apps made for before Android 13 that ask; otherwise on your yes (the settings window, or
+  `kite-droid settings exact_alarms on --app ID`), from the app's next start.
+- **Jobs** wait for what they ask for (network, charger, your being away as logind says it). On a battery those of all apps run together, at most
+  every 15 minutes; in power saving only for an app that is on the screen.
+- `kite-droid stop`, clearing data and uninstalling forget an app's alarms and jobs, until you open it again.
+- **While the helper does not run**, a timer of your own systemd starts it. **It cannot wake a sleeping computer** (that needs rights which your
+  systemd does not have), so there is no such switch: what was due rings once when the computer wakes. Without systemd the helper stays while
+  something is planned, and after a restart plans go on when the helper next starts.
+- **After a restart** the plan holds, where Android would drop it. An app that may run in the background hears `BOOT_COMPLETED` and sets its
+  alarms again: the same alarm replaces itself, so none rings twice. Jobs that did not ask to be kept are dropped.

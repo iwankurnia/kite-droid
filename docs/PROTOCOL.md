@@ -57,7 +57,8 @@ Desktop to app:
 
 The answer to `hello` has `fresh`: true after the person stopped the app, which then throws its saved state away. It has
 `boot` where the app was started at login (its manifest receivers then hear `BOOT_COMPLETED`, from our side only), and
-`background` where it has no window: no screen is resumed until `show`.
+`background` where it has no window: no screen is resumed until `show`. It has
+`exact` where the app may have alarms at their very time.
 
 **A frozen app reads nothing.** `configure`, `network`, `released` and `frame` wait until it runs again; anything else thaws it first.
 
@@ -165,7 +166,7 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 
 ## Life of an app (M7)
 
-`save`, `saved`, `show` and `close` are above. `service`, `empty`, `ready`, `battery`, `clicked`, `notify`, `unnotify`, `media` and `media_key` are built; the rest is still to be built.
+`save`, `saved`, `show` and `close` are above. `service`, `empty`, `ready`, `battery`, `clicked`, `notify`, `unnotify`, `media`, `media_key`, `alarm`, `unschedule`, `job`, `job_done` and `job_stop` are built; the rest is still to be built.
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -176,6 +177,11 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 | from the app | event `unnotify`: `key` (empty: all) | remove it |
 | from the app | event `media`: `on`; and `state` (`playing`, `paused`, `stopped`), `title`, `artist`, `album` (≤1024), `duration`, `position` (ms), `speed` (0–1600, percent), `can` (`play`, `pause`, `stop`, `next`, `previous`, `seek`), `art` (`same`) or `width` and `height` (≤256) with one memfd of RGBA pixels | the app's one media session, as an MPRIS player |
 | to the app | event `media_key`: `key` (as in `can`), `position` (ms, for `seek`) | a media key or the desktop's player; only what `can` offers |
+| from the app | event `alarm`: `token`, `wall`, `at` (ms on the person's clock, or from now), `window` (ms; 0 exact, -1 ours), `every`, `live` (on a listener: not kept) | one alarm; the same token replaces it. At most 100 an app |
+| from the app | event `job`: `token`, `delay`, `deadline`, `every`, `flex`, `backoff` (ms), `network` (`any`, `unmetered`), `charging`, `idle`, `persisted`, `doubling` | one job, by the same rules |
+| from the app | event `unschedule`: `token` (empty: all), `jobs` | cancel |
+| from the app | event `job_done`: `token`, `again` | `jobFinished`, or `onStopJob`'s answer |
+| to the app | events `alarm`, `job`, `job_stop`: `token` | ring it, start it, stop it. The app is started without a window if need be |
 | from the app | event `service`: `on` | a foreground service runs, or none any more: a claim, good for a limited time ([life.md](life.md)) |
 | from the app | event `ready` | started without a window, the app is there |
 | from the app | event `empty` | the last screen has closed and the app stays for a service: its window goes |

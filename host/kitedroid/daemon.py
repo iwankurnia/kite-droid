@@ -16,6 +16,7 @@ import fcntl
 import importlib.util
 import json
 import locale
+import math
 import os
 import secrets
 import shutil
@@ -66,9 +67,12 @@ from . import (
     paths,
     permissions,
     pressure,
+    schedule,
+    scheduler,
     settings,
     setup,
     share,
+    wakeup,
 )
 from .backends.generic import Generic
 from .connection import READ_LAST, Connection, Descriptor
@@ -82,12 +86,15 @@ from .drag import Drag
 from .library import Library, package_files
 from .life_rules import Change, State, Wake, Why
 from .messages import (
+    Alarm,
     BadMessage,
     ChildRequest,
     ClipRequest,
     FileRequest,
     ForegroundService,
     Hello,
+    Job,
+    JobDone,
     Media,
     Message,
     NoScreens,
@@ -100,6 +107,7 @@ from .messages import (
     Saved,
     UnknownRequest,
     Unnotify,
+    Unschedule,
 )
 from .outward import Outward, Shared
 from .paths import Problem, check_app_id
@@ -118,6 +126,12 @@ END_SECONDS = 5
 ASK_WAIT_MS = 1000
 # After `withdrawn`, how long the app has before it is ended (T26).
 WITHDRAWN_SECONDS = 2
+# Alarms and jobs that wait for an app to be ready.
+EVENTS_AT_MOST = 200
+# What an app says of its alarms and jobs.
+PLANS = (Alarm, Job, JobDone, Unschedule)
+# How often an app that is being changed is looked at, when something of it is due.
+BUSY_SECONDS = 2
 # Buffers given back to a frozen app that are remembered: more than it can have under way.
 GIVEN_BACK_AT_MOST = 512
 # How often what an app says of its notifications is looked at, each time the latest of each.
@@ -560,8 +574,8 @@ class App:
             else:
                 message.close()
                 self._reply({"id": message.id, "ok": False, "why": "no files here"}, None)
-        elif isinstance(message, (ForegroundService, Media, NoScreens, Notify, Unnotify)):
-            # Only an installed app has a life of its own, notifications and a player (`Installed`).
+        elif isinstance(message, (ForegroundService, Media, NoScreens, Notify, Unnotify, *PLANS)):
+            # Only an installed app has a life of its own, notifications, a player and alarms (`Installed`).
             message.close()
         elif isinstance(message, UnknownRequest):
             self.push({"id": message.id, "ok": False, "why": "unknown", "errno": 0})
@@ -721,11 +735,18 @@ class Installed(App):
         self.media_posted: Media | None = None
         self.media_picture: Media | None = None
         self.unseen_timer = 0
+        # Alarms and jobs that wait for it; when one last rang; whether it was started for one; and whether
+        # the person has stopped it, after which it sets none.
+        self.events: deque[tuple[str, str]] = deque(maxlen=EVENTS_AT_MOST)
+        self.rang = -math.inf
+        self.planned = self.halted = False
+        # Whether it may have alarms at their very time, as read at its start: not at every alarm it sets.
+        self.exact = False
         library = helper.library
         sockets = helper.folder / "apps"
         sockets.mkdir(parents=True, exist_ok=True, mode=0o700)
         with library.locked():
-            info = library.info(app)
+            info = self.info = library.info(app)
             version = library.current(app)
             self.version = version
             self.version_name = life.clean(str(info.get("version_name", "")), 1)
@@ -769,7 +790,42 @@ class Installed(App):
 
     def start_words(self) -> dict:
         # Opened by the person before it was ready, it still hears that the computer has started.
-        return {"boot": self.background and self.at_login, "background": self.background and self.away}
+        file = self.helper.library.folder(self.app) / "settings.json"
+        self.exact = permissions.exact_alarms(self.info, settings.decided(file, "exact_alarms"))
+        return {
+            "boot": self.background and self.at_login,
+            "background": self.background and self.away,
+            "exact": self.exact,
+        }
+
+    # --- alarms and jobs (scheduler.py) ---
+
+    def plan_said(self, message: Alarm | Job | JobDone | Unschedule) -> None:
+        if self.halted:
+            return
+        self.helper.scheduler.request(self.app, message, self.exact)
+        over = isinstance(message, JobDone) and not self.helper.scheduler.running(self.app)
+        # An alarm has its own half minute, which the end of a job must not cut short.
+        if over and time.monotonic() - self.rang > life_rules.DEFAULTS[life_rules.Power.MAINS].woken:
+            self.helper.keeper.tell("work_done", self.app)
+
+    def due(self, events: list[tuple[str, str]]) -> None:
+        """Alarms to ring and jobs to start or stop; kept until the app is ready for them."""
+        self.events.extend(events)
+        if self.shown:
+            self._deliver()
+
+    def _deliver(self) -> None:
+        events = list(self.events)
+        self.events.clear()
+        kinds = {kind for kind, _ in events}
+        if "alarm" in kinds:
+            self.rang = time.monotonic()
+            self.helper.keeper.tell("woken", self.app, Wake.EVENT)
+        if "job" in kinds:
+            self.helper.keeper.tell("woken", self.app, Wake.JOB)
+        for kind, token in events:
+            self.push({"ev": kind, "token": token})
 
     # --- notifications ---
 
@@ -1173,6 +1229,7 @@ class Installed(App):
         for words in presses:
             self.helper.keeper.tell("woken", self.app, Wake.PRESSED)
             self._pressed_in_app(words)
+        self._deliver()
         waiting, self.to_open = self.to_open, []
         for item in waiting:
             self.hand_over(item)
@@ -1247,10 +1304,12 @@ class Installed(App):
         # Nobody sees it any more; it has only to save and go.
         if (
             self.closing
-            and not isinstance(message, (Saved, ForegroundService))
+            and not isinstance(message, (Saved, ForegroundService, *PLANS))
             and not (isinstance(message, FileRequest) and message.do != "pick")
         ):
             message.close()
+        elif isinstance(message, PLANS):
+            self.plan_said(message)
         elif isinstance(message, ForegroundService):
             self.claims = message.on
             if self.shown:
@@ -1521,6 +1580,7 @@ class Installed(App):
 
     def stop(self, now: bool, answer: Callable[[dict], None]) -> None:
         """`answer` hears when nothing of the app is left."""
+        self.halted = True
         self.posted.clear()
         self._no_player()
         if self.resting:
@@ -1646,6 +1706,8 @@ class Installed(App):
             connection.closed = lambda _: None
             connection.close("ended")
         if self.running:
+            # A job that ran in it is tried again. Not for one that rested: its process went then.
+            self.helper.scheduler.ended(self.app)
             # Frozen or not, it ends; `thaw` lets go of what held it.
             self.running.kill()
             self.running.process.wait()
@@ -1729,7 +1791,10 @@ class Helper:
         self.apps: dict[str, Installed] = {}
         self.keeper = keeper.Keeper(self._carry)
         self.battery: dict = {}
-        self.supply = pressure.Supply(lambda power: self.keeper.tell("power", power), self._battery)
+        # Both are told of the world before there is a plan to tell.
+        self.scheduler: scheduler.Scheduler | None = None
+        self.idle_watch: pressure.Idle | None = None
+        self.supply = pressure.Supply(self._power, self._battery)
         self.memory = pressure.Pressure(lambda: self.keeper.tell("memory_short"))
         # Set while the helper is ending: what is called once no app is left.
         self.ended: Callable[[], None] | None = None
@@ -1748,12 +1813,15 @@ class Helper:
         opening.Copies(self.outgoing).sweep()
         self.listening = listening
         GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, listening.fileno(), GLib.IOCondition.IN, self._accept)
+        self.scheduler = scheduler.Scheduler(library, self, wakeup.Wakeup(wakeup.units(settings_file.parent)))
+        self.scheduler.flush()
         self._rest()
 
     def _rest(self) -> None:
         """Starts the count towards the end where nothing runs, and stops it where something does."""
         # A notification that is there must do something when it is pressed.
         needed = bool(self.apps or self.windows or self.busy or self.questions or self.notes.any())
+        needed = needed or bool(self.scheduler and self.scheduler.needed())
         if self.idle and needed:
             GLib.source_remove(self.idle)
             self.idle = 0
@@ -1777,6 +1845,7 @@ class Helper:
         return self.monitor.state().as_dict()
 
     def _network_changed(self) -> None:
+        self._world_changed()
         running = [app for app in self.apps.values() if app.networked and app.running]
         try:
             rules, state = network.current_rules(), self.monitor.state().as_dict()
@@ -1807,8 +1876,71 @@ class Helper:
             app.battery_changed()
 
     def _carry(self, change: Change) -> None:
+        # Who is on the screen is part of when apps may be woken.
+        self._world_changed()
         if app := self.apps.get(change.app):
             app.carry(change)
+
+    # --- alarms and jobs ---
+
+    def ending(self) -> bool:
+        return self.ended is not None
+
+    def world(self) -> schedule.World:
+        """What jobs may ask for. The network and the person's being away are watched only once asked."""
+        plan = self.scheduler.plan if self.scheduler else None
+        network = self.connection_state() if plan and plan.wants("network") else {}
+        if plan and plan.wants("idle") and not self.idle_watch:
+            self.idle_watch = pressure.Idle(self._world_changed)
+        shown = (app for app in self.apps if self.keeper.rules.state(app) is State.SHOWN)
+        return schedule.World(
+            connected=network.get("connected", True),
+            metered=network.get("metered", False),
+            on_battery=self.supply.on_battery,
+            saving=self.supply.told is life_rules.Power.SAVING,
+            idle=bool(self.idle_watch and self.idle_watch.idle),
+            shown=frozenset(shown),
+        )
+
+    def _world_changed(self) -> None:
+        if self.scheduler and self.scheduler.plan.apps():
+            self.scheduler.changed()
+
+    def _power(self, power: life_rules.Power) -> None:
+        self.keeper.tell("power", power)
+        self._world_changed()
+
+    def scheduled_changed(self) -> None:
+        self._rest()
+
+    def deliver(self, name: str, due: schedule.Due) -> None:
+        """Hands an app what has come due, starting it without a window where it does not run."""
+        events = [
+            (kind, token)
+            for kind, found in (("job_stop", due.stop), ("alarm", due.ring), ("job", due.start))
+            for app, token in found
+            if app == name
+        ]
+        folder = self.library.folder(name)
+        if name in self.busy:
+            # An update takes a moment, and must not cost a reminder.
+            GLib.timeout_add_seconds(BUSY_SECONDS, lambda: self.deliver(name, due) or False)
+            return
+        if self.ending() or name not in self.library.installed() or (folder / STOPPED).exists():
+            return
+        app = self.apps.get(name)
+        if app and app.closing:
+            app.after.append((lambda: self.deliver(name, due), lambda _: None))
+            return
+        if app and app.resting:
+            self.wake_resting(app)
+            app = self.apps.get(name)
+        if not app:
+            if all(kind == "job_stop" for kind, _ in events) and name not in due.warm:
+                return
+            app = self.apps[name] = Installed(self, name, "", background=True)
+            app.planned, app.at_login = True, False
+        app.due(events)
 
     def wake_resting(self, app: Installed, token: str = "") -> None:
         """Starts the app again in the window that was kept. The window goes where that fails."""
@@ -1866,6 +1998,11 @@ class Helper:
     def take(self, request: dict, answer: Callable[[dict], None]) -> None:
         try:
             what = request.get("do")
+            if what == "wake":
+                # systemd's timer: something is due (wakeup.py).
+                self.scheduler.flush()
+                answer({"ok": True})
+                return
             name = check_app_id(str(request.get("app", "")))
             if what == "review":
                 # A command has removed the app or changed what it may: no notification of it stays that
@@ -1873,6 +2010,7 @@ class Helper:
                 if name not in self.library.installed():
                     self.drop_question(name)
                 self.review_notes(name)
+                self.scheduler.reload(name)
                 answer({"ok": True})
             elif what == "stop":
                 self.stopped_by_the_person(name)
@@ -1924,6 +2062,7 @@ class Helper:
         """Its next start is a new one, as after Android's "Force stop". After logging out it is not."""
         self.drop_question(app)
         self.notes.cancel_all(app)
+        self.scheduler.drop(app)
         folder = self.library.folder(app)
         if folder.is_dir():
             (folder / STOPPED).touch()
@@ -2111,6 +2250,9 @@ class Helper:
             or (folder / STOPPED).exists()
             or settings.decided(folder / "settings.json", autostart.NAME) is not True
         ):
+            # Started a moment ago for an alarm, it still hears that the computer has started.
+            if (running := self.apps.get(name)) and running.planned and not running.welcomed:
+                running.at_login = True
             answer({"ok": True})
             return
         app = self.apps[name] = Installed(self, name, "", background=True)
@@ -2184,6 +2326,10 @@ class Helper:
             window.close()
         for app in list(self.apps.values()):
             self.forget(app)
+        if self.scheduler:
+            self.scheduler.close()
+        if self.idle_watch:
+            self.idle_watch.close()
         self.keeper.close()
         self.memory.close()
         if self.monitor:

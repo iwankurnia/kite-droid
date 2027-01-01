@@ -140,6 +140,17 @@ def asked_by(info: dict) -> tuple[str, ...]:
     return asked
 
 
+def exact_alarms(info: dict, said: bool | None) -> bool:
+    """May the app have alarms at their very time? As Android 14: clocks and calendars may, and apps made
+    for before Android 13 that say they need it; for the rest it is the person's yes (`said`)."""
+    asked, target = info.get("permissions", ()), info.get("target_sdk") or 0
+    if "android.permission.USE_EXACT_ALARM" in asked or target < 31:
+        return True
+    if said is not None:
+        return said
+    return target < 33 and "android.permission.SCHEDULE_EXACT_ALARM" in asked
+
+
 def wanted(name: str, asked: tuple[str, ...] | None) -> bool:
     """Does the app's manifest give it a reason for this? `asked` None: a test's own app, which asks for
     everything."""

@@ -150,6 +150,19 @@ def build(
 PASSWORD = secrets.token_hex(16)
 
 
+def _renamed(package: str, other: str) -> Callable[[bytes], bytes]:
+    """The compiled manifest with another package of the same length. Its classes are named in full."""
+
+    def entry(name: str) -> bytes:
+        return len(name).to_bytes(2, "little") + name.encode("utf-16-le") + bytes(2)
+
+    def change(manifest: bytes) -> bytes:
+        assert len(package) == len(other) and manifest.count(entry(package)) == 1, "no one name to change"
+        return manifest.replace(entry(package), entry(other))
+
+    return change
+
+
 def new_key(keys: Path, who: str = "kite-droid test") -> Path:
     """A throwaway key in `keys`, for as long as the tests that made it run."""
     keytool = [
@@ -226,6 +239,10 @@ def main(words: list[str]) -> int:
         for source in sorted(path.parent for path in APPS.glob("*/AndroidManifest.xml")):
             apk = build(source.name, arguments.into)
             print(f"build: test app {apk.name}, {apk.stat().st_size} bytes", flush=True)
+        # Five apps of one source, for the one wake-up of many (tests/desk/test_alarm.py).
+        for number in range(1, 6):
+            change = _renamed("org.kitedroid.clock", f"org.kitedroid.cloc{number}")
+            build("clock", arguments.into, change, signed_name=f"clock{number}")
     except (java.Problem, OSError) as problem:
         print(f"build: {problem}", file=sys.stderr)
         return 1

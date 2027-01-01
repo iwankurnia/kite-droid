@@ -12,6 +12,8 @@ import unicodedata
 from collections import deque
 from dataclasses import dataclass, field
 
+from . import schedule
+
 LINE_AT_MOST = 64 * 1024
 FILES_AT_MOST = 16
 VERSION = 1
@@ -30,6 +32,9 @@ LABEL_AT_MOST = 128
 # A media session's words, its times, and what it can offer.
 MEDIA_WORDS_AT_MOST = 1024
 MILLISECONDS_AT_MOST = 10**12
+# The last moment of an alarm on the person's clock: year 2286. What is later is bounded by the schedule.
+EPOCH_AT_MOST = 10**13
+TOKEN = re.compile(r"[0-9A-Za-z._-]{1,64}")
 MEDIA_CAN = ("play", "pause", "stop", "next", "previous", "seek")
 PICTURE_SIDE = 256
 NOTE_TEXTS = (("title", 1024), ("text", 4096), ("channel", 256), ("group", 256))
@@ -336,6 +341,50 @@ class Unnotify(Message):
 
 
 @dataclass
+class Alarm(Message):
+    """An alarm to be set. `at` is in ms on the person's clock (`wall`), or else from now; `window` below 0
+    is left to us, 0 is exact; `every` 0 does not repeat; `live` is rung only while the process lives."""
+
+    token: str = ""
+    at: int = 0
+    wall: bool = False
+    window: int = -1
+    every: int = 0
+    live: bool = False
+
+
+@dataclass
+class Job(Message):
+    """A job to be scheduled; times in ms, 0 where it names none."""
+
+    token: str = ""
+    delay: int = 0
+    deadline: int = 0
+    every: int = 0
+    flex: int = 0
+    network: str = ""
+    charging: bool = False
+    idle: bool = False
+    persisted: bool = False
+    backoff: int = 30_000
+    doubling: bool = True
+
+
+@dataclass
+class Unschedule(Message):
+    """`token` "" takes back all of the app's alarms, or with `jobs` all of its jobs."""
+
+    token: str = ""
+    jobs: bool = False
+
+
+@dataclass
+class JobDone(Message):
+    token: str = ""
+    again: bool = False
+
+
+@dataclass
 class Background(Message):
     """The person went back from the first screen: the window goes out of the way."""
 
@@ -636,6 +685,48 @@ def _unnotify(about: dict, files: list[int]) -> Unnotify:
     return Unnotify(key=_text(about, "key", "", KEY_AT_MOST))
 
 
+def _token(about: dict, may_be_empty: bool = False) -> str:
+    token = _text(about, "token", None, schedule.TOKEN_AT_MOST)
+    if not (may_be_empty and not token) and not TOKEN.fullmatch(token):
+        raise BadMessage("token is not a token")
+    return token
+
+
+def _milliseconds(about: dict, name: str, missing: int = 0, least: int = 0) -> int:
+    return _whole({name: missing} | about, name, least, MILLISECONDS_AT_MOST)
+
+
+def _alarm(about: dict, files: list[int]) -> Alarm:
+    wall = _yes(about, "wall")
+    return Alarm(
+        token=_token(about),
+        # A time on the person's clock needs more room than one from now.
+        at=_whole(about, "at", -MILLISECONDS_AT_MOST, EPOCH_AT_MOST if wall else MILLISECONDS_AT_MOST),
+        wall=wall,
+        window=_milliseconds(about, "window", -1, -1),
+        every=_milliseconds(about, "every"),
+        live=_yes(about, "live"),
+    )
+
+
+def _job(about: dict, files: list[int]) -> Job:
+    return Job(
+        token=_token(about),
+        **{name: _milliseconds(about, name) for name in ("delay", "deadline", "every", "flex")},
+        backoff=_milliseconds(about, "backoff", 30_000),
+        network=_text(about, "network", "", 16) and _one_of(about, "network", ("any", "unmetered")),
+        **{name: _yes(about, name) for name in ("charging", "idle", "persisted", "doubling")},
+    )
+
+
+def _unschedule(about: dict, files: list[int]) -> Unschedule:
+    return Unschedule(token=_token(about, may_be_empty=True), jobs=_yes(about, "jobs"))
+
+
+def _job_done(about: dict, files: list[int]) -> JobDone:
+    return JobDone(token=_token(about), again=_yes(about, "again"))
+
+
 def _background(about: dict, files: list[int]) -> Background:
     return Background()
 
@@ -670,6 +761,10 @@ EVENTS = {
     "media": _media,
     "notify": _notify,
     "unnotify": _unnotify,
+    "alarm": _alarm,
+    "job": _job,
+    "unschedule": _unschedule,
+    "job_done": _job_done,
 }
 
 

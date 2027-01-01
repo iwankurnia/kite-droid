@@ -159,6 +159,26 @@ def test_a_media_session_is_held_to_its_shape():
             parse(good | wrong, [memfd(16)])
 
 
+def test_alarms_and_jobs_are_held_to_their_shape():
+    assert parse({"ev": "alarm", "token": "a1", "at": 10**13, "wall": True}).at == 10**13
+    assert parse({"ev": "job", "token": "j1", "network": ""}).network == ""
+    assert parse({"ev": "unschedule", "token": ""}).token == ""
+    for wrong in (
+        {"ev": "alarm", "token": "a/../b", "at": 1},
+        {"ev": "alarm", "token": "x" * 65, "at": 1},
+        {"ev": "alarm", "token": "", "at": 1},
+        {"ev": "alarm", "token": "a", "at": 10**13},
+        {"ev": "alarm", "token": "a", "at": 1.5},
+        {"ev": "alarm", "token": "a", "at": 1, "every": -1},
+        {"ev": "job", "token": "j", "delay": 2**63},
+        {"ev": "job", "token": "j", "network": "wifi"},
+        {"ev": "job", "token": "j", "charging": 1},
+        {"ev": "job_done", "token": 4},
+    ):
+        with pytest.raises(messages.BadMessage):
+            parse(wrong)
+
+
 def test_a_media_picture_that_nobody_would_close_is_refused():
     good = {"ev": "media", "on": True, "state": "paused", "duration": 0, "position": 0, "speed": 0}
     good |= {"can": ["play"], "width": 2, "height": 2}

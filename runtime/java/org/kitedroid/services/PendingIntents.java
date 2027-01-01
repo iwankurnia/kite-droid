@@ -175,6 +175,11 @@ final class PendingIntents {
      * as with a file or a binder inside, or where it is too long to send.
      */
     synchronized String kept(IIntentSender sender, RemoteInput[] inputs) {
+        return kept(sender, inputs, BLOB_AT_MOST);
+    }
+
+    /** The same, up to {@code atMost} bytes: what stays in the app's own folder has no limit of ours. */
+    synchronized String kept(IIntentSender sender, RemoteInput[] inputs, int atMost) {
         if (!(sender instanceof Sender one) || one.canceled) {
             return "";
         }
@@ -185,13 +190,29 @@ final class PendingIntents {
             one.intent.writeToParcel(parcel, 0);
             parcel.writeTypedArray(inputs, 0);
             byte[] bytes = parcel.marshall();
-            return bytes.length > BLOB_AT_MOST ? "" : Base64.getEncoder().encodeToString(bytes);
+            return bytes.length > atMost ? "" : Base64.getEncoder().encodeToString(bytes);
         } catch (RuntimeException error) {
             Log.i(TAG, "a press on it means nothing once the app has ended: " + error.getMessage());
             return "";
         } finally {
             parcel.recycle();
         }
+    }
+
+    /**
+     * What makes two pending intents the same one, in any process of the app: what {@code filterEquals}
+     * compares, with the request's code. Null for one that is not ours.
+     */
+    synchronized String key(IIntentSender sender) {
+        if (!(sender instanceof Sender one)) {
+            return null;
+        }
+        Intent intent = one.intent;
+        return String.join("\0", "" + one.type, "" + one.requestCode, one.resultWho, intent.getAction(),
+                intent.getDataString(), intent.getType(), intent.getIdentifier(), intent.getPackage(),
+                intent.getComponent() == null ? null : intent.getComponent().flattenToString(),
+                intent.getCategories() == null ? null : intent.getCategories().stream().sorted().toList()
+                        .toString());
     }
 
     /** Null where there is nothing to read. The bytes are the app's own, handed back. */

@@ -103,6 +103,11 @@ class AppSettings:
         if manage.claims_links(info):
             self._switch(box, "links", "Offer it for links", "Such as mail addresses that you click.")
         self._switch(box, "background", "Keep running in the background", "And start when you log in.")
+        # Android 14 asks the person for these; clocks and calendars, and older apps, have it anyway.
+        if "android.permission.SCHEDULE_EXACT_ALARM" in info.get("permissions", ()) and not (
+            permissions.exact_alarms(info, False)
+        ):
+            self._switch(box, "exact_alarms", "Alarms at their exact time", NEXT_START)
         if permissions.wanted("notifications", permissions.asked_by(info)):
             self._switch(box, "notifications", "Notifications", "What it shows beside the others.")
             for key, channel in settings.channels(self._file()).items():

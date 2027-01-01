@@ -192,6 +192,7 @@ public final class Main {
         InputEvents.join(link, start.windows());
         start.notifications().join(link);
         start.media().join(link);
+        start.schedules().join(link);
         start.windows().dragging().join(link, start.files().clips());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))
@@ -202,6 +203,7 @@ public final class Main {
             if (welcome.optBoolean("fresh")) {
                 States.forget(start.app());
             }
+            start.schedules().welcomed(welcome.optBoolean("exact", true), welcome.optBoolean("fresh"));
             return welcome;
         } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {
             give(NO_DESKTOP, "the desktop's side did not answer: " + error, error);

@@ -51,6 +51,7 @@ import org.kitedroid.services.Notifications;
 import org.kitedroid.services.DrawingProcesses;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
+import org.kitedroid.services.Schedules;
 import org.kitedroid.services.ServiceRunner;
 import org.kitedroid.window.FrameClock;
 import org.kitedroid.window.WindowSession;
@@ -189,6 +190,10 @@ public final class AppStart {
 
     public MediaSessions media() {
         return registry.media();
+    }
+
+    public Schedules schedules() {
+        return registry.schedules();
     }
 
     public Notifications notifications() {
