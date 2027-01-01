@@ -73,7 +73,7 @@ Proof: Docs.java, Outside.java (pickers)
 **Where it stands (2027-01-01):** built, and the test app does all of it (`tests/desk/test_documents.py`, our own app `tests/apps/docs`). The two real apps cannot do their part yet: KeePassDX writes its vault in a foreground service (M7), so the file chosen in the desktop's window stays empty; Markor asks for all of `/sdcard` and uses no picker (M4.4, the old way). Try both again then.
 
 ## M4.4 The person's pictures, videos, music and downloads
-Status: doing
+Status: done
 Needs: M4.3
 Model: Sonnet, then review
 Proof: Shelf.java

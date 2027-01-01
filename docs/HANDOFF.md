@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M3 and M4.1 to M4.3 are built, and M4.4 is built and waits for review** (one real app waits for M7.3); **M4.5 is next.** M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M3 and M4.1 to M4.4 are built** (one real app waits for M7.3); **M4.5 is next.** M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
