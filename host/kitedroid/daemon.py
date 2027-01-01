@@ -34,6 +34,10 @@ gi.require_version("Gdk", "4.0")
 # Without it a window's surface is only a GdkToplevel to Python, with no way to name it (T94).
 gi.require_version("GdkWayland", "4.0")
 gi.require_version("Graphene", "1.0")
+# Where it is there: the window's number on X11 is asked of it.
+with contextlib.suppress(ValueError):
+    gi.require_version("GdkX11", "4.0")
+    from gi.repository import GdkX11  # noqa: F401
 from gi.repository import GLib, Gtk
 
 from . import (
@@ -53,8 +57,9 @@ from . import (
     settings,
     setup,
 )
+from .backends.generic import Generic
 from .connection import READ_LAST, Connection, Descriptor
-from .door.files import OWN, Files
+from .door.files import OWN, Chooser, Files
 from .door.store import Store
 from .door.trash import Wastebasket
 from .door.worker import Worker
@@ -70,6 +75,7 @@ from .messages import (
     UnknownRequest,
 )
 from .paths import Problem, check_app_id
+from .portal import Portal
 from .theme import Theme
 from .toolbox import Parts
 from .window import AppWindow
@@ -87,6 +93,8 @@ LOG_SECONDS = 5
 TAIL = 16 * 1024
 # What the person does that the app has to come to. Not a pointer that only moves.
 TOUCHES = frozenset((0, 1, 5, 6))
+# Android's ACTION_DOWN and ACTION_POINTER_DOWN.
+PRESSES = frozenset((0, 5))
 INTERNET = "android.permission.INTERNET"
 RENDER_NODE = Path("/dev/dri/renderD128")
 
@@ -118,18 +126,31 @@ def _after(seconds: int, then: Callable[[], None]) -> Callable[[], None]:
 
 
 def user_folder(kind: str) -> str:
-    """The person's folder for pictures, videos, music or downloads, by the desktop's settings."""
+    """The person's folder for pictures, videos, music, downloads or documents, by the desktop's settings."""
     special = {"Pictures": "PICTURES", "Videos": "VIDEOS", "Music": "MUSIC", "Downloads": "DOWNLOAD"}
+    special["Documents"] = "DOCUMENTS"
     found = GLib.get_user_special_dir(getattr(GLib.UserDirectory, f"DIRECTORY_{special[kind]}"))
     return found or os.path.join(GLib.get_home_dir(), kind)
 
 
-def files_for(folder: Path, label: str) -> Files:
-    """The door for one app, which remembers in `folder`. The desktop's file window comes with M4.2."""
+def files_for(folder: Path, label: str, chooser: Chooser) -> Files:
+    """The door for one app, which remembers in `folder` and asks the person through `chooser`."""
     home = GLib.get_home_dir()
     own = [home, *(user_folder(kind) for kind in OWN)]
     basket = Wastebasket(Path(GLib.get_user_data_dir()), own)
-    return Files(Store(folder / "kept.json"), label, user_folder, basket, run=Worker())
+    # kite-droid's own: other apps' data, and what each app may do.
+    found = paths.find()
+    reserved = tuple(str(one) for one in (found.data, found.config, found.state))
+    store = Store(folder / "kept.json")
+    return Files(store, label, user_folder, basket, chooser, run=Worker(), reserved=reserved)
+
+
+def _pressed(message: dict) -> bool:
+    """Whether this is the person pressing something, not the pointer passing by."""
+    kind = message.get("ev")
+    if kind == "touch":
+        return message["action"] in PRESSES
+    return kind in ("text", "back") or (kind == "key" and message["down"] and not message["repeat"])
 
 
 class App:
@@ -141,6 +162,7 @@ class App:
         self.connection: Connection | None = None
         self.window: AppWindow | None = None
         self.files: Files | None = None
+        self.desktop: Generic | None = None
         self.welcomed = False
         self.greeted = False
         self.listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -166,10 +188,29 @@ class App:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.path)
 
+    def open_files(self, folder: Path, label: str) -> None:
+        """The door to the person's files, with the desktop's file window for this app."""
+        self.desktop = Generic(Portal(self.app_id), label, self._name_window)
+        self.files = files_for(folder, label, self.desktop.choose_files)
+
+    def close_files(self) -> None:
+        if self.files:
+            self.files.close()
+        if self.desktop:
+            self.desktop.close()
+
+    def _name_window(self, then: Callable[[str, Callable[[], None]], None]) -> None:
+        if self.window:
+            self.window.export(then)
+        else:
+            then("", lambda: None)
+
     def open_window(self, token: str = "") -> AppWindow:
         return AppWindow(self.app_id, self.title, self._send, self._shut, self._drop, self.theme, token)
 
     def _send(self, message: dict) -> None:
+        if self.files and _pressed(message):
+            self.files.touched()
         # Nothing before the answer to `hello`.
         if self.welcomed and self.connection:
             self.connection.send(message)
@@ -240,6 +281,7 @@ class App:
 
     def _closed(self, why: str) -> None:
         print(f"kite-droidd: {self.app_id}: {why}", file=sys.stderr, flush=True)
+        self.close_files()
         if self.window:
             self.window.destroy()
         self.gone(self)
@@ -297,7 +339,7 @@ class Installed(App):
                 lambda _: None,
             )
             try:
-                self.files = files_for(library.folder(app), info["label"])
+                self.open_files(library.folder(app), info["label"])
                 self.window = self.open_window(token)
                 icon = version / "icons/128.png"
                 self.window.splash(str(icon) if icon.is_file() else None, info.get("splash", 0))
@@ -544,6 +586,8 @@ class Installed(App):
             return
         self.closing = True
         self.answering.quiet()
+        if self.files:
+            self.files.withdraw()
         self.connection.send({"ev": "close"})
         self._drop_window()
         self.timers["end"] = GLib.timeout_add_seconds(CLOSE_SECONDS, self._kill)
@@ -565,6 +609,8 @@ class Installed(App):
         self.connection = None
         if self.closing:
             return
+        # Nobody is left to hear what the person chooses.
+        self.close_files()
         self._note(f"the link to it was closed: {life.clean(why, 1)}")
         if not self.shown:
             # The box's end says what happened; make sure that it comes.
@@ -636,8 +682,7 @@ class Installed(App):
                 GLib.source_remove(watch)
         self.watches.clear()
         self.answering.quiet()
-        if self.files:
-            self.files.close()
+        self.close_files()
         if self.names:
             self.names.close()
             self.names = None
@@ -967,7 +1012,7 @@ def main() -> int:
         # Beside the socket, in a folder for each app.
         folder = Path(socket_path).parent / app_id
         folder.mkdir(exist_ok=True, mode=0o700)
-        app.files = files_for(folder, title)
+        app.open_files(folder, title)
         apps.add(app)
     print("kite-droidd: listening", flush=True)
     loop.run()

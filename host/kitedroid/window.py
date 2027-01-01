@@ -122,6 +122,21 @@ class AppWindow:
         else:
             raise BadMessage(f"{type(message).__name__} is not for a window")
 
+    def export(self, then: Callable[[str, Callable[[], None]], None]) -> None:
+        """Names the window for another program, so that its own window can belong to this one: `then` gets
+        the name ("" where there is none) and what gives it up again."""
+        surface = self.window.get_surface() if self.window.get_realized() else None
+        if isinstance(surface, GdkWayland.WaylandToplevel):
+
+            def exported(_surface: object, handle: str, *_: object) -> None:
+                drop = getattr(surface, "drop_exported_handle", None)  # GTK 4.12
+                then(f"wayland:{handle}", (lambda: drop(handle)) if drop else surface.unexport_handle)
+
+            if surface.export_handle(exported):
+                return
+        number = getattr(surface, "get_xid", None)
+        then(f"x11:{number():x}" if number else "", lambda: None)
+
     def about(self, answer: Callable[[dict], None]) -> None:
         """Calls `answer` with the window's size and state, once it has them."""
         if self.told:

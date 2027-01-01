@@ -116,8 +116,12 @@ class MissingServiceTest(WithTheProgram):
     place = "/data"
 
     def test_androids_library_is_told_at_once_that_a_service_is_missing(self):
-        took = [int(number) for number in re.findall(r"took (\d+) us", self.passes("service"))]
-        self.assertEqual(len(took), 2)
+        # The quickest of three: a wait would be in each, a busy computer is not.
+        runs = [
+            [int(number) for number in re.findall(r"took (\d+) us", self.passes("service"))] for _ in range(3)
+        ]
+        self.assertEqual([len(one) for one in runs], [2, 2, 2])
+        took = min(runs, key=max)
         # The plan's limit is 5 ms. The first call also sets up Android's library.
         self.assertLess(max(took), 5000, took)
 

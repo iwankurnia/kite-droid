@@ -18,9 +18,10 @@ import pytest
 pytest.importorskip("gi", reason="no PyGObject here: tools/kd test")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "host"))
 from gi.repository import GLib
+from kitedroid.backends import generic
 from kitedroid.connection import CARRIED_AT_MOST, Connection, Descriptor
 from kitedroid.door import readonly
-from kitedroid.door.files import OWN, Files
+from kitedroid.door.files import OWN, Files, Pick
 from kitedroid.door.store import KEPT_AT_MOST, Entry, Store
 from kitedroid.door.trash import Wastebasket
 from kitedroid.door.worker import WAITING_AT_MOST, Worker
@@ -350,6 +351,7 @@ def test_pick(app):
     file = app.home / "one.txt"
     file.touch()
     assert app.ask("pick", kind="open")["why"] == "cancelled"
+    app.files.touched()
     app.chooser.paths = [(str(file), False), (str(app.home), True), (str(app.home / "gone"), True)]
     answer = app.ask("pick", kind="open", many=True, mimes=["text/*", "*/*", "nonsense"], name="../a")
     assert [(one["name"], one["write"], one["dir"]) for one in answer["files"]] == [("one.txt", False, False)]
@@ -379,6 +381,112 @@ def test_the_app_goes_while_it_is_asked(app):
     assert app.chooser.withdrawn == 1
     app.chooser.answer([(str(app.home), True)])
     assert not app.files.picked
+
+
+# --- who may put a window on the screen, and what it may give ---
+
+
+def test_a_window_the_person_closed_does_not_come_back(app):
+    for _ in range(5):
+        assert app.ask("pick", kind="open")["why"] == "cancelled"
+    assert len(app.chooser.asked) == 1
+    app.files.touched()
+    app.ask("pick", kind="open")
+    assert len(app.chooser.asked) == 2
+
+
+def test_one_window_at_a_time(app):
+    app.chooser.waits = True
+    app.send("pick", kind="open")
+    for _ in range(3):
+        assert app.ask("pick", kind="open")["errno"] == errno.EBUSY
+    assert len(app.chooser.asked) == 1
+
+
+def test_the_window_is_taken_away(app):
+    app.chooser.waits = True
+    number = app.send("pick", kind="open")
+    assert not app.ask("kept")["keys"]
+    app.files.withdraw()
+    assert app.chooser.withdrawn == 1
+    assert app.hear() == {"id": number, "ok": False, "why": "cancelled", "errno": errno.ECANCELED}
+    app.chooser.answer([(str(app.home), True)])
+    assert not app.files.picked
+    # Not closed by the person, so the next one may come.
+    app.send("pick", kind="open")
+    app.ask("kept")
+    assert len(app.chooser.asked) == 2
+
+
+def test_a_window_that_cannot_be_shown(app):
+    app.chooser.waits = True
+    number = app.send("pick", kind="open")
+    app.ask("kept")
+    app.chooser.answer(None, "no window")
+    assert app.hear() == {"id": number, "ok": False, "why": "no window", "errno": errno.ENOSYS}
+    assert app.ask("pick", kind="open")["why"] == "cancelled" and len(app.chooser.asked) == 1
+
+
+def test_where_the_window_opens(app):
+    (app.home / "Documents").mkdir()
+    file = app.home / "Downloads/got.txt"
+    file.touch()
+    app.ask("pick", kind="open")
+    assert app.chooser.asked[-1].start == str(app.home / "Documents")
+    app.files.touched()
+    app.pick(file, "open")
+    app.ask("pick", kind="open")
+    assert app.chooser.asked[-1].start == str(app.home / "Downloads")
+    assert Store(app.state).last == str(app.home / "Downloads")
+
+
+def test_a_place_to_save_that_cannot_be_written_is_asked_for_again(app):
+    nowhere = app.home / "gone/x.txt"
+    app.chooser.paths = [(str(nowhere), True)]
+    assert app.ask("pick", kind="save", name="x.txt")["why"] == "cancelled"
+    reasons = [one.why for one in app.chooser.asked]
+    # Not for ever, whatever answers.
+    assert len(reasons) == 6 and not reasons[0] and "x.txt" in reasons[1]
+    assert str(app.home) not in reasons[1]
+
+
+def test_saving_makes_the_file_and_leaves_what_is_there(app):
+    new, old = app.home / "new.txt", app.home / "old.txt"
+    old.write_text("old")
+    for file in (new, old):
+        app.chooser.paths = [(str(file), True)]
+        assert app.ask("pick", kind="save")["files"][0]["write"]
+    assert new.read_bytes() == b"" and old.read_text() == "old"
+
+
+def test_what_cannot_be_written_is_picked_for_reading(app):
+    file = app.home / "read.txt"
+    file.touch()
+    file.chmod(0o444)
+    assert os.access(file, os.W_OK) is False, "this test wants an ordinary user"
+    app.chooser.paths = [(str(file), True)]
+    assert app.ask("pick", kind="open")["files"][0]["write"] is False
+
+
+@pytest.mark.parametrize("what", ["the folder itself", "a folder above", "a folder inside", "a file inside"])
+def test_kite_droids_own_folders_are_never_given(tmp_path, what):
+    app = App(tmp_path)
+    own = app.home / ".local/share/kite-droid"
+    (own / "apps").mkdir(parents=True)
+    (own / "apps/kept.json").write_text("{}")
+    path, kind = {
+        "the folder itself": (own, "folder"),
+        "a folder above": (app.home, "folder"),
+        "a folder inside": (own / "apps", "folder"),
+        "a file inside": (own / "apps/kept.json", "open"),
+    }[what]
+    app.chooser.paths = [(str(path), True)]
+    assert app.ask("pick", kind=kind)["ok"], "without the protection it is given"
+    app.files.picked.clear()
+    app.files.reserved = (str(own),)
+    assert app.ask("pick", kind=kind)["why"] == "cancelled"
+    assert not app.files.picked and "settings or programs" in app.chooser.asked[-1].why
+    app.end()
 
 
 # --- a file for reading only ---
@@ -525,6 +633,23 @@ def test_own_folder_is_never_one_that_was_there(tmp_path, label):
     again = App(tmp_path, label)
     assert again.ask("about", key="own.Pictures")["file"]["name"] == name
     again.end()
+
+
+@pytest.mark.parametrize("name", [".config", ".config/autostart", ".local/bin", ".ssh", "bin"])
+def test_a_folder_that_decides_what_runs_is_not_given(app, monkeypatch, name):
+    monkeypatch.setenv("HOME", str(app.home))
+    (app.home / name).mkdir(parents=True)
+    app.chooser.paths = [(str(app.home / name), True)]
+    assert app.ask("pick", kind="folder")["errno"] == errno.ECANCELED
+    assert "settings or programs" in app.chooser.asked[1].why and not app.files.picked
+
+
+def test_a_name_that_is_no_text_still_gets_its_window():
+    for bad in ("\ud800", "a\nb", "photo\u202egpj.exe"):
+        question = Pick("save", False, (), bad, why=f"“{bad}” cannot be saved there")
+        name = generic.options(question)["current_name"].unpack()
+        assert name.isprintable() and name and generic.title(bad, question).isprintable()
+        GLib.Variant("s", generic.title(bad, question))
 
 
 # --- a disk that hangs ---

@@ -7,6 +7,7 @@ The work is given to `run`, a thread of the app's own (worker.py), as a disk can
 and `picked` touched; `asking` and `closed` belong to the main loop.
 """
 
+import contextlib
 import errno
 import json
 import mimetypes
@@ -27,7 +28,8 @@ from .trash import Wastebasket
 OWN = ("Pictures", "Videos", "Music", "Downloads")
 # Room for an answer's entries: a line is 64 KiB at most.
 ENTRIES_AT_MOST = 60_000
-PICKS_AT_ONCE = 64
+# How often a place that cannot be saved to is asked for anew, each time by the person's own hand.
+ASKED_AGAIN_AT_MOST = 5
 NAMES_TRIED = 1000
 LABEL_AT_MOST = 64
 
@@ -50,13 +52,34 @@ class Pick:
     many: bool
     mimes: tuple[str, ...]
     name: str
+    # The folder the window opens in, and why the person is asked once more.
+    start: str = ""
+    why: str = ""
 
 
-# Shows the desktop's file window. It answers later with each path chosen and whether it may be written,
-# nothing where the person cancelled, and gives back what takes the question away again.
-Chooser = Callable[[Pick, Callable[[list[tuple[str, bool]]], None]], Callable[[], None]]
+# Shows the desktop's file window (backends/base.py, `choose_files`), and gives back what takes it away.
+Chooser = Callable[[Pick, Callable[..., None]], Callable[[], None]]
 Reply = Callable[[dict, int | None], None]
 Answer = tuple[dict, int | None]
+
+
+@dataclass
+class Question:
+    """A `pick` that is not answered yet."""
+
+    request: FileRequest
+    reply: Reply
+    withdraw: Callable[[], None] = lambda: None
+    again: int = 0
+
+
+@dataclass(frozen=True)
+class Again:
+    why: str
+
+
+def _inside(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
 
 
 class Refused(Exception):
@@ -126,24 +149,40 @@ class Files:
         wastebasket: Wastebasket,
         chooser: Chooser | None = None,
         run: AtOnce | None = None,
+        reserved: tuple[str, ...] = (),
     ) -> None:
         """`folders` says where the person's folder for one of `OWN` is. `label` names the app's folders in
-        them."""
+        them. Nothing in the `reserved` folders can be picked, nor a folder that holds one of them."""
+        self.reserved = tuple(os.path.realpath(one) for one in reserved)
         self.store, self.folders, self.wastebasket, self.chooser = store, folders, wastebasket, chooser
         self.run = run or AtOnce()
         clean = "".join(one for one in label if one.isprintable() and one != "/")
         self.label = clean.strip().lstrip(".").strip()[:LABEL_AT_MOST]
         self.picked: dict[str, Entry] = {}
-        # The questions that are open, each with what takes it away.
-        self.asking: dict[int, Callable[[], None]] = {}
+        # One file window at a time.
+        self.question: Question | None = None
+        # The last one ended without a choice: no further one until the person has done something in the app's
+        # window.
+        self.declined = False
         self.closed = False
 
     def close(self) -> None:
         self.closed = True
         self.run.end()
-        asking, self.asking = self.asking, {}
-        for withdraw in asking.values():
-            withdraw()
+        question, self.question = self.question, None
+        if question:
+            question.withdraw()
+
+    def touched(self) -> None:
+        """The person pressed something in the app's window."""
+        self.declined = False
+
+    def withdraw(self) -> None:
+        """Takes the open file window away, and tells the app that nothing was chosen."""
+        question = self.question
+        if question:
+            question.withdraw()
+            self._finish(question, self._cancelled(question.request.id))
 
     def handle(self, request: FileRequest, reply: Reply) -> None:
         if request.do != "pick":
@@ -352,38 +391,119 @@ class Files:
     def _pick(self, request: FileRequest, reply: Reply) -> None:
         if not self.chooser:
             raise Refused(errno.ENOSYS, "there is no file window here")
-        if len(self.asking) >= PICKS_AT_ONCE or request.id in self.asking:
+        if self.question:
             raise _no(errno.EBUSY)
+        if self.declined:
+            reply(self._cancelled(request.id), None)
+            return
+        question = self.question = Question(request, reply)
+        self._work(question, self._start_folder, lambda start: self._ask(question, start))
+
+    def _work(self, question: Question, job: Callable, then: Callable) -> None:
+        """A step of a pick that touches the disk. `then` gets its result, unless the pick is over by then."""
+
+        def guarded() -> tuple[object, Exception | None]:
+            try:
+                return job(), None
+            except (Refused, OSError, ValueError, Problem) as error:
+                return None, error
+
+        def done(result: tuple[object, Exception | None]) -> None:
+            value, error = result
+            if self.question is not question:
+                return
+            if error:
+                self._finish(question, self._refusal(question.request.id, error))
+            else:
+                then(value)
+
+        if not self.run(guarded, done):
+            self._finish(question, self._refusal(question.request.id, _no(errno.EBUSY)))
+
+    def _finish(self, question: Question, answer: dict) -> None:
+        if self.question is question:
+            self.question = None
+            question.reply(answer, None)
+
+    def _cancelled(self, number: int) -> dict:
+        return {"id": number, "ok": False, "why": "cancelled", "errno": errno.ECANCELED}
+
+    def _start_folder(self) -> str:
+        """Where the person was last for this app, else Documents: never the root of the disk (T29)."""
+        for folder in (self.store.last, self.folders("Documents")):
+            if folder and os.path.isdir(folder):
+                return folder
+        return os.path.expanduser("~")
+
+    def _ask(self, question: Question, start: str, why: str = "") -> None:
+        request = question.request
         name = os.path.basename(request.name).replace("\0", "")
-        question = Pick(request.kind, request.many, request.mimes, "" if name in (".", "..") else name)
+        name = "" if name in (".", "..") else name
+        pick = Pick(request.kind, request.many, request.mimes, name, start, why)
         answered = []
 
-        def chosen(paths: list[tuple[str, bool]]) -> None:
+        def chosen(paths: list[tuple[str, bool]] | None, problem: str = "") -> None:
             answered.append(True)
-            self.asking.pop(request.id, None)
-            if self.closed:
+            if self.question is not question:
                 return
-            self._do(request, lambda: (self._chosen(request, paths), None), reply)
+            question.withdraw = lambda: None
+            if paths is None:
+                # Also what a window closed by the desktop's own close button says: no new one on its own.
+                self.declined = True
+                number = request.id
+                self._finish(question, {"id": number, "ok": False, "why": problem, "errno": errno.ENOSYS})
+            elif not paths:
+                self.declined = True
+                self._finish(question, self._cancelled(request.id))
+            else:
+                self._work(question, lambda: self._chosen(request, paths), taken)
 
-        self.asking[request.id] = lambda: None
-        withdraw = self.chooser(question, chosen)
+        def taken(result: dict | Again) -> None:
+            if not isinstance(result, Again):
+                self._finish(question, result)
+            elif question.again < ASKED_AGAIN_AT_MOST:
+                question.again += 1
+                self._work(question, self._start_folder, lambda at: self._ask(question, at, result.why))
+            else:
+                self.declined = True
+                self._finish(question, self._cancelled(request.id))
+
+        withdraw = self.chooser(pick, chosen)
         if not answered:
-            self.asking[request.id] = withdraw
+            question.withdraw = withdraw
 
-    def _chosen(self, request: FileRequest, paths: list[tuple[str, bool]]) -> dict:
+    def _off_limits(self, path: str, folder: bool) -> bool:
+        """kite-droid's own, and folders in which whoever writes decides what the computer runs."""
+        if folder and _inside(path, home := os.path.realpath(os.path.expanduser("~"))):
+            first = os.path.relpath(path, home).split(os.sep)[0]
+            if first.startswith(".") or first == "bin":
+                return True
+        return any(_inside(path, one) or (folder and _inside(one, path)) for one in self.reserved)
+
+    def _chosen(self, request: FileRequest, paths: list[tuple[str, bool]]) -> dict | Again:
         files, room, left = [], ENTRIES_AT_MOST, 0
         folder = request.kind == "folder"
         for path, writable in paths:
             # Where the person's own links lead is settled now; a link put there later is refused.
             path = os.path.realpath(path)
+            name = os.path.basename(path) or path
+            if self._off_limits(path, folder):
+                return Again(f"“{name}” holds settings or programs and cannot be given to an app")
+            if request.kind == "save":
+                try:
+                    self._create(path)
+                except OSError as error:
+                    return Again(f"“{name}” cannot be saved there: {os.strerror(error.errno)}")
             try:
                 status = os.stat(path)
             except (OSError, ValueError):
                 continue
             if not (stat.S_ISDIR if folder else stat.S_ISREG)(status.st_mode):
                 continue
-            key, entry = self._key(path, writable or request.kind != "open", folder)
-            name = os.path.basename(path) or path
+            # The portal does not say that the person ticked "read-only", nor what cannot be written (T28).
+            wanted = os.W_OK | os.X_OK if folder else os.W_OK
+            write = request.kind == "save" or (writable and os.access(path, wanted))
+            key, entry = self._key(path, write, folder)
             about = _about(key, "", name, status, entry.write)
             room -= len(json.dumps(about)) + 1
             if room < 0 or not _fits_in_a_line(name):
@@ -391,10 +511,23 @@ class Files:
                 continue
             self.picked[key] = entry
             files.append(about)
+            self.store.last = path if folder else os.path.dirname(path)
         if not files:
-            why = {"why": "cancelled", "errno": errno.ECANCELED}
-            return {"id": request.id, "ok": False, **why}
+            return self._cancelled(request.id)
+        # A folder that is only remembered: the choice stands where it cannot be written down.
+        with contextlib.suppress(OSError):
+            self.store.save()
         return {"id": request.id, "ok": True, "files": files, **({"left": left} if left else {})}
+
+    def _create(self, path: str) -> None:
+        """A file to save into. What is there is left as it is: the app empties it when it writes."""
+        flags = os.O_WRONLY | os.O_CREAT | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
+        handle = os.open(path, flags, 0o644)
+        try:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+        finally:
+            os.close(handle)
 
     def _key(self, path: str, write: bool, folder: bool) -> tuple[str, Entry]:
         """The same key for the same file, as on Android an app knows a document again by its address."""

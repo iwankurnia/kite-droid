@@ -88,7 +88,8 @@ A picked file or folder is known to the app only as a random `key`; `rel` is a p
 - `rel` is empty for what was picked itself, which cannot be renamed or deleted; a picked file has no other `rel`.
 - `list` takes `from` (a number, 0 if left out) and answers with `next` where not all files fit into one line: ask again with it as `from`.
 - `pick` answers with `left`, the number of chosen files that did not fit into its line.
-- `open` does not make a file: `make` does.
+- `open` does not make a file: `make` does. A `pick` of kind `save` gives a file that is there already, empty if it is new.
+- `pick` shows one window at a time (`EBUSY` for a second). After a window that ended without a choice, further ones are answered `cancelled` without a window until the person presses something in the app's window. `ENOSYS`: no window could be shown.
 
 `own.Pictures`, `own.Videos`, `own.Music` and `own.Downloads` are keys every app has: a folder with the app's name in the person's own folders, as Android
 lets an app save its own pictures without asking.

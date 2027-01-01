@@ -118,6 +118,8 @@ of their group with the next free number, and never reuse a number.
 - **T121 A descriptor opened for reading is not one that only reads.** Whoever holds it can open `/proc/self/fd/N` again for writing, or `fchmod` it,
   wherever the file is theirs, from inside a box too. Both are refused only for a file opened on a read-only mount (`door/readonly.py`).
 
+- **T122 The GTK file window closed by its title bar or the desktop answers 2,** "other", not 1, "cancelled", like a window that could not be shown. Both must keep the next window from coming by itself.
+
 ## Media
 
 - **T31 Effects.** VLC gives up its whole sound output if the `DynamicsProcessing` effect is refused. Accept effects and remember their settings even when they do nothing yet.
@@ -169,6 +171,8 @@ of their group with the next free number, and never reuse a number.
 - **T117 A parcel reads an object as noughts.** `readInt` on a binder or file in a parcel gives 0 and an error line; ask `readStrongBinder` and `readFileDescriptor` there.
 - **T118 Android renames its processes:** the command line of an app's process is its package, not `app_process64 ... org.kitedroid.Main`. Tests find it by its parent, `bwrap`.
 - **T119 The web view calls home by itself.** Forms in a page are described to `content-autofill.googleapis.com`, whatever the autofill manager says. It also needs `FLAG_INSTALLED` on its package and a list in `DisplayInfo.frameRateVelocityMapping`, and it always wants its drawing process (`isMultiProcessEnabled` is `true`).
+
+- **T123 The GTK file window under `wtype`:** Return in its name field and `-M shift` or `ctrl` do nothing. Press its buttons, and draw a band with the pointer to choose several. Its question whether to replace a file may need a second press of Save, and the screen does not rest while it is up.
 
 ## Changes within Android 17
 

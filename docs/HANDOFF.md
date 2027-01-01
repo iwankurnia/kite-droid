@@ -4,19 +4,19 @@
 
 ## State (2027-01-01)
 
-**M0 to M3 and M4.1 are built; M4.2 is next** (`tools/plan.py next`). M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M3, M4.1 and M4.2 are built; M4.3 is next** (`tools/plan.py next`). M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
 - `kite-droid install`, `list`, `info`, `run`, `stop`, `logs`, `remove`, `doctor`, `settings`, each with `--json`; installed apps in the desktop's menu.
 - An app runs in its own box ([security.md](security.md)) and keeps its data: windows, dialogs, menus, pictures inside a window, the graphics chip, typing, dark mode, text size, title and colour.
 - A network with the computer itself closed to apps; web pages, drawn in a second box; crashes and hangs are said.
-- The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, for a made-up app. No app asks yet (M4.3), and `pick` answers "no file window here" (M4.2).
+- The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, and the desktop's own file window (`backends/`, `portal.py`) for `pick`, tried with a made-up app. No Android app asks yet (M4.3).
 - What is made on the computer (`setup.py`): once, anew after an update of Android's parts, each app's code then at its next start. A window with Cancel after 2 s.
 
 ## What does not
 
-- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no files in apps yet** (M4.2 to M4.4), **no permission questions** (refused at once, M6), **no sensors** (M6.5).
+- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no files in apps yet** (M4.3, M4.4), **no permission questions** (refused at once, M6), **no sensors** (M6.5).
 - **No services, receivers or pending intents:** with the last screen the app ends (M7). K-9 Mail's first start waits for one for ever.
 - No content providers: every read of a setting logs `Failed to find provider info for settings` (M7).
 - No YUV buffers (video, camera: M4, M5). No ARM apps (M12).
@@ -27,10 +27,11 @@
 
 ## For the next steps of M4
 
-- `Chooser` in `door/files.py` is what M4.2 plugs into `files_for` (`daemon.py`). It returns what takes the question away; a `save` must give a file that exists (make it at the pick).
-- Each app has a thread for its files (`door/worker.py`): only there are `store` and `picked` touched, and only on the main loop are questions asked and answers sent. A read-only file costs about 2 ms (one `bwrap` for each `open`).
+- A refused `pick` is `cancelled` or an error with `errno`: Android's pickers answer "nothing chosen" to both.
+- M4.5 and M6 add to `backends/base.py`; `portal.Portal` is per app and answers later.
+- Read-only files cost one `bwrap` for each `open`, in the app's file thread: measure before M4.4 shows many.
 - The app's folders in Pictures and so on are remembered in `apps/<id>/kept.json`; after a reinstall the app gets "Name (2)".
-- Not tried: `readonly.py` under Ubuntu's AppArmor profile, on NixOS; the wastebasket on a btrfs subvolume.
+- Not tried: `readonly.py` under Ubuntu's AppArmor profile or on NixOS; the file window of GNOME's or KDE's portal, on X11, and a window that belongs to an app's under a desktop that blocks the parent.
 
 ## Never seen on a real desktop
 
@@ -102,5 +103,6 @@ Last seen at M1.7 and M2: Fossify Notes, Markor, KeePassDX, Aegis, AntennaPod, T
 - **2027-01-01** M3.2: the box. 37 checks from inside. Each way out was also tried with its protection taken away, and then worked; only the lists of devices and `/sys` files, the empty network and the user, process, network and mount spaces' numbers were compared without that. Eleven real apps start in it; nothing had to be allowed for one app alone. The start grew by 46 ms, about a third of it from showing 88 files of the desktop's libraries one by one. Text recognition now gets one thread in tests (`tests/conftest.py`): its own threads had made a desktop test run out of time twice.
 - **2027-01-01** M3.3: installing. The ten real apps and our own install in boxes; a broken, changed, unsigned, foreign, older or ARM-only package, a full disk and a killed installer leave the old version starting. M2.7 stays open: the map view needs a download.
 - **2027-01-01** M3.7: web pages in apps, drawn in a second box; nine desktop tests on a computer of their own. The web view asked a Google server about a page's form; refused by name. Surprises: T116 to T119. Waits for review.
+- **2027-01-01** M4.2: the desktop's file window. The GTK one answers "other" when closed by its title bar (T122), so after any end without a choice the next window waits for a press in the app. All of the home folder cannot be given: it holds the apps' data.
 - **2027-01-01** M4.1: the door. A descriptor opened for reading could be turned into one that writes, from inside a real box too (T121). The protocol gained `next` for long lists, `left` for many picks and `errno`.
 - **2027-01-01** M3.8: preparing on the computer (`setup.py`, `progress.py`), shaders kept with the app. The boot image made here equals the one for all processors. The compiler spins under the 2 GiB limit (T120).

@@ -25,7 +25,7 @@ Proof: scripts/door.py (`App`, `beneath`, `do_*`), Door.java
 **Done when** `test_beneath.py` holds 15 ways out (`..`, links, links to links, `/proc/self/fd`, swapped while open), all refused; every request has a test for yes, no and wrong key.
 
 ## M4.2 Choosing files
-Status: open
+Status: done
 Needs: M4.1
 Model: Sonnet
 Proof: scripts/door.py (`do_pick`)

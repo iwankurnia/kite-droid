@@ -41,11 +41,15 @@ class Store:
         # Oldest first.
         self.kept: dict[str, Entry] = {}
         self.made: dict[str, Made] = {}
+        # Where the person last chose something for this app.
+        self.last = ""
         try:
             found = json.loads(file.read_text(encoding="utf-8"))
             for key, about in found["kept"].items():
                 if _fits(Entry, about):
                     self.kept[key] = Entry(about["path"], about["write"], about["folder"])
+            if isinstance(found.get("last"), str):
+                self.last = found["last"]
             for kind, about in found["made"].items():
                 if _fits(Made, about):
                     self.made[kind] = Made(about["path"], about["dev"], about["ino"])
@@ -67,6 +71,7 @@ class Store:
 
     def save(self) -> None:
         found = {
+            "last": self.last,
             "kept": {key: asdict(entry) for key, entry in self.kept.items()},
             "made": {kind: asdict(made) for kind, made in self.made.items()},
         }

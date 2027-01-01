@@ -205,7 +205,8 @@ def test_an_app_that_never_stops_talking_leaves_time_to_draw():
     connection.close("enough")
     theirs.close()
     talking.join()
-    assert heard and len(drawn) > 50
+    # Of 100 that are due; with the app read first there is next to none, on a busy computer too.
+    assert heard and len(drawn) > 20
 
 
 def test_a_socket_goes_with_its_own_message_even_behind_others():

@@ -193,7 +193,11 @@ refuses. What changes a folder is done by an open folder and a plain name. Only 
 A file for reading only is handed over from a read-only mount that `bwrap` makes for it; opened read-only alone, the app could open it again for
 writing (T121). The app's own folders among the person's are only ones made for it, never a folder of the same name that was there.
 
-**Not covered:** with a file it may write, an app may also change that file's times and mode, though never to set-user-ID (the system call filter). Each app's file work has a
+The file window is the desktop's portal's, asked on a bus connection of the app's own; it says that an Android app asks and which. One at a
+time, and none comes back by itself after one was closed. What it answers is checked like anything from outside. Nothing of kite-droid's own folders
+can be picked, nor a folder that holds them, so never all of the home folder; nor a hidden folder of the home folder or its `bin`, where programs are started from. A file that cannot be written is given for reading.
+
+**Not covered:** a single file the person picks there by hand (such as `~/.bashrc`), and other folders that hold programs. With a file it may write, an app may also change that file's times and mode, though never to set-user-ID (the system call filter). Each app's file work has a
 thread of its own: a network folder or stick that hangs holds up that app's files, and no other app.
 
 ## Installing a package

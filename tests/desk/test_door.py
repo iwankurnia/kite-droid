@@ -44,7 +44,6 @@ handle = handles.pop()
 os.write(handle, b"from the app")
 ask(4, "delete", key="own.Pictures", rel=made["rel"])
 ask(5, "make", key="own.Music", name="stays.txt")
-ask(6, "pick", kind="open")
 """
 
 
@@ -56,11 +55,11 @@ def test_the_helper_serves_an_apps_files():
         wait_for(path.exists, "the helper's socket")
         desk.start(["python3", "-c", APP, str(path)], name="app")
         try:
-            wait_for(lambda: '"id":6' in desk.log("app"), "the last answer")
+            wait_for(lambda: '"id":5' in desk.log("app"), "the last answer")
         finally:
             print(desk.log("helper"), desk.log("app"))
         said = desk.log("app")
-        assert "there is no file window here" in said and said.count('"ok":true') == 5
+        assert said.count('"ok":true') == 5
         home = desk.folder / "home"
         assert (home / "Music/Made up/stays.txt").is_file()
         assert not (home / "Pictures/Made up/drawn.txt").exists()
