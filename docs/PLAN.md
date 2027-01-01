@@ -16,7 +16,7 @@ that led here. [CLAUDE.md](../CLAUDE.md) says how a session goes; this page says
 | [M6](plan/M6-senses.md) | Camera, microphone, screen | each asks by the app's name, and can be taken back | M4, M5 |
 | [M7](plan/M7-life.md) | Life of an app | several apps, background work, notifications, battery | M4 |
 | [M8](plan/M8-memory.md) | Lower memory | measured savings per step, towards 100 MB per app | M7 |
-| [M9](plan/M9-android.md) | Our own Android | no file from anybody else's build is left | M3 |
+| [M9](plan/M9-android.md) | Getting Android | `kite-droid setup` fetches and checks it from Google; no package holds any of it | M3 |
 | [M10](plan/M10-release.md) | Release | a package other people can install on four distributions | M6, M7, M9 |
 | [M11](plan/M11-between-apps.md) | Between apps | apps call each other, microG, push, a store | M7 |
 | [M12](plan/M12-arm.md) | ARM apps | apps with ARM code only | M7 |

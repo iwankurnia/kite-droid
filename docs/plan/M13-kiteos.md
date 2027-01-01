@@ -31,7 +31,7 @@ Proof: -
 
 **Files** (kite-os) `packages/kite-droid/`, the extras list of `kite-update` and the App Centre, `docs/release-notes/`
 
-**Do** Follow how `kite-notes` or `kite-machines` was added as an extra. The Android part is a separate large package; show its size before the download. It reaches computers through `kite-update` in a full release.
+**Do** Follow how `kite-notes` or `kite-machines` was added as an extra. The package holds none of Android's files: they are fetched from Google by `kite-droid setup` (M9.2), with the size shown and the question asked first. The package reaches computers through `kite-update` in a full release.
 
 **Watch out** An earlier Android extra (Waydroid) was taken out of KiteOS for its memory use. Do not add it back to the standard installation, and do not start anything before the first app is opened.
 

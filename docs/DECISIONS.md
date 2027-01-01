@@ -6,7 +6,7 @@ when it starts to be expensive to change.
 | | Question | State | Choice and reason | Decide before |
 |---|---|---|---|---|
 | D0 | Goal | Decided | Android 17, a translator and never an emulator, as light as possible, several apps in windows, standalone on any Linux, KiteOS integration later | |
-| D1 | Where Android's own files come from | **Development: decided by test. Release: proposed, needs the owner** | **Development:** Google's own ready-made build, `aosp_cf_x86_64_only_phone`, number 17174557 (see below). Nothing has to be compiled. **Release:** the same source built by ourselves on a machine rented by the hour, a few euros each time, needed once per Android version | release: M9 |
+| D1 | Where Android's own files come from | **Decided 2027-01-01** | Google's own ready-made build, `aosp_cf_x86_64_only_phone`, number 17174557 (see below), for development and for users. **Each user's computer fetches it from Google itself**; no package of ours holds any of it. Nothing is compiled and nothing rented. The weak points are in the comparison below; building it ourselves stays the way back | |
 | D2 | Licence | Proposed | MIT, like KiteOS. Apache-2.0 would match Android and adds a patent grant | first public push |
 | D3 | Public or private repository | Decided 2026-12-30 | Public: `github.com/iwankurnia/kite-droid`. Nothing personal goes into it, pictures and logs included | |
 | D4 | Who owns the window | **Decided by test (M2.1, 2026-12-31)** | The desktop side, with GTK 4, one process for all apps. From Python, GTK shows another process's graphics buffers 60 times a second at 1080p, none lost, for 4 to 7 % of one core on Wayland and X11 (MEASUREMENTS.md). A Wayland client inside the app would save a step, but hands the app the display socket and needs a second solution for X11 | M2.2 |
@@ -27,10 +27,11 @@ when it starts to be expensive to change.
 | Way | Cost | For development | For a release |
 |---|---|---|---|
 | **Google's ready-made build** from its public build server | nothing | **Yes.** Android 17, clean, no closed parts, no TV edition. Three real apps ran on it | Not cleared: the server's page links only to Google's general terms, which forbid passing software on except where an open-source licence says otherwise. Old builds are also deleted |
-| **Build it on a rented machine** | about 0.38 euro an hour for 16 processors and 64 GB; a full build should take 2 to 5 hours, our estimate | not needed | **Yes, proposed.** We know what is in it and may pass it on |
+| Build it on a rented machine | about 0.38 euro an hour for 16 processors and 64 GB; a full build should take 2 to 5 hours, our estimate | not needed | The way back: we know what is in it and may pass it on |
 | Free GitHub machines | nothing | no | No: 16 GB of memory and 14 GB of disk, where Android asks for 64 and 400 |
 | The owner's laptop | nothing | no | No: 8 GB of memory, 82 GB of free disk |
-| Each user's computer downloads Google's build | nothing | - | Only a way out: it breaks when Google deletes the build, and the terms are the same |
+| **Each user's computer downloads Google's build** | nothing | - | **Chosen by the owner, 2027-01-01.** We pass nothing on. It breaks when Google deletes the build, so M9.3 prepares for that; the terms are between each user and Google, and do not clearly speak of daily use |
+| Google's system images for testing (GSI), on the developer site | nothing | not tried | No: the terms have to be accepted by each person and allow testing apps only, though open-source parts keep their own licences. Read on 2027-01-01 |
 | The community build of the proof (WayDroid-ATV) | nothing | no longer needed | No: one person's build |
 
 What was checked about Google's build: Android 17, API 37.2, security patch of December 2026. `art`, `frameworks/base`, `frameworks/native` and `bionic` have exactly the commits of the public tag

@@ -1,6 +1,7 @@
-# M9: Our own Android
+# M9: Getting Android
 
-Until here, Android's files are Google's own ready-made build. It is not cleared for passing on (D1), so before a release we build the same source ourselves, on a machine rented for a few hours.
+Each user's computer fetches Google's own ready-made Android from Google (D1, decided 2027-01-01). kite-droid's packages hold none of it. This milestone makes that one short, safe step, and
+prepares for the day Google deletes the build.
 
 ## M9.1 The list of files we really need
 Status: open
@@ -22,45 +23,49 @@ Proof: scripts/setup.sh
 
 **Done when** all tests pass on the reduced tree; its size is in the hand-off (the whole image unpacked is over 2 GB).
 
-## M9.2 Trying the build
+## M9.2 Fetching Android on the user's computer
 Status: open
 Needs: M9.1
-Model: Opus
+Model: Sonnet, then review
 Proof: -
 
-**Goal** Know what a build of Android 17 needs, before paying for a machine: time, disk, memory, and which targets are enough.
+**Goal** `kite-droid setup`, or the first app, fetches Android from Google, checks it and unpacks only what is needed.
 
-**Read** DECISIONS D1; https://source.android.com/docs/setup/start/requirements ; `manifest_17174557.xml` from M0.3
+**Read** DECISIONS D1; `tools/kd fetch` (M0.3); `host/kitedroid/setup.py` and `progress.py` (M3.8)
 
-**Files** `platform/aosp/README.md`, `platform/aosp/manifest.xml` (our reduced one), `platform/aosp/build.sh`
+**Files** `host/kitedroid/fetch.py`, `host/kitedroid/images.py`, `host/kitedroid/cli.py`, `host/kitedroid/data/android.toml`, `tests/unit/test_fetch.py`, `tests/desk/test_first_start.py`
 
 **Do**
-1. **Ask the owner first** (a rented machine costs money, and the account is the owner's to open). Name the machine, its price per hour and the most it can cost, and wait for a yes. Say how it is deleted again: a machine that is only switched off may still cost money.
-2. While waiting, work out from the source which modules make the files of M9.1: the framework jars, ART, `libhwui`, `libandroid_runtime`, Bionic, ICU, conscrypt, fonts, the web view package. A partial checkout (`repo init --depth=1`, only those projects and what they need) may need far less.
-3. Build the same target as Google's build, `aosp_cf_x86_64_only_phone`, from the commits in its manifest. **Compare the two file by file:** what differs beyond dates and signatures needs an explanation. A small product of our own can follow later.
-4. Build in a container described by a Dockerfile. Fetch the result, then delete the machine.
+1. Before anything is fetched, say what it is, that it comes from Google and not from us, its size, the disk it needs, and where Google's terms are. Go on only after a yes (`--yes` for scripts). Nothing is fetched in the background.
+2. Fetch over https from the pinned address, in pieces, going on after a break. The checksums are in our package: whatever does not match is removed and never unpacked.
+3. Unpack without root and without mounting, only the files of M9.1, as M3.8 makes its folder: new folder, lock, check, rename. The fetched file is removed afterwards.
+4. `--from FILE` takes a copy the person already has, checked the same way.
+5. `kite-droid remove-android` frees the room; apps and their data stay.
 
-**Watch out** Google now publishes source only a few times a year. Security fixes in between come as bulletins and patches: note how they would reach us.
+**Watch out** The image readers now read a file from outside: sizes and offsets are checked, names go through the same rules as a package's (M3.3). A computer with a metered connection: say so and ask (NetworkManager tells).
 
-**Done when** `platform/aosp/README.md` names the targets, the projects, the disk, memory and hours one build took, and the build's checksum list.
+**Done when** on a container with nothing but the package, setup fetches, checks and unpacks, and the test app opens; a break, a wrong byte, a full disk and a cancel each leave nothing half made; the
+download size and disk use are in MEASUREMENTS.md.
 
-## M9.3 Changing over
+## M9.3 When Google deletes the build
 Status: open
 Needs: M9.2
 Model: Sonnet, then review
 Proof: -
 
-**Goal** All tests pass with our own build, and Google's ready-made build is gone from the release's `pins.toml`.
+**Goal** Losing one build does not stop new users, and moving to the next one is routine.
 
-**Files** `platform/pins.toml`, `platform/files.toml`, `docs/TRAPS.md`, wherever a test finds a difference
+**Files** `tools/newer_build.py`, `.github/workflows/android-build.yml`, `host/kitedroid/data/android.toml`, `docs/updating-android.md`
 
 **Do**
-1. Run `ApiCheck` (M0.4) and all tests on the new files. For each difference: is it theirs, ours, or a different Android 17 version?
-2. Things that may be set at build time now, instead of being worked around: our properties, no hardware warm-up, the boot image, native libraries laid out for sharing (M8). Take each only if it removes code of ours.
-3. **Patches to Android stay few.** Each is a file in `platform/aosp/patches/` with its reason and what breaks without it. Prefer a stand-in in our code over a patch.
-4. Replace `android-classes` with the classes of our own build.
+1. `android.toml` may name several tested builds, newest first. Setup takes the first that is still there; when none is, it says so plainly, names `--from`, and installed computers go on working.
+2. `tools/newer_build.py` finds the newest good build of `aosp-android-latest-release`, pins it in a working copy and runs `ApiCheck` and all tests on it. It never accepts a build by itself: a person commits the new pins.
+3. A weekly check, with the repository's own machines, only asks whether the pinned files still answer, and fails loudly when they do not.
+4. `docs/updating-android.md`: the steps, what broke last time, how security fixes reach users, and the way back of building it ourselves (D1: target, machine, cost).
 
-**Done when** `kd package` stops when a part marked `use = "dev"` would go in; all tests pass; every file in the package has a source and a licence in `files.toml`.
+**Watch out** Only a build that passed all tests may be named. A newer build found on a user's computer is never taken unasked or unpinned.
+
+**Done when** a made-up server that has lost the first build gives the second; one that has lost all gives the plain message; `newer_build.py` has been run once against the real server.
 
 ## M9.4 Licences and keeping up
 Status: open
@@ -68,13 +73,13 @@ Needs: M9.3
 Model: Sonnet
 Proof: -
 
-**Goal** The package may be given to others, and it is clear how it follows Android's updates.
+**Goal** Our own packages may be given to others, and nobody is misled about Android's part.
 
-**Files** `packaging/NOTICE`, `tools/licences.py`, `docs/updating-android.md`
+**Files** `packaging/NOTICE`, `tools/licences.py`, `README.md`
 
 **Do**
-1. Collect all notices; offer the source of GPL and LGPL parts (FFmpeg, and what Android itself carries) as their licences ask.
-2. `docs/updating-android.md`: how to move to the next tag, from fetching to tests, with what broke last time.
+1. Collect the notices of what our packages do hold; offer the source of LGPL and GPL parts (FFmpeg) as their licences ask.
+2. README and the setup text say: Android comes from Google, is not part of kite-droid, and its terms are between the user and Google.
 3. A script compares two versions' classes for everything in `build/api.txt` and lists changes: the first look at how big an update will be.
 
-**Done when** `tools/licences.py` fails when a file in the package has no licence; the owner has read NOTICE.
+**Done when** `tools/licences.py` fails when a file in a package has no licence, and when any of Android's files, or something made from them, would go into one; the owner has read NOTICE.

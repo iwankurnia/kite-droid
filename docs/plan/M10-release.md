@@ -31,12 +31,12 @@ Proof: -
 **Files** `packaging/deb/`, `packaging/archive/`, `packaging/rpm/`, `packaging/arch/`, `tools/kd package`, `tests/package/test_install.py`
 
 **Do**
-1. `kite-droid` (host part and our code) and `kite-droid-android` (Android's parts, changes rarely), so that a small fix is a small download.
+1. One package, `kite-droid`: the host part and our code. Android's parts are fetched by `kite-droid setup` (M9.2); `kd package` stops when one of them, or something made from them, would go in.
 2. Installed files go to `/usr/lib/kite-droid`, with the user services, the AppArmor profile and shell completions. Nothing starts by itself.
 3. The same sources give the same bytes: fixed times, sorted lists, checked by building twice.
-4. Removing the package leaves the person's apps and data, and says where they are.
+4. Removing the package leaves the person's apps, data and the fetched Android, and says where they are and how to free the room.
 
-**Done when** in containers of the four distributions: install, `doctor`, install the test app, run it on the hidden desktop, remove.
+**Done when** in containers of the four distributions: install, `doctor`, `setup`, install the test app, run it on the hidden desktop, remove.
 
 ## M10.3 Real computers
 Status: open
