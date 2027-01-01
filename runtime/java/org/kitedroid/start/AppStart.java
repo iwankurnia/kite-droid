@@ -46,6 +46,7 @@ import org.kitedroid.files.SharedFiles;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.ConnectivityHandler;
 import org.kitedroid.services.Broadcasts;
+import org.kitedroid.services.Notifications;
 import org.kitedroid.services.DrawingProcesses;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
@@ -183,6 +184,10 @@ public final class AppStart {
 
     public ServiceRunner services() {
         return registry.services();
+    }
+
+    public Notifications notifications() {
+        return registry.notifications();
     }
 
     public Broadcasts broadcasts() {

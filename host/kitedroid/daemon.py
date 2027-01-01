@@ -55,11 +55,13 @@ from . import (
     incoming,
     keeper,
     life,
+    life_rules,
     logs,
     manage,
     messages,
     names,
     network,
+    notifications,
     paths,
     permissions,
     pressure,
@@ -87,6 +89,7 @@ from .messages import (
     Hello,
     Message,
     NoScreens,
+    Notify,
     OutwardRequest,
     PermitRequest,
     Pong,
@@ -94,6 +97,7 @@ from .messages import (
     Ready,
     Saved,
     UnknownRequest,
+    Unnotify,
 )
 from .outward import Outward, Shared
 from .paths import Problem, check_app_id
@@ -114,6 +118,8 @@ ASK_WAIT_MS = 1000
 WITHDRAWN_SECONDS = 2
 # Buffers given back to a frozen app that are remembered: more than it can have under way.
 GIVEN_BACK_AT_MOST = 512
+# How often what an app says of its notifications is looked at, each time the latest of each.
+NOTES_MS = 250
 # In an installed app's folder, which the app does not see: its next start takes up nothing saved.
 STOPPED = autostart.STOPPED
 # How long the lines of a log may wait in memory.
@@ -173,6 +179,23 @@ def files_for(folder: Path, label: str, chooser: Chooser) -> Files:
     store = Store(folder / "kept.json")
     cache = os.path.join(GLib.get_user_cache_dir(), "thumbnails")
     return Files(store, label, user_folder, basket, chooser, run=Worker(), reserved=reserved, cache=cache)
+
+
+def _in_seconds(seconds: float, then: Callable[[], None]) -> Callable[[], None]:
+    """A one-shot timer of any length; what is given back ends it."""
+    timer = [0]
+
+    def fire() -> bool:
+        timer[0] = 0
+        then()
+        return False
+
+    timer[0] = GLib.timeout_add(max(1, int(seconds * 1000)), fire)
+    return lambda: timer[0] and GLib.source_remove(timer[0])
+
+
+def _unheard(_: dict) -> None:
+    """Nobody asked for this start, and nobody waits to hear how it went."""
 
 
 def _later(then: Callable[[], object], delay: int = 0) -> None:
@@ -535,9 +558,9 @@ class App:
             else:
                 message.close()
                 self._reply({"id": message.id, "ok": False, "why": "no files here"}, None)
-        elif isinstance(message, (ForegroundService, NoScreens)):
-            # Only an installed app has a life of its own (`Installed`).
-            pass
+        elif isinstance(message, (ForegroundService, NoScreens, Notify, Unnotify)):
+            # Only an installed app has a life of its own, and notifications (`Installed`).
+            message.close()
         elif isinstance(message, UnknownRequest):
             self.push({"id": message.id, "ok": False, "why": "unknown", "errno": 0})
         else:
@@ -683,6 +706,15 @@ class Installed(App):
         # What is to be handed over once the app shows something, and the types it says it can edit.
         self.to_open: list[incoming.Item] = []
         self.edits: list[str] = []
+        # Started at login, rather than for a press.
+        self.at_login = True
+        # Presses on its notifications that wait for it, and notifications that wait for the person's yes.
+        self.presses: list[dict] = []
+        self.held_notes: dict[str, notifications.Note] = {}
+        self.asking_to_notify = False
+        # What the app has posted since it was last looked at, with the names of the channels.
+        self.posted: dict[str, tuple[notifications.Note, str]] = {}
+        self.unseen_timer = 0
         library = helper.library
         sockets = helper.folder / "apps"
         sockets.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -699,7 +731,7 @@ class Installed(App):
                 lambda _: None,
             )
             try:
-                asked = tuple(info.get("permissions", ()))
+                asked = permissions.asked_by(info)
                 self.open_files(library.folder(app), info["label"], asked, helper.outgoing)
                 self.edits = list(info.get("edits", []))
                 if window:
@@ -731,13 +763,115 @@ class Installed(App):
 
     def start_words(self) -> dict:
         # Opened by the person before it was ready, it still hears that the computer has started.
-        return {"boot": self.background, "background": self.background and self.away}
+        return {"boot": self.background and self.at_login, "background": self.background and self.away}
+
+    # --- notifications ---
+
+    def notified(self, message: Notify) -> None:
+        words = dict(message.words)
+        picture = None
+        if message.size:
+            width, height = message.size
+            pixels = os.pread(message.files[0], 4 * width * height, 0)
+            if len(pixels) == 4 * width * height:
+                picture = (width, height, pixels)
+        message.close()
+        buttons = tuple(notifications.Button(**one) for one in words.pop("buttons"))
+        note = notifications.Note(**words, buttons=buttons, picture=picture)
+        if message.key in self.posted or len(self.posted) < 2 * notifications.OPEN_AT_MOST:
+            name = life.clean(message.channel_name, 1)[: notifications.LABEL_AT_MOST]
+            self.posted[message.key] = note, name
+        if "notes" not in self.timers:
+            self._look_at_posted()
+            self.timers["notes"] = GLib.timeout_add(NOTES_MS, self._notes_due)
+
+    def _notes_due(self) -> bool:
+        # No timer where nothing has come since.
+        if not self.posted:
+            del self.timers["notes"]
+            return False
+        self._look_at_posted()
+        return True
+
+    def _look_at_posted(self) -> None:
+        """Each look reads the app's settings, so an app that never stops posting gets a few a second."""
+        posted, self.posted = self.posted, {}
+        if not posted:
+            return
+        try:
+            named = {note.channel: name for note, name in posted.values() if note.channel}
+            settings.note_channels(self.kept, named)
+            may = self.helper.may_notify(self.app)
+            channels = settings.channels(self.kept)
+            for key, (note, _) in posted.items():
+                if may:
+                    self._post(key, note, channels)
+                else:
+                    self._ask_to_notify(key, note)
+        except Problem as problem:
+            print(f"kite-droidd: {self.app}: {problem}", file=sys.stderr, flush=True)
+        self.tell_unseen()
+
+    def _post(self, key: str, note: notifications.Note, channels: dict[str, dict]) -> None:
+        if channels.get(note.channel, {}).get("off"):
+            self.helper.notes.cancel(self.app, key)
+        else:
+            self.helper.notes.post(self.app, self.title, key, note)
+
+    def _ask_to_notify(self, key: str, note: notifications.Note) -> None:
+        """Asked at the first notification, of an app that has or is getting a window, and not again after a
+        no. Nothing is shown before the yes."""
+        undecided = settings.decided(self.kept, "notifications") is None
+        if (
+            not undecided
+            or settings.refused_once(self.kept, "notifications")
+            or not permissions.wanted("notifications", self.asked)
+            or self.away
+            or not self.permissions
+        ):
+            return
+        if key in self.held_notes or len(self.held_notes) < notifications.OPEN_AT_MOST:
+            self.held_notes[key] = note
+        if not self.asking_to_notify:
+            self.asking_to_notify = True
+            self.permissions.request(("notifications",), self._may_now)
+
+    def _may_now(self, *_: object) -> None:
+        self.asking_to_notify = False
+        held, self.held_notes = self.held_notes, {}
+        if self.helper.may_notify(self.app):
+            channels = settings.channels(self.kept)
+            for key, note in held.items():
+                self._post(key, note, channels)
+
+    def press(self, words: dict, screen: bool, token: str) -> None:
+        """The person pressed a notification of this app's. `screen`: what it means opens one."""
+        if self.resting:
+            self.helper.wake_resting(self, token)
+            self.helper.apps[self.app].press(words, screen, token)
+        elif not self.shown:
+            self.presses.append(words)
+            if screen:
+                # It may be starting without a window.
+                self.come_back(token)
+        else:
+            self.helper.keeper.tell("woken", self.app, Wake.PRESSED)
+            if screen:
+                self.come_back(token)
+            self._pressed_in_app(words)
+
+    def _pressed_in_app(self, words: dict) -> None:
+        # The person's press: good for one thing to be opened outside.
+        if self.files:
+            self.outward.pressed()
+        self.push({"ev": "clicked", **words})
 
     def reviewed(self) -> None:
         try:
             word = settings.decided(self.kept, autostart.NAME)
         except Problem:
             word = False
+        self.helper.review_notes(self.app)
         if word is not None:
             self.helper.drop_question(self.app)
         self.helper.keeper.tell("allow", self.app, word is True)
@@ -953,7 +1087,8 @@ class Installed(App):
         self.reviewed()
         if self.away:
             # Runs by the rules of something that has come for it: ended when it has nothing to go on for.
-            self.helper.keeper.tell("woken", self.app, Wake.EVENT)
+            wake = Wake.PRESSED if self.presses else Wake.EVENT
+            self.helper.keeper.tell("woken", self.app, wake)
         else:
             # The person has opened it while it was starting.
             self.helper.keeper.tell("shown", self.app)
@@ -966,6 +1101,10 @@ class Installed(App):
         self._answer({"ok": True})
         if self.networked:
             self.connection_changed(self.helper.connection_state())
+        presses, self.presses = self.presses, []
+        for words in presses:
+            self.helper.keeper.tell("woken", self.app, Wake.PRESSED)
+            self._pressed_in_app(words)
         waiting, self.to_open = self.to_open, []
         for item in waiting:
             self.hand_over(item)
@@ -1048,11 +1187,24 @@ class Installed(App):
             self.claims = message.on
             if self.shown:
                 self.helper.keeper.tell("claims", self.app, message.on)
+            self.tell_unseen()
         elif isinstance(message, NoScreens):
             if self.shown and not self.away and not self.closing:
                 self.put_away()
         elif isinstance(message, Ready):
             self.ready()
+        elif isinstance(message, Notify):
+            self.notified(message)
+        elif isinstance(message, Unnotify):
+            self.held_notes.pop(message.key, None)
+            self.posted.pop(message.key, None)
+            if message.key:
+                self.helper.notes.cancel(self.app, message.key)
+            else:
+                self.held_notes.clear()
+                self.posted.clear()
+                self.helper.notes.cancel_all(self.app, lambda note: not note.ours)
+            self.tell_unseen()
         elif isinstance(message, Saved):
             self.helper.keeper.tell("saved", self.app, message.n)
         elif isinstance(message, Pong):
@@ -1168,10 +1320,40 @@ class Installed(App):
             self.helper.wake_resting(self, token)
             return
         closed, self.away = self.away, False
+        self.tell_unseen()
         self.window.activate(token)
         if closed and self.shown:
             self.helper.keeper.tell("shown", self.app)
             self._come_in()
+
+    def tell_unseen(self) -> None:
+        """An app that goes on with nothing of it on the screen is said to, with a button to stop it; not in
+        the moments after its window closed, when it may only be finishing (docs/life.md)."""
+        notes = self.helper.notes
+        unseen = self.claims and self.away and not (self.closing or self.resting)
+        if not unseen or notes.has_service(self.app):
+            if self.unseen_timer:
+                GLib.source_remove(self.unseen_timer)
+                self.unseen_timer = 0
+            notes.cancel(self.app, notifications.OURS)
+        elif not self.unseen_timer:
+            grace = life_rules.DEFAULTS[life_rules.Power.MAINS].closed
+            self.unseen_timer = GLib.timeout_add(int(1000 * grace), self._say_unseen)
+
+    def _say_unseen(self) -> bool:
+        self.unseen_timer = 0
+        if not self.claims or not self.away or self.closing:
+            return False
+        note = notifications.Note(
+            "Running in the background",
+            "Nothing of it is on the screen.",
+            quiet=True,
+            service=True,
+            buttons=(notifications.Button("Stop"),),
+            ours=True,
+        )
+        self.helper.notes.post(self.app, self.title, notifications.OURS, note)
+        return False
 
     def put_away(self) -> None:
         """The person closed the window: the app keeps what it has and rests (docs/life.md)."""
@@ -1189,6 +1371,7 @@ class Installed(App):
             self.push({"ev": "close"})
         self.window.hide()
         self.helper.keeper.tell("closed", self.app)
+        self.tell_unseen()
 
     def rest(self) -> None:
         """Ends the process, which has saved; the window stays and starts the app when it is looked at."""
@@ -1268,6 +1451,7 @@ class Installed(App):
 
     def stop(self, now: bool, answer: Callable[[dict], None]) -> None:
         """`answer` hears when nothing of the app is left."""
+        self.posted.clear()
         if self.resting:
             self.stoppers.append(answer)
             self.helper.forget(self)
@@ -1360,6 +1544,14 @@ class Installed(App):
 
     def _release(self) -> None:
         """Lets go of the box and all that belongs to it. Safe to call twice."""
+        if not self.closing:
+            # An app may post and end at once.
+            self._look_at_posted()
+        # A service's notification goes with its service; the others stay, as on Android.
+        self.claims = False
+        self.tell_unseen()
+        self.helper.notes.cancel_all(self.app, lambda note: note.service)
+        self.held_notes.clear()
         for watch in self.watches:
             # A watch that gave up by itself is gone already.
             if GLib.main_context_default().find_source_by_id(watch):
@@ -1474,6 +1666,9 @@ class Helper:
         self.busy: set[str] = set()
         # The questions about running in the background that are open, by app.
         self.questions: dict[str, life.Notice] = {}
+        self.notes = notifications.Notes(
+            notifications.Desktop, self.pressed_note, time.monotonic, _in_seconds, self._notes_changed
+        )
         # The apps' entries in the desktop's menu, beside their folder.
         self.menu = Menu(library.apps.parent.parent)
         self.idle = 0
@@ -1485,7 +1680,8 @@ class Helper:
 
     def _rest(self) -> None:
         """Starts the count towards the end where nothing runs, and stops it where something does."""
-        needed = bool(self.apps or self.windows or self.busy or self.questions)
+        # A notification that is there must do something when it is pressed.
+        needed = bool(self.apps or self.windows or self.busy or self.questions or self.notes.any())
         if self.idle and needed:
             GLib.source_remove(self.idle)
             self.idle = 0
@@ -1562,6 +1758,7 @@ class Helper:
         """The person logs out: every app has its time to save, all at once."""
         self.ended = then
         self._drop_questions()
+        self.notes.close_all()
         for app in list(self.apps.values()):
             if app.resting or not (app.shown and app.connection):
                 self.forget(app)
@@ -1598,7 +1795,14 @@ class Helper:
         try:
             what = request.get("do")
             name = check_app_id(str(request.get("app", "")))
-            if what == "stop":
+            if what == "review":
+                # A command has removed the app or changed what it may: no notification of it stays that
+                # should not.
+                if name not in self.library.installed():
+                    self.drop_question(name)
+                self.review_notes(name)
+                answer({"ok": True})
+            elif what == "stop":
                 self.stopped_by_the_person(name)
                 if app := self.apps.get(name):
                     app.stop(request.get("now") is True, answer)
@@ -1647,6 +1851,7 @@ class Helper:
     def stopped_by_the_person(self, app: str) -> None:
         """Its next start is a new one, as after Android's "Force stop". After logging out it is not."""
         self.drop_question(app)
+        self.notes.cancel_all(app)
         folder = self.library.folder(app)
         if folder.is_dir():
             (folder / STOPPED).touch()
@@ -1679,6 +1884,7 @@ class Helper:
     def change_setting(self, app: str, name: str, word: str) -> None:
         at_login = autostart.folder(self.settings_file.parent)
         manage.set_for_app(self.library, self.menu, app, name, word, at_login)
+        self.review_notes(app)
         # At once, and not only when the file's monitor says so.
         if running := self.apps.get(app):
             running.review()
@@ -1739,6 +1945,87 @@ class Helper:
         if item:
             app.hand_over(item)
         app.ask(answer)
+
+    # --- notifications ---
+
+    def may_notify(self, app: str) -> bool:
+        try:
+            info = self.library.info(app)
+            file = self.library.folder(app) / "settings.json"
+            return permissions.allows(file, permissions.asked_by(info), "notifications")
+        except Problem:
+            return False
+
+    def _notes_changed(self, all_gone: bool) -> None:
+        if all_gone:
+            # Not when the person has closed one: what they have put away stays away.
+            for running in list(self.apps.values()):
+                running.tell_unseen()
+        self._rest()
+
+    def review_notes(self, app: str) -> None:
+        """Takes away what the app may no longer show."""
+        if not self.may_notify(app):
+            self.notes.cancel_all(app, lambda note: not note.ours)
+        else:
+            file = self.library.folder(app) / "settings.json"
+            off = {key for key, one in settings.channels(file).items() if one["off"]}
+            self.notes.cancel_all(app, lambda note: note.channel in off)
+        if running := self.apps.get(app):
+            running.tell_unseen()
+
+    def switch_channel(self, app: str, key: str, on: bool) -> None:
+        settings.switch_channel(self.library.folder(app) / "settings.json", key, on)
+        self.review_notes(app)
+
+    def pressed_note(
+        self, app: str, key: str, which: str, reply: str, note: notifications.Note, token: str
+    ) -> None:
+        if key == notifications.OURS:
+            self._pressed_ours(app, which, token)
+            return
+        if not self.may_notify(app):
+            # Removed or taken back by a command that did not come through here.
+            self.notes.cancel_all(app)
+            self._rest()
+            return
+        if self.ended or app in self.busy:
+            return
+        button = note.buttons[int(which)] if which != "default" else None
+        if button and button.reply and not reply:
+            # The desktop cannot take a reply: the button opens the app.
+            button, which = None, "default"
+        screen = button.screen if button else note.screen
+        words = {"key": key, "which": which, "reply": reply, "blob": button.blob if button else note.blob}
+        running = self.apps.get(app)
+        try:
+            if running and running.failed:
+                # Only the notice that says so is left of it.
+                self.forget(running)
+                running = self.apps.get(app)
+            if running and running.closing:
+                again = lambda: self.pressed_note(app, key, which, reply, note, token)
+                running.after.append((again, _unheard))
+            elif running:
+                running.press(words, screen, token)
+            else:
+                started = self.apps[app] = Installed(self, app, token, background=not screen)
+                started.at_login = False
+                started.presses.append(words)
+                started.ask(_unheard)
+        except (Problem, OSError) as problem:
+            print(f"kite-droidd: {app} cannot be started for a notification: {problem}", file=sys.stderr)
+        self._rest()
+
+    def _pressed_ours(self, app: str, which: str, token: str) -> None:
+        running = self.apps.get(app)
+        if which == "0":
+            self.stopped_by_the_person(app)
+            if running:
+                running.stop(False, _unheard)
+        elif running and not running.closing:
+            running.come_back(token)
+        self._rest()
 
     def run_in_background(self, name: str, answer: Callable[[dict], None]) -> None:
         """Starts an app without a window, where the person lets it run so and has not stopped it."""
@@ -1820,6 +2107,7 @@ class Helper:
 
     def end(self) -> None:
         self._drop_questions()
+        self.notes.close_all()
         for window in list(self.windows.values()):
             window.close()
         for app in list(self.apps.values()):

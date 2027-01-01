@@ -85,7 +85,9 @@ def compiled(name: str, version: int = 1) -> dict[str, tuple[zipfile.ZipInfo, by
         classes = work / "classes"
         classes.mkdir()
         sources = sorted([*(source / "java").rglob("*.java"), *generated.rglob("*.java")])
-        java.compile_java(sources, classes)
+        # Android's classes carry annotations that are not there to read: an app that names one of them,
+        # as any app may, is no fault.
+        java.compile_java(sources, classes, lint="all,-classfile")
         java.dex(classes, work / "dex.jar")
         # As aapt2 packed them: the resource table must stay as it is, not compressed.
         with zipfile.ZipFile(linked) as parts:

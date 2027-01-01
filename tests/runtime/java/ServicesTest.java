@@ -106,12 +106,12 @@ public final class ServicesTest {
         assert manager(ActivityManager.class).getRunningAppProcesses() == null
                 || manager(ActivityManager.class).getRunningAppProcesses().isEmpty();
         // A call that returns a list in Android's own wrapping.
-        assert manager(NotificationManager.class).getNotificationChannels().isEmpty();
+        assert manager(NotificationManager.class).getNotificationChannelGroups().isEmpty();
         assert manager(ConnectivityManager.class).getActiveNetwork() == null;
         assert !context().getPackageManager().hasSystemFeature("android.hardware.nfc");
         String report = registry.calls.report();
         assert report.contains("IActivityManager.getRunningAppProcesses") : report;
-        assert report.contains("INotificationManager.getNotificationChannels") : report;
+        assert report.contains("INotificationManager.getNotificationChannelGroups") : report;
     }
 
     @SuppressWarnings("deprecation")  // getRealMetrics: it is what apps still call

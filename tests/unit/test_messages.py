@@ -106,3 +106,35 @@ def test_a_claim_is_true_or_false_and_nothing_else():
     for wrong in ({"ev": "service"}, {"ev": "service", "on": 1}, {"ev": "service", "on": "yes"}):
         with pytest.raises(messages.BadMessage):
             parse(wrong)
+
+
+def test_a_notification_is_held_to_its_shape():
+    yes = {"quiet": False, "service": False, "summary": False, "screen": True}
+    good = {"ev": "notify", "key": "1:", **yes, "title": "t"}
+    assert parse(good).words["title"] == "t"
+    button = {"label": "b", "screen": False, "reply": False}
+    for wrong in (
+        {"key": "x" * 500},
+        {"title": "x" * 2000},
+        {"quiet": 1},
+        {"progress": 101},
+        {"buttons": [button] * 4},
+        {"buttons": [{**button, "label": "x" * 200}]},
+        {"blob": "x" * 20000},
+    ):
+        with pytest.raises(messages.BadMessage):
+            parse(good | wrong)
+
+
+def test_a_notifications_picture_is_small_and_plain_memory():
+    yes = {"quiet": False, "service": False, "summary": False, "screen": True}
+    good = {"ev": "notify", "key": "1:", **yes, "width": 2, "height": 2}
+    handle = memfd(16)
+    assert parse(good, [handle]).size == (2, 2)
+    with pytest.raises(messages.BadMessage):
+        parse(good | {"width": 4000}, [memfd(16)])
+    # A pipe would keep the helper waiting for ever.
+    reading, writing = os.pipe()
+    with pytest.raises(messages.BadMessage, match="plain memory"):
+        parse(good, [reading])
+    os.close(writing)

@@ -95,6 +95,8 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
             raise Problem(f"Say what {name} shall be: `kite-droid settings {name} on` or `off`.")
         if app is not None:
             manage.set_for_app(library, menu_of(where), app, name, value, autostart.folder(where.config))
+            # An app that has ended has nobody watching its settings, and may have notifications up.
+            _review(where, app)
         else:
             settings.change(file, name, value)
     values = settings.load(file)
@@ -312,6 +314,13 @@ def run_logs(app: str, as_json: bool) -> int:
     return 0
 
 
+def _review(where: paths.Paths, app: str) -> None:
+    """Has a running helper take away the notifications that should not be there any more."""
+    # Without a session, as over SSH, there is no helper to tell and nothing on a screen.
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        client.ask(where, {"do": "review", "app": app}, start=False)
+
+
 def run_remove(app: str, keep_data: bool, as_json: bool) -> int:
     where = paths.find()
     library, menu = Library(where.apps), menu_of(where)
@@ -326,6 +335,7 @@ def run_remove(app: str, keep_data: bool, as_json: bool) -> int:
         # With its data kept, it is given the time to save it.
         client.ask(where, {"do": "stop", "app": app, "now": not keep_data}, start=False)
         go()
+    _review(where, app)
     said = f"Removed {app} and its data."
     if keep_data:
         said = f"Removed {app}; its data is kept. `kite-droid remove {app}` deletes it."

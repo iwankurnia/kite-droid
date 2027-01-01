@@ -215,3 +215,7 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T147 A finished receiver is named by the app's thread** (since Android 14), registered ones too: an ordered broadcast that waits for the receiver's own binder waits for ever.
 - **T148 A screen stack restored without a window has tasks and no live activity.** "Nothing alive, and screens were made
   before" then reads as "the last screen closed", which forgets the saved state: ask whether there are tasks.
+- **T149 Every method of a stand-in service that is not private is taken for one of Android's interface.** One more, such as
+  an accessor or a `join`, stops every app at its start (`no method of that name`). Put our own work in a second class.
+- **T150 javac cannot read some annotations in Android's classes** (`Icon`'s `RequiresPermission`), and `-Werror` makes
+  that an error. Our runtime reaches such a class through `Hidden`; test apps are compiled with `-classfile` off.

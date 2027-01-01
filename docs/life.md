@@ -139,8 +139,16 @@ or recording, woken for something, in the middle of something with the desktop, 
 - Before logging out: systemd must leave the helper more than five seconds (`TimeoutStopSec`).
 - The times are not yet in `settings.py`, which knows only on and off.
 
-**M7.4** "It runs in the background" is shown for as long as the reason is a service, sound or a recording, not in the ten seconds after closing. An
-app without the notification permission gets a line of ours with "Stop" instead, or it would run unseen.
+**Notifications (M7.4)** An app's notifications are shown only after the person's yes, asked at the first one from an app that has had a window; a
+foreground service's follows the same yes. A press wakes the app (`PRESSED`), also a frozen or an ended one.
+
+**What runs unseen is said.** A claim (a service, sound, a recording) with no window and no service notification of the app's own on the screen gets a
+line of ours after the ten seconds of closing: "Running in the background", with "Stop". So an app without the permission cannot run unseen. The line
+shows whether or not the app may notify, and goes with the claim, the window coming back or the box.
+
+**Which notifications go.** With the box: a service's. Stopped by the person, removed, or the permission taken back: all. The helper ending: all, as a
+press on them could reach nothing. Ended for memory or for being unused: the others stay, and what a press on one means travels with it (as much of
+the intent as can be written down, at most 6,000 bytes; one that cannot be does nothing once the app has ended, though the app is started).
 
 **M7.5** Nothing here limits how *often* an app is woken. An alarm every half minute would keep it awake for ever, so `schedule.py` must set the
 least distance.

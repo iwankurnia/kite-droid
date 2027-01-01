@@ -301,6 +301,7 @@ def running_app(**parts) -> daemon.Installed:
     app.window, app.after, app.stoppers = None, [], []
     app.files = app.desktop = app.permissions = None
     app.notices, app.sharing, app.monitor = [], None, None
+    app.posted = {}
     vars(app).update(parts)
     return app
 
@@ -308,6 +309,7 @@ def running_app(**parts) -> daemon.Installed:
 def helper_that_asks(tmp_path, monkeypatch, **parts):
     helper = daemon.Helper.__new__(daemon.Helper)
     helper.library, helper._rest, helper.questions, helper.apps = mock.Mock(), mock.Mock(), {}, {}
+    helper.notes = mock.Mock()
     helper.library.folder.return_value = tmp_path
     helper.library.info.return_value = {"label": "Parts"}
     vars(helper).update(parts)
@@ -332,6 +334,18 @@ def test_the_background_question_waits_for_its_turn_and_goes_with_its_app(tmp_pa
     helper._answered(APP, "")
     helper.ask_background(APP)
     assert not helper.questions, "closed without an answer it is not put again"
+
+
+def test_an_app_that_never_stops_posting_has_its_settings_read_a_few_times_a_second(tmp_path):
+    app = running_app(timers={}, posted={}, held_notes={}, kept=tmp_path / "settings.json", title="One")
+    app.tell_unseen = mock.Mock()
+    words = {"title": "t", "text": "", "channel": "c", "buttons": ()}
+    for number in range(500):
+        app.notified(daemon.Notify(key=f"{number % 3}:", channel_name=str(number), words=words))
+    assert app.helper.may_notify.call_count == 1 and len(app.posted) == 3
+    daemon.GLib.source_remove(app.timers["notes"])
+    assert app._notes_due() and app.helper.may_notify.call_count == 2
+    assert not app._notes_due() and not app.timers, "no timer where nothing comes"
 
 
 def test_while_something_is_deleted_nothing_starts_and_no_second_deletion():

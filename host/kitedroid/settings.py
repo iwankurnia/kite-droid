@@ -43,6 +43,9 @@ FOR_AN_APP = ("network", *ONLY_FOR_AN_APP)
 WORDS = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}
 
 
+CHANNELS_AT_MOST = 32
+
+
 def _changed(file: Path) -> dict[str, object]:
     try:
         found = json.loads(file.read_text(encoding="utf-8"))
@@ -125,6 +128,35 @@ def note_asked(file: Path, name: str) -> None:
 def was_asked(file: Path, name: str) -> bool:
     """Is there an answer, or was the one question put already?"""
     return decided(file, name) is not None or _changed(file).get(f"{name}_asked") is True
+
+
+def channels(file: Path) -> dict[str, dict]:
+    """The notification channels that an app has used: id to its name and whether the person switched it
+    off."""
+    found = _changed(file).get("channels")
+    return {
+        key: {"name": str(one.get("name", "")), "off": one.get("off") is True}
+        for key, one in (found if isinstance(found, dict) else {}).items()
+        if isinstance(one, dict)
+    }
+
+
+def note_channels(file: Path, named: dict[str, str]) -> None:
+    """Keeps channels for the settings window, by id. An app gets no more of them than CHANNELS_AT_MOST."""
+    found = channels(file)
+    before = {key: one["name"] for key, one in found.items()}
+    for key, name in named.items():
+        if key in found or len(found) < CHANNELS_AT_MOST:
+            found[key] = {"name": name, "off": found.get(key, {}).get("off", False)}
+    if {key: one["name"] for key, one in found.items()} != before:
+        _write(file, _changed(file) | {"channels": found})
+
+
+def switch_channel(file: Path, key: str, on: bool) -> None:
+    found = channels(file)
+    if key in found:
+        found[key]["off"] = not on
+        _write(file, _changed(file) | {"channels": found})
 
 
 def chosen_folder(file: Path, name: str) -> str:

@@ -10,7 +10,7 @@ from typing import Protocol
 
 from gi.repository import GLib, Gtk, Pango
 
-from .. import life, manage, settings
+from .. import life, manage, permissions, settings
 from ..door import media
 from ..library import Library
 from ..paths import Problem
@@ -32,6 +32,7 @@ class Host(Protocol):
     def release_app(self, app: str) -> None: ...
     def uninstall(self, app: str, keep_data: bool) -> None: ...
     def change_setting(self, app: str, name: str, word: str) -> None: ...
+    def switch_channel(self, app: str, key: str, on: bool) -> None: ...
     def settings_closed(self, app: str) -> None: ...
 
 
@@ -102,6 +103,10 @@ class AppSettings:
         if manage.claims_links(info):
             self._switch(box, "links", "Offer it for links", "Such as mail addresses that you click.")
         self._switch(box, "background", "Keep running in the background", "And start when you log in.")
+        if permissions.wanted("notifications", permissions.asked_by(info)):
+            self._switch(box, "notifications", "Notifications", "What it shows beside the others.")
+            for key, channel in settings.channels(self._file()).items():
+                self._channel(box, key, channel)
 
         box.append(_label("Storage", "heading"))
         self.sizes = _label("Counting…")
@@ -171,7 +176,8 @@ class AppSettings:
         allowed = settings.load(self._file())
         found = []
         for name in settings.DEVICES:
-            if allowed[name]:
+            # Notifications have a switch of their own above.
+            if allowed[name] and name != "notifications":
                 words = name.capitalize()
                 found.append((words, words, lambda name=name: self._folder_off(name)))
         for name in settings.FOLDERS:
@@ -265,6 +271,20 @@ class AppSettings:
         row.append(switch)
         box.append(row)
         self.switches[name] = switch
+
+    def _channel(self, box: Gtk.Box, key: str, channel: dict) -> None:
+        """One kind of notification, by the name the app gave it."""
+        name = life.clean(channel["name"], 1) or life.clean(key, 1) or "Without a name"
+        row = Gtk.Box(spacing=12, margin_start=18)
+        row.append(_label(name, hexpand=True))
+        switch = Gtk.Switch(active=not channel["off"], valign=Gtk.Align.CENTER)
+        _named(switch, f"Notifications: {name}")
+        switch.connect(
+            "notify::active",
+            lambda *_: self._try(lambda: self.host.switch_channel(self.app, key, switch.get_active())),
+        )
+        row.append(switch)
+        box.append(row)
 
     def _switched(self, name: str, on: bool) -> None:
         if not self._try(lambda: self.host.change_setting(self.app, name, "on" if on else "off")):

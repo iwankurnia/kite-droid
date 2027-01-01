@@ -4,6 +4,7 @@ import android.app.ActivityManager;
 import android.app.ActivityThread;
 import android.app.Application;
 import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.IIntentReceiver;
 import android.content.IIntentSender;
 import android.content.Intent;
@@ -11,9 +12,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
 import android.os.RemoteException;
 import android.util.Log;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 
@@ -24,6 +27,8 @@ import java.util.Objects;
  */
 final class PendingIntents {
     private static final String TAG = "kite-droid";
+    /** As messages.py allows, less what the letters add. */
+    private static final int BLOB_AT_MOST = 6000;
 
     /** {@code ActivityManager.INTENT_SENDER_*}. */
     private static final int BROADCAST = 1;
@@ -160,6 +165,56 @@ final class PendingIntents {
                 ? new ActivityManager.PendingIntentInfo(app.get().name(), InstalledApp.UID,
                         (one.flags & PendingIntent.FLAG_IMMUTABLE) != 0, one.type)
                 : null;
+    }
+
+    /** A sender put together again from what the desktop's side kept, with the inputs for a reply. */
+    record Kept(IIntentSender sender, RemoteInput[] inputs) {}
+
+    /**
+     * What it means, in bytes that a later process of the app can read; "" where it cannot be written down,
+     * as with a file or a binder inside, or where it is too long to send.
+     */
+    synchronized String kept(IIntentSender sender, RemoteInput[] inputs) {
+        if (!(sender instanceof Sender one) || one.canceled) {
+            return "";
+        }
+        Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeInt(one.type);
+            parcel.writeInt(one.flags);
+            one.intent.writeToParcel(parcel, 0);
+            parcel.writeTypedArray(inputs, 0);
+            byte[] bytes = parcel.marshall();
+            return bytes.length > BLOB_AT_MOST ? "" : Base64.getEncoder().encodeToString(bytes);
+        } catch (RuntimeException error) {
+            Log.i(TAG, "a press on it means nothing once the app has ended: " + error.getMessage());
+            return "";
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    /** Null where there is nothing to read. The bytes are the app's own, handed back. */
+    Kept restored(String blob) {
+        if (blob.isEmpty()) {
+            return null;
+        }
+        Parcel parcel = Parcel.obtain();
+        try {
+            byte[] bytes = Base64.getDecoder().decode(blob);
+            parcel.unmarshall(bytes, 0, bytes.length);
+            parcel.setDataPosition(0);
+            Sender sender = new Sender(parcel.readInt(), null, 0, parcel.readInt());
+            sender.owner = this;
+            sender.intent = Intent.CREATOR.createFromParcel(parcel);
+            return new Kept(sender, parcel.createTypedArray(RemoteInput.CREATOR));
+        } catch (RuntimeException error) {
+            // Written by an older version of the app, or of Android.
+            Log.w(TAG, "what a notification meant cannot be read", error);
+            return null;
+        } finally {
+            parcel.recycle();
+        }
     }
 
     boolean isActivity(IIntentSender sender) {

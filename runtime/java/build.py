@@ -28,7 +28,9 @@ def run(*command: str) -> None:
         raise Problem(f"{Path(command[0]).name} failed; its messages are above")
 
 
-def compile_java(sources: list[Path], classes: Path, beside: tuple[Path, ...] = ()) -> None:
+def compile_java(
+    sources: list[Path], classes: Path, beside: tuple[Path, ...] = (), lint: str = "all"
+) -> None:
     """`android.*` comes from Android's jar (and `beside`, what it lacks), `java.*` from the JDK, so that our
     code stays Java 17."""
     run(
@@ -38,7 +40,7 @@ def compile_java(sources: list[Path], classes: Path, beside: tuple[Path, ...] = 
         "-proc:none",
         "-encoding",
         "utf-8",
-        "-Xlint:all",
+        f"-Xlint:{lint}",
         "-Werror",
         "-classpath",
         ":".join(map(str, [ANDROID, *beside])),

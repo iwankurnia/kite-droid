@@ -165,15 +165,15 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 
 ## Life of an app (M7)
 
-`save`, `saved`, `show` and `close` are above. `service`, `empty`, `ready` and `battery` are built; the rest is still to be built.
+`save`, `saved`, `show` and `close` are above. `service`, `empty`, `ready`, `battery`, `clicked`, `notify` and `unnotify` are built; the rest is still to be built.
 
 | Direction | Message | Meaning |
 |---|---|---|
 | to the app | event `state`: `visible`, `background`, `trim` | Android's stop, start and memory calls |
 | to the app | event `alarm`: `token` | a time the app asked for has come |
-| to the app | event `clicked`: `tag`, `action` | the person pressed a notification |
-| from the app | request `notify`: `tag`, `title`, `text`, `actions`, `progress`, icon as a file | show or replace a notification |
-| from the app | request `unnotify`: `tag` | remove it |
+| to the app | event `clicked`: `key`, `which` (`default` or a button's number), `reply`, `blob` | the person pressed a notification |
+| from the app | event `notify`: `key` (≤300), `title`, `text`, `channel`, `channel_name`, `quiet`, `service`, `group`, `summary`, `screen`, `blob`, `buttons` (≤3: `label`, `screen`, `reply`, `blob`), `progress` (0–100), `width` and `height` (≤256) with one memfd of RGBA pixels | show or replace a notification |
+| from the app | event `unnotify`: `key` (empty: all) | remove it |
 | from the app | event `service`: `on` | a foreground service runs, or none any more: a claim, good for a limited time ([life.md](life.md)) |
 | from the app | event `ready` | started without a window, the app is there |
 | from the app | event `empty` | the last screen has closed and the app stays for a service: its window goes |

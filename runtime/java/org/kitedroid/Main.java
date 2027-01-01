@@ -190,6 +190,7 @@ public final class Main {
             }
         });
         InputEvents.join(link, start.windows());
+        start.notifications().join(link);
         start.windows().dragging().join(link, start.files().clips());
         try {
             JSONObject welcome = link.request(Message.request("hello").with("version", 1))

@@ -23,6 +23,12 @@ PLACE_AT_MOST = 2 * SIDE_AT_MOST
 LAYERS_AT_MOST = 64
 PLANES_AT_MOST = 4
 NUMBER = 2**31 - 1
+# A notification's key, channel, texts and what a press means. The picture is at most this many pixels a side.
+KEY_AT_MOST = 300
+BLOB_AT_MOST = 8 * 1024
+LABEL_AT_MOST = 128
+PICTURE_SIDE = 256
+NOTE_TEXTS = (("title", 1024), ("text", 4096), ("channel", 256), ("group", 256))
 TITLE_AT_MOST = 256
 # Control and format characters, half a character, and breaks. Not str.isprintable: Android may know letters
 # that this Python's Unicode does not have yet.
@@ -299,6 +305,23 @@ class Ready(Message):
 
 
 @dataclass
+class Notify(Message):
+    """A notification. `size` is the picture's width and height; `files` then holds its pixels."""
+
+    key: str = ""
+    channel_name: str = ""
+    words: dict = field(default_factory=dict)
+    size: tuple[int, int] | None = None
+
+
+@dataclass
+class Unnotify(Message):
+    """`key` "" takes back all of the app's."""
+
+    key: str = ""
+
+
+@dataclass
 class Background(Message):
     """The person went back from the first screen: the window goes out of the way."""
 
@@ -536,6 +559,45 @@ def _ready(about: dict, files: list[int]) -> Ready:
     return Ready()
 
 
+def _blob(about: dict) -> str:
+    return _text(about, "blob", "", BLOB_AT_MOST)
+
+
+def _notify(about: dict, files: list[int]) -> Notify:
+    words: dict = {name: _text(about, name, "", most) for name, most in NOTE_TEXTS}
+    words |= {name: _yes(about, name) for name in ("quiet", "service", "summary", "screen")}
+    words["blob"] = _blob(about)
+    words["progress"] = _whole(about, "progress", 0, 100) if "progress" in about else None
+    words["buttons"] = tuple(
+        {
+            "label": _text(one, "label", "", LABEL_AT_MOST),
+            "screen": _yes(one, "screen"),
+            "reply": _yes(one, "reply"),
+            "blob": _blob(one),
+        }
+        for one in (_list(about, "buttons", 0, 3) if "buttons" in about else [])
+    )
+    size = None
+    if "width" in about:
+        size = (_whole(about, "width", 1, PICTURE_SIDE), _whole(about, "height", 1, PICTURE_SIDE))
+        try:
+            # Only plain memory has seals: reading it cannot hang, whatever else the app could hand over.
+            fcntl.fcntl(files[0], F_GET_SEALS)
+        except OSError as error:
+            raise BadMessage("a picture that is not plain memory") from error
+    return Notify(
+        key=_text(about, "key", most=KEY_AT_MOST),
+        channel_name=_text(about, "channel_name", "", TITLE_AT_MOST),
+        words=words,
+        size=size,
+        files=tuple(files),
+    )
+
+
+def _unnotify(about: dict, files: list[int]) -> Unnotify:
+    return Unnotify(key=_text(about, "key", "", KEY_AT_MOST))
+
+
 def _background(about: dict, files: list[int]) -> Background:
     return Background()
 
@@ -546,6 +608,8 @@ def _file_count(kind: str, about: dict) -> int:
         return len(_list(about, "planes", 1, PLANES_AT_MOST))
     if kind == "shm":
         return 1
+    if kind == "notify":
+        return 1 if "width" in about else 0
     if kind == "present":
         return _whole(about, "fences", 0, FILES_AT_MOST) if "fences" in about else 0
     return 0
@@ -565,6 +629,8 @@ EVENTS = {
     "service": _service,
     "empty": _empty,
     "ready": _ready,
+    "notify": _notify,
+    "unnotify": _unnotify,
 }
 
 

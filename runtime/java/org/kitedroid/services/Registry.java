@@ -57,6 +57,7 @@ public final class Registry {
     private SharedFiles files;
     private ServiceRunner runner;
     private Broadcasts broadcasts;
+    private Notifications notifications;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -95,6 +96,9 @@ public final class Registry {
         SharedFiles files = new SharedFiles();
         ServiceRunner runner = new ServiceRunner(app);
         Broadcasts broadcasts = new Broadcasts(app);
+        ActivityHandler activity = new ActivityHandler(app, drawing, files, runner, broadcasts);
+        Notifications notifications = new Notifications(app, activity.pending);
+        runner.notifications = notifications;
         Registry registry = install(app, List.of(
                 connectivity,
                 web,
@@ -102,7 +106,8 @@ public final class Registry {
                 new PermissionHandler(app),
                 new PermissionCheckerHandler(app),
                 new AppOpsHandler(app),
-                new ActivityHandler(app, drawing, files, runner, broadcasts),
+                activity,
+                new NotificationHandler(notifications),
                 new UriGrantsHandler(files),
                 new ContentHandler(),
                 new TaskHandler(app),
@@ -125,6 +130,7 @@ public final class Registry {
         registry.files = files;
         registry.runner = runner;
         registry.broadcasts = broadcasts;
+        registry.notifications = notifications;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
@@ -156,6 +162,10 @@ public final class Registry {
     /** The app's own services; null where only some handlers were asked for. */
     public ServiceRunner services() {
         return runner;
+    }
+
+    public Notifications notifications() {
+        return notifications;
     }
 
     public Broadcasts broadcasts() {

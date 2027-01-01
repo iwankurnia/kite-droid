@@ -33,6 +33,9 @@ import org.kitedroid.Hidden;
  * transport that there is not yet (M11.1).
  */
 public final class ServiceRunner {
+    /** Set once, before the app's code; null in a test of the services alone. */
+    Notifications notifications;
+
     private static final String TAG = "kite-droid";
     /** What the app sees of itself while a service of its runs: {@code PROCESS_STATE_SERVICE}. */
     private static final int STATE = 10;
@@ -247,12 +250,20 @@ public final class ServiceRunner {
         }
     }
 
-    synchronized void foreground(ComponentName name, int id, Notification notification, int type) {
+    synchronized void foreground(ComponentName name, int id, Notification notification, int type,
+            boolean keep) {
         Running one = services.get(name.getClassName());
         if (one == null) {
             return;
         }
         one.foreground = id != 0 && notification != null;
+        if (notifications != null) {
+            if (one.foreground) {
+                notifications.foreground(one.info.name, id, notification);
+            } else {
+                notifications.background(one.info.name, keep);
+            }
+        }
         // -1: as the manifest says (T37).
         one.type = type == ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
                 ? one.info.getForegroundServiceType()
@@ -334,6 +345,9 @@ public final class ServiceRunner {
             }
         }
         later(thread -> thread.scheduleStopService(one.token));
+        if (notifications != null) {
+            notifications.background(one.info.name, false);
+        }
         tellClaims();
         if (services.isEmpty()) {
             emptied.run();

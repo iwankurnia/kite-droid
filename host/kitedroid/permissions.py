@@ -131,6 +131,15 @@ _DEVICE_QUESTIONS = {
 }
 
 
+def asked_by(info: dict) -> tuple[str, ...]:
+    """What an installed app asks for. One made for before Android 13 does not ask to send notifications,
+    and may."""
+    asked = tuple(info.get("permissions", ()))
+    if (info.get("target_sdk") or 0) < 33:
+        asked += (DEVICES["notifications"],)
+    return asked
+
+
 def wanted(name: str, asked: tuple[str, ...] | None) -> bool:
     """Does the app's manifest give it a reason for this? `asked` None: a test's own app, which asks for
     everything."""

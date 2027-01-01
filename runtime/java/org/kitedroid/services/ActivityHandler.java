@@ -3,6 +3,7 @@ package org.kitedroid.services;
 import android.app.ActivityManager;
 import android.app.ContentProviderHolder;
 import android.app.Notification;
+import android.app.Service;
 import android.content.IIntentReceiver;
 import android.content.IIntentSender;
 import android.content.IntentFilter;
@@ -32,7 +33,8 @@ final class ActivityHandler extends Handler {
     private final SharedFiles files;
     private final ServiceRunner services;
     private final Broadcasts broadcasts;
-    private final PendingIntents pending;
+    /** Of the app's pending intents; its notifications carry them. */
+    final PendingIntents pending;
 
     ActivityHandler(AppHolder app, DrawingProcesses drawing, SharedFiles files, ServiceRunner services,
             Broadcasts broadcasts) {
@@ -106,7 +108,8 @@ final class ActivityHandler extends Handler {
 
     void setServiceForeground(ComponentName className, IBinder token, int id, Notification notification,
             int flags, int type) {
-        services.foreground(className, id, notification, type);
+        services.foreground(className, id, notification, type,
+                (flags & Service.STOP_FOREGROUND_DETACH) != 0);
     }
 
     int getForegroundServiceType(ComponentName className, IBinder token) {

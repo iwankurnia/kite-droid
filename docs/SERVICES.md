@@ -37,7 +37,7 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | activity manager | services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M7 | most apps |
 | alarm | set, cancel | M7.5 | WhatsApp stops |
 | job scheduler | `schedule`, `enqueue`, `cancel`, `getAllPendingJobs` | M7.5 | background work never runs |
-| notification | enabled: Android 17 asks the permission `POST_NOTIFICATIONS`, not this service; `enqueueNotification*`, `enqueueTextToast*`, channels | M7.4 | |
+| notification | `enqueueNotificationWithTag`, cancel, channels (kept in the app), `areNotificationsEnabledForPackage` (`Notifications.java`). Groups of channels, toasts and listeners are answered with nothing | M7.4 | nothing is shown |
 | connectivity | active network, its abilities, `requestNetwork`, `listenForNetwork` with a callback | from the desktop's connection | "no network" although there is one |
 | audio | focus 1, greatest volume 15, current volume, ringer mode | M5 | T33 |
 | media metrics | `get*SessionId` | any new text | T32 |

@@ -211,7 +211,7 @@ class TestCommandTest(unittest.TestCase):
     def ran(
         self,
         name: str | None,
-        codes: tuple[int, ...] = (0,) * 12,
+        codes: tuple[int, ...] = (0,) * 15,
         chip: bool = True,
         fetched: bool = True,
     ):
@@ -266,6 +266,9 @@ class TestCommandTest(unittest.TestCase):
                 ("box", False),
                 ("box", True),
                 ("desk-android", True),
+                ("desk-android", True),
+                ("desk-android", True),
+                ("desk-android", True),
                 ("desk", False),
                 ("desk", False),
                 ("desk", True),
@@ -301,16 +304,19 @@ class TestCommandTest(unittest.TestCase):
         clips = "tests/desk/test_clipboard.py"
         cares = "tests/desk/test_settings.py"
         life = "tests/desk/test_life.py"
+        unseen = "tests/desk/test_background.py tests/desk/test_notifications.py"
         permission = "tests/desk/test_permission.py"
-        self.assertTrue(
-            asked[7][2].endswith(
-                f"{windows} {surfaces} {text} {launch} {crash} {web} {start} {documents} {media} "
-                f"{opening} {clips} {cares} {life} {permission} -s"
-            ),
-            asked[7][2],
+        # Every other one in each of two containers, and between the two all of them.
+        halves = (
+            (7, (windows, text, crash, start, media, clips, permission)),
+            (8, (surfaces, launch, web, documents, opening, cares)),
         )
+        for number, files in halves:
+            self.assertTrue(asked[number][2].endswith(" ".join((*files, "-s"))), asked[number][2])
         self.assertTrue(all((ROOT / file).is_file() for file in (windows, surfaces, text)))
-        self.assertTrue(asked[8][2].endswith("tests/apps -s"), asked[8][2])
+        self.assertTrue(asked[9][2].endswith(f"{life} -s"), asked[9][2])
+        self.assertTrue(asked[10][2].endswith(f"{unseen} -s"), asked[10][2])
+        self.assertTrue(asked[11][2].endswith("tests/apps -s"), asked[11][2])
         ignored = (
             windows,
             surfaces,
@@ -324,13 +330,14 @@ class TestCommandTest(unittest.TestCase):
             opening,
             clips,
             cares,
-            life,
             permission,
+            life,
+            *unseen.split(),
         )
         others = " ".join(["tests/desk", *(f"--ignore={file}" for file in ignored), "-m"])
-        self.assertTrue(asked[9][2].endswith(f"{others} not needs_gpu"), asked[9][2])
-        self.assertTrue(asked[10][2].endswith(f"{others} needs_gpu"), asked[10][2])
-        self.assertEqual(asked[11][2], "python3 tools/java_test.py")
+        self.assertTrue(asked[12][2].endswith(f"{others} not needs_gpu"), asked[12][2])
+        self.assertTrue(asked[13][2].endswith(f"{others} needs_gpu"), asked[13][2])
+        self.assertEqual(asked[14][2], "python3 tools/java_test.py")
         self.assertTrue(self.pictures_taken)
         self.assertTrue(self.bridge_built)
 
@@ -352,20 +359,20 @@ class TestCommandTest(unittest.TestCase):
         self.assertFalse(any(gpu for _, gpu, _ in self.ran(None, chip=False)[1]))
 
     def test_a_failure_is_kept(self):
-        for failing in range(12):
-            codes = tuple(failing + 1 if part == failing else 0 for part in range(12))
+        for failing in range(14):
+            codes = tuple(failing + 1 if part == failing else 0 for part in range(15))
             with self.subTest(codes=codes):
                 self.assertEqual(self.ran(None, codes)[0], failing + 1)
 
     def test_a_name_picks_tests_wherever_they_are(self):
-        code, asked = self.ran("plan", (0, 5, 5, 5, 5, 5, 5, 5, 5, 5))
-        self.assertEqual((code, len(asked)), (0, 10))
-        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:9]))
-        self.assertEqual(asked[9][2], "python3 tools/java_test.py plan")
-        self.assertEqual(self.ran("desk", (5, 5, 5, 5, 5, 5, 1, 0, 5, 5))[0], 1)
+        code, asked = self.ran("plan", (0, *(5,) * 12))
+        self.assertEqual((code, len(asked)), (0, 13))
+        self.assertTrue(all(run.endswith("-k plan") for _, _, run in asked[:12]))
+        self.assertEqual(asked[12][2], "python3 tools/java_test.py plan")
+        self.assertEqual(self.ran("desk", (5, 5, 5, 5, 5, 5, 1, 0, 5, 5, 5, 5, 5))[0], 1)
 
     def test_a_name_that_picks_nothing_is_not_a_pass(self):
-        self.assertEqual(self.ran("no_such_test", (5,) * 10)[0], 5)
+        self.assertEqual(self.ran("no_such_test", (5,) * 13)[0], 5)
 
 
 class AndroidContainerTest(unittest.TestCase):
