@@ -38,6 +38,11 @@ import org.kitedroid.window.WindowSession;
  */
 public final class Registry {
     private static final String TAG = "kite-droid";
+    /**
+     * Services this computer has no hardware for, by what the log calls it: asked for by name, there is none,
+     * and Android's managers then say what they say on a device without it. No adapter for Bluetooth.
+     */
+    private static final Map<String, String> ABSENT = Map.of("bluetooth_manager", "Bluetooth");
 
     private static final Hidden.Field<ServiceManager, IServiceManager> MANAGER =
             Hidden.field(ServiceManager.class, "sServiceManager");
@@ -123,6 +128,10 @@ public final class Registry {
                 new ClipboardHandler(files),
                 new ThermalHandler(),
                 new MediaMetricsHandler(),
+                new LocationHandler(),
+                new VibratorHandler(),
+                new BiometricHandler(),
+                new WifiHandler(),
                 new AutofillHandler(),
                 new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),
                 new WindowHandler(windows),
@@ -223,6 +232,11 @@ public final class Registry {
 
     private LocalBinder service(String name) {
         calls.asked(name);
+        String missing = ABSENT.get(name);
+        if (missing != null) {
+            Absent.once(missing);
+            return null;
+        }
         return services.computeIfAbsent(name, LocalBinder::new);
     }
 

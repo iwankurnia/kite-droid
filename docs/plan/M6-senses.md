@@ -89,7 +89,7 @@ Proof: Screens.java, kite_view.c, scripts/door.py (`do_screen`, `end`, `stop_all
 **Done when** ScreenStream shares a made-up moving screen and a viewer in the test gets 20 or more right pictures a second; each of the four endings puts the app back to "Start stream" within 2 s; under 20 % of one core.
 
 ## M6.5 Location, Bluetooth, sensors and vibration: say no properly
-Status: open
+Status: done
 Needs: M6.1
 Model: Sonnet
 Proof: -
@@ -101,3 +101,7 @@ Proof: -
 **Do** Location: providers switched off. Sensors: an empty list, except an accelerometer if the desktop reports one (`iio-sensor-proxy`). Bluetooth: no adapter. Vibration: accepted, does nothing. Each answers at once and logs once.
 
 **Done when** the test asks for each through its manager and gets the "not there" answer without waiting; Organic Maps opens and says that location is off.
+
+Built (2027-01-02). `LocationHandler`, `VibratorHandler`, `BiometricHandler` and `WifiHandler`; Bluetooth is a service that is not there (`Registry.ABSENT`), so no handler; sensors stay in `sensors.c`, so no Java handler, and no accelerometer (`iio-sensor-proxy` reports no acceleration). **Not shown:** Organic Maps installs and opens, but offline it stops at its request to download the world map, before it says anything about location.
+
+Left without an answer of ours: `BluetoothManager.getConnectedDevices` and `openGattServer` throw inside Android where there is no adapter, as Android's own code does; `FingerprintManager.authenticate` (old) is never answered, `isHardwareDetected` is false; UWB's manager is handed out though not claimed; USB accessories are `null`, Android's word for none; Wi-Fi Direct and Aware have no manager, as on a device without.

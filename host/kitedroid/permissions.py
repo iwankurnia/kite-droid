@@ -87,7 +87,7 @@ _ROWS = (
     (REFUSED, "the desktop's calendars are not reached", "READ_CALENDAR WRITE_CALENDAR"),
     (
         REFUSED,
-        "no location for now",
+        "there is no location: nothing would follow a yes",
         "ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION ACCESS_BACKGROUND_LOCATION",
     ),
     (REFUSED, "would reach beyond the app", "SYSTEM_ALERT_WINDOW WRITE_SETTINGS REQUEST_INSTALL_PACKAGES"),

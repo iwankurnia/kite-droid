@@ -217,6 +217,12 @@ final class PendingIntents {
         }
     }
 
+    /** Whether what it sends names the package or the part that is to get it. */
+    synchronized boolean isTargeted(IIntentSender sender) {
+        return sender instanceof Sender one
+                && (one.intent.getPackage() != null || one.intent.getComponent() != null);
+    }
+
     boolean isActivity(IIntentSender sender) {
         return sender instanceof Sender one && one.type == ACTIVITY;
     }

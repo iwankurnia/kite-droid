@@ -1,5 +1,5 @@
-/* There are no sensors, as on a device without any: every list is empty (step M6.5 makes this a service of
- * ours, which may offer what the desktop has).
+/* There are no sensors, as on a device without any: every list is empty. The desktop's sensor service gives
+ * the way up as a word and no acceleration, so there is no accelerometer to offer either.
  *
  * Android's libsensor asks "sensorservice", a native service of the system server, and waits five minutes
  * for it before it ends the process: an app that only asks for the sensor manager stands still. These are all
@@ -14,10 +14,19 @@
 #define ANSWER(name, function, symbol) \
     extern __typeof__(function) name __asm__(symbol) __attribute__((visibility("default"), alias(#function)))
 
+/* liblog's, and Android's priority "info". */
+int __android_log_write(int priority, const char *tag, const char *text);
+#define INFO 4
+
 /* A reference to the manager. Nothing reads what it points to: every method is answered here. */
 static char manager[1];
+/* Set by whichever thread asks first; only read and set atomically. */
+static char said;
 
 static void *instance(void) {
+    if (!__atomic_test_and_set(&said, __ATOMIC_RELAXED)) {
+        __android_log_write(INFO, "kite-droid", "the app asks for sensors: none is offered");
+    }
     return manager;
 }
 

@@ -61,7 +61,12 @@ def start_app(desk: Desk, app: str, apk: Path, link: Path) -> int:
 def family(pid: int) -> list[int]:
     """The process and all that it started."""
     found = [pid]
-    for task in Path(f"/proc/{pid}/task").iterdir():
+    try:
+        tasks = list(Path(f"/proc/{pid}/task").iterdir())
+    except (FileNotFoundError, ProcessLookupError):
+        # It has ended since its parent named it.
+        return found
+    for task in tasks:
         try:
             children = (task / "children").read_text().split()
         except (FileNotFoundError, ProcessLookupError):

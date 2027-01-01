@@ -28,6 +28,11 @@ all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 
+# It says in Android's log, once, that an app asked for sensors.
+$(BUILD)/libkd_sensors.so: sensors.c include/bionic.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(ANDROID)/system/lib64/liblog.so $(LIBC) -o $@
+
 $(BUILD)/libkd_%.so: %.c include/bionic.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(LIBC) -Wl,--as-needed $(BIONIC)/libdl.so -o $@

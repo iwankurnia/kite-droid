@@ -221,3 +221,9 @@ Found when the proof was moved from the community build (first Android 17) to Go
   that an error. Our runtime reaches such a class through `Hidden`; test apps are compiled with `-classfile` off.
 - **T151 `MediaSession.setQueue` writes into a binder the session service hands out** (`getBinderForSetQueue`); answered with
   nothing, the app ends on a null. One that takes every transaction is enough.
+- **T152 Some empty answers are lies or waits.** `canAuthenticate` unanswered is 0, which is "ready"; a biometric prompt and `Geocoder.getFromLocation` then wait for ever; `LocationManager` throws nothing and calls nothing.
+- **T153 A stand-in for a service says that the hardware is there.** `BluetoothAdapter` is made wherever `bluetooth_manager` has a binder. Without Bluetooth the name must have none (`Registry.ABSENT`).
+- **T154 Tests inside Android must call `ActivityThread.initializeMainlineModules()`**, as an app's process does: without it the Bluetooth, telephony and NFC classes find no service manager and answer differently from in an app.
+- **T155 javac wants `androidx.annotation.RequiresApi`** to read Android's Wi-Fi classes under `-Werror`; it is a stub of ours (`runtime/stubs`).
+- **T156 Android asks whether a pending intent is aimed at a package** before it takes one for location or USB (`isIntentSenderTargetedToPackage`). Unanswered, that is "no", and the call throws.
+- **T157 Killing bubblewrap does not end a box that is still being made.** Its inner process takes up `--die-with-parent` only just before the app runs. Until then it goes on alone, and an opened gate lets the app run without limits. End the process group, before the gate opens (`box._kill_group`).

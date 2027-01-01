@@ -186,6 +186,22 @@ class Asker:
         return found
 
     def touch(self) -> None:
+        """A tap while the app is made anew for its window's size, just after its start, gets lost: then once
+        more, as a person does."""
+        before = self.touched()
+        for _ in range(3):
+            self.tap()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if self.touched() > before:
+                    return
+                time.sleep(0.02)
+        raise AssertionError("the app got none of three taps")
+
+    def touched(self) -> int:
+        return self.world.lines().count("touched")
+
+    def tap(self) -> None:
         place = wait_for(lambda: [one for one in self.nodes("Media") if one["name"] == "Media"], "the app")[0]
         rect = place["rect"]
         self.you.press(rect["x"] + rect["width"] // 2, rect["y"] + rect["height"] // 2, still=False)

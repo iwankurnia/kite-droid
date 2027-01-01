@@ -340,9 +340,9 @@ def test_a_page_that_hangs_holds_up_nothing_but_itself(home, desk, site):
     site.wait("/ran")
     time.sleep(2)
     [child] = drawing()
+    # An idle page uses nothing. On a busy computer a hanging one gets less than a whole processor.
     before = ticks([child])
-    time.sleep(1)
-    assert ticks([child]) - before > 50, "the page does not hang"
+    waited(lambda: ticks([child]) - before > 50, "the page to hang", 10)
     # The app and the helper still answer.
     command(desk, "stop", APP)
     waited(lambda: not drawing() and not running(), "the app to close", 20)

@@ -57,7 +57,10 @@ public final class ServicesTest {
     static synchronized Context context() {
         if (context == null) {
             Looper.prepareMainLooper();
-            registry = Registry.install(Features.here(false));
+            // With Wi-Fi: Android hands out its manager only where it is claimed.
+            registry = Registry.install(Features.here(true));
+            // As every app's process does before its first manager (start/AppStart).
+            ActivityThread.initializeMainlineModules();
             // What starting an app will set up (T12); the window session is not handed out without it.
             ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create());
             context = ActivityThread.systemMain().getSystemContext();

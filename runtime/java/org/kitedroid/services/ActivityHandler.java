@@ -166,6 +166,11 @@ final class ActivityHandler extends Handler {
         return pending.info(sender);
     }
 
+    /** Left unanswered, a location or USB request with a pending intent is refused as aimed at nobody. */
+    boolean isIntentSenderTargetedToPackage(IIntentSender sender) {
+        return pending.isTargeted(sender);
+    }
+
     boolean isIntentSenderAnActivity(IIntentSender sender) {
         return pending.isActivity(sender);
     }

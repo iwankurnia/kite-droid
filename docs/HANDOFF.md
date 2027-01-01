@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M4 and M6.1 are built**; **M6.2 to M6.4 wait for M5**, M6.5 is open. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M4, M6.1 and M6.5 are built**; **M6.2 to M6.4 wait for M5**. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -15,6 +15,7 @@
 - Notifications (`notifications.py`, `Notifications.java`): title, text, picture, three buttons, reply, progress, groups, silent channels, only after a yes; a switch per app and per channel in the settings window; a press reaches a frozen or an ended app; what runs with nothing on the screen is said, with "Stop".
 - `kite-droid install`, `list`, `info`, `run`, `stop`, `logs`, `remove`, `doctor`, `settings`, each with `--json`; installed apps in the desktop's menu.
 - An app runs in its own box ([security.md](security.md)) and keeps its data: windows, dialogs, menus, pictures inside a window, the graphics chip, typing, dark mode, text size, title and colour.
+- Hardware that is not there says so at once (M6.5): location switched off, no Bluetooth adapter, no sensors, vibration dropped, no fingerprint reader, Wi-Fi with nothing known of the network. One line in the log for each kind (`tests/runtime/java/AbsentHardwareTest.java`).
 - A network with the computer itself closed to apps; web pages, drawn in a second box; crashes and hangs are said.
 - The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, and the desktop's own file window (`backends/`, `portal.py`) for `pick`.
 - Android's side (`runtime/java/org/kitedroid/files/`): open, save, choose folder, get content and photo pickers; a documents provider over the keys; kept addresses over restarts; thumbnails the desktop already has.
@@ -27,7 +28,8 @@
 
 ## What does not
 
-- **No sound** (M5; AntennaPod's play button ends in "AudioTrack init failed", its service stays in front), **no camera, microphone or screen sharing** (M5, M6), **no sensors** (M6.5).
+- No location, Bluetooth or accelerometer for apps. Organic Maps was seen only as far as its offline "download the map" screen.
+- **No sound** (M5; AntennaPod's play button ends in "AudioTrack init failed", its service stays in front), **no camera, microphone or screen sharing** (M5, M6).
 - A yes to camera or microphone opens nothing yet: the app holds the permission and finds no such service behind it.
 - Notifications were never shown by a real desktop's service: only a made-up one.
 - Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod and a local folder: title, artist, length and picture show, a seek from the bus moves it and Play makes it try again; it stays "Stopped" with no audio output. **M5 must show:** it goes "Playing", the position moves, Pause works, and it plays on with its window closed. It offers no next or previous.
@@ -150,3 +152,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M7.3, points 5 and 6: the background question and its switch, starts without a window, start at login by one autostart file, boot completed from our side. With no screen resumed the stack looked empty to itself and ended the app (T148).
 - **2027-01-02** M7.4, points 1 to 5: notifications, with limits and permission on the desktop's side; a press on an ended app carries what it meant; the life tests are two parts of the run. T149, T150.
 - **2027-01-02** M7.4, point 6: media sessions as MPRIS players, one bus connection per app. Tried with AntennaPod and a local folder, without sound. T151.
+- **2027-01-02** M6.5: absent hardware answers at once (location off, no Bluetooth adapter, no sensors, no fingerprint reader, Wi-Fi with nothing of the network); no accelerometer, as the desktop reports no acceleration; location stays refused without a question. Organic Maps seen only to its offline download screen. T152 to T155.

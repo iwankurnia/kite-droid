@@ -32,7 +32,12 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | task manager, client controller | start, finish, results, the screen's task, caller, orientation and saved state | `screens/ScreenStack`; this app's own screens alone (M4.5 adds the outside) | nothing opens; unanswered, every screen is the root of task 0 and wants landscape |
 | task manager (permission dialog) | `startActivity` of `REQUEST_PERMISSIONS` | the result at once, no window: granted what is held, refused the rest; the person is asked from M6 | `requestPermissions` throws (T75) |
 | task manager (what goes outside) | `startActivity` of `VIEW`, `SENDTO`, `DIAL` or `SEND` that no screen of the app's answers, or a chooser around one | `START_SUCCESS`, and it goes to the desktop's side; a caller that wants a result gets "cancelled" | links and sharing do nothing |
-| sensors (native, not Java) | libsensor's methods | a device without sensors (`runtime/native/sensors.c`); a service of ours in M6.5 | the app stands still for five minutes (T74) |
+| sensors (native, not Java) | libsensor's methods | a device without sensors, said once in the log (`runtime/native/sensors.c`). No accelerometer: `iio-sensor-proxy` gives the way up as a word, never an acceleration | the app stands still for five minutes (T74) |
+| location | providers, last place, listeners, pending intents, current place, GNSS abilities, geocoder | `passive`, `network`, `fused`, `gps`, all switched off; a new listener or pending intent is told so once; the current place is null; the geocoder reports an error. The permissions are refused without a question | requests for `gps` throw, and `Geocoder` waits for ever (T152) |
+| Bluetooth (`bluetooth_manager`) | nothing: the service is not there (`Registry.ABSENT`) | `getAdapter()` is null | a live adapter that no radio stands behind (T153) |
+| vibrator manager | `getVibratorIds`, `vibrate` | none; taken and dropped | |
+| biometric (`auth`) | `canAuthenticate`, `authenticate` | no hardware, and the prompt is told so | "ready", and a prompt never ends (T152) |
+| Wi-Fi | state, connection and DHCP details, `startScan` | on, name and addresses unknown, no scan, no networks listed | null crash |
 | app operations | `checkOperation*`, `noteOperation*`, `startOperation*`, `noteProxyOperation*`, `checkPackage` | as the permission it belongs to; those the owner of a phone switches on are off (`Grants`) | "allowed": drawing over other apps, all files |
 | activity manager | services, receivers, pending intents, `getContentProvider`, `getRunningAppProcesses`, `getMemoryInfo`, `getForegroundServiceType` | M7 | most apps |
 | alarm | set, cancel | M7.5 | WhatsApp stops |
@@ -51,6 +56,6 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 ## Features to claim
 
 Only what is true on this computer: touch screen (if there is one, but many apps refuse to start without `android.hardware.touchscreen.multitouch` or `faketouch`; claim `faketouch` always), both screen orientations, Wi-Fi or Ethernet, normal memory,
-web view, camera and microphone if the door offers them. Never telephony, NFC, fingerprint, Play services or a hardware key store.
+web view, camera and microphone if the door offers them. Never telephony, NFC, fingerprint, location, Bluetooth, sensors, Play services or a hardware key store.
 
 `start/Features.java` is this list. Web view is claimed from M3.7 on, when web pages work; camera and microphone when there is a door.
