@@ -79,6 +79,8 @@ char *dlerror(void);
 _Noreturn void abort(void);
 int atoi(const char *text);
 void *calloc(size_t count, size_t size);
+void *malloc(size_t size);
+void *realloc(void *at, size_t size);
 void free(void *at);
 char *getenv(const char *name);
 long strtol(const char *text, char **end, int base);

@@ -30,6 +30,31 @@ static struct desktop desktop;
 static int looked;
 static char problem[256];
 
+// One decoder as Android's side sees it: the desktop's decoder, and the memory of its buffers. Android frees
+// the ByteBuffer it is handed when a buffer is queued or released (NioUtils.freeDirectBuffer closes the
+// buffer's memory), so the memory is ours, made here, and the ByteBuffer is only a view of it.
+struct codec {
+    void *dec;
+    void *in[8];
+    size_t in_cap[8];
+    void *out[24];
+    size_t out_cap[24];
+};
+
+static void *room(void **at, size_t *cap, size_t size) {
+    if (size <= *cap) return *at;
+    void *grown = realloc(*at, size);
+    if (!grown) return NULL;
+    *at = grown;
+    *cap = size;
+    return grown;
+}
+
+static jobject view(kd_jni env, void *at, size_t size) {
+    if (!at) return NULL;
+    return KD_JNI(env, JNI_NEW_DIRECT_BUFFER, jobject, void *, jlong)(env, at, (jlong)size);
+}
+
 static int find(void) {
     if (looked) return looked > 0;
     looked = -1;
@@ -59,6 +84,12 @@ static int find(void) {
 }
 
 KD_EXPORT const char *kd_codec_problem(void) { return problem; }
+
+KD_EXPORT jstring Java_org_kitedroid_media_Codec_nativeProblem(kd_jni env, jclass self) {
+    (void)self;
+    if (!find() && problem[0] == 0) snprintf(problem, sizeof problem, "%s", kd_bridge_problem());
+    return KD_JNI(env, JNI_NEW_STRING_UTF, jstring, const char *)(env, problem);
+}
 
 // The window behind an app's Surface: Android's own libandroid.so makes one from the Surface's number.
 static struct {
@@ -123,85 +154,144 @@ KD_EXPORT jlong Java_org_kitedroid_media_Codec_nativeOpen(kd_jni env, jclass sel
     why[0] = 0;
     dec = desktop.open(text, opts, why, sizeof why);
     KD_JNI(env, JNI_RELEASE_STRING_UTF_CHARS, void, jstring, const char *)(env, mime, text);
-    if (!dec) snprintf(problem, sizeof problem, "%s", why[0] ? why : "no decoder");
-    return (jlong)(intptr_t)dec;
+    if (!dec) {
+        snprintf(problem, sizeof problem, "%s", why[0] ? why : "no decoder");
+        return 0;
+    }
+    struct codec *c = calloc(1, sizeof *c);
+    if (!c) {
+        desktop.close(dec);
+        return 0;
+    }
+    c->dec = dec;
+    return (jlong)(intptr_t)c;
 }
 
-KD_EXPORT void Java_org_kitedroid_media_Codec_nativeClose(kd_jni env, jclass self, jlong dec) {
+KD_EXPORT void Java_org_kitedroid_media_Codec_nativeClose(kd_jni env, jclass self, jlong handle) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     (void)env;
     (void)self;
-    if (dec) desktop.close((void *)(intptr_t)dec);
+    if (!c) return;
+    desktop.close(c->dec);
+    for (int i = 0; i < 8; i++) free(c->in[i]);
+    for (int i = 0; i < 24; i++) free(c->out[i]);
+    free(c);
 }
 
-KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeStart(kd_jni env, jclass self, jlong dec) {
+KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeStart(kd_jni env, jclass self, jlong handle) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     (void)env;
     (void)self;
-    return dec ? desktop.start((void *)(intptr_t)dec) : -1;
+    return c ? desktop.start(c->dec) : -1;
 }
 
-KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeFlush(kd_jni env, jclass self, jlong dec) {
+KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeFlush(kd_jni env, jclass self, jlong handle) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     (void)env;
     (void)self;
-    return dec ? desktop.flush((void *)(intptr_t)dec) : -1;
+    return c ? desktop.flush(c->dec) : -1;
 }
 
-KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeSend(kd_jni env, jclass self, jlong dec, jobject data,
+KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeSend(kd_jni env, jclass self, jlong handle, jobject data,
                                                           jint size, jlong pts, jint end) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     void *at;
     (void)self;
-    if (!dec) return -5;
-    if (end && size <= 0) return desktop.send((void *)(intptr_t)dec, NULL, 0, pts, 1);
+    if (!c) return -5;
+    if (end && size <= 0) return desktop.send(c->dec, NULL, 0, pts, 1);
     at = data ? KD_JNI(env, JNI_GET_DIRECT_BUFFER_ADDRESS, void *, jobject)(env, data) : NULL;
     if (!at) return -5;
-    return desktop.send((void *)(intptr_t)dec, at, size, pts, end);
+    return desktop.send(c->dec, at, size, pts, end);
 }
 
-KD_EXPORT jlong Java_org_kitedroid_media_Codec_nativeGet(kd_jni env, jclass self, jlong dec, jobject info) {
+KD_EXPORT jlong Java_org_kitedroid_media_Codec_nativeGet(kd_jni env, jclass self, jlong handle,
+                                                          jobject info) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     int64_t *into;
     (void)self;
-    if (!dec) return 0;
+    if (!c) return 0;
     into = info ? KD_JNI(env, JNI_GET_DIRECT_BUFFER_ADDRESS, void *, jobject)(env, info) : NULL;
     if (!into) return 0;
-    return (jlong)(intptr_t)desktop.get((void *)(intptr_t)dec, into);
+    return (jlong)(intptr_t)desktop.get(c->dec, into);
 }
 
-KD_EXPORT void Java_org_kitedroid_media_Codec_nativeFree(kd_jni env, jclass self, jlong dec, jlong frame) {
+KD_EXPORT void Java_org_kitedroid_media_Codec_nativeFree(kd_jni env, jclass self, jlong handle, jlong frame) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     (void)env;
     (void)self;
-    if (dec && frame) desktop.free_frame((void *)(intptr_t)dec, (void *)(intptr_t)frame);
+    if (c && frame) desktop.free_frame(c->dec, (void *)(intptr_t)frame);
 }
 
-KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeSound(kd_jni env, jclass self, jlong dec, jlong frame,
-                                                           jobject out) {
+KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeSound(kd_jni env, jclass self, jlong handle, jlong frame,
+                                                           jint index, jint size) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     void *at;
+    (void)env;
     (void)self;
-    if (!dec || !frame) return 0;
+    if (!c || !frame || index < 0 || index >= 24 || size <= 0) return 0;
+    at = room(&c->out[index], &c->out_cap[index], (size_t)size);
+    if (!at) return 0;
+    return desktop.sound(c->dec, (void *)(intptr_t)frame, at, size);
+}
+
+KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeCopy(kd_jni env, jclass self, jlong handle, jlong frame,
+                                                          jint index, jint width, jint height, jint kind) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
+    void *at;
+    size_t size;
+    (void)env;
+    (void)self;
+    if (!c || !frame || index < 0 || index >= 24) return -1;
+    size = (size_t)width * (size_t)height * (kind == 1 ? 4 : 3) / (kind == 1 ? 1 : 2);
+    at = room(&c->out[index], &c->out_cap[index], size ? size : 1);
+    if (!at) return -1;
+    return desktop.copy(c->dec, (void *)(intptr_t)frame, at, width, height, kind);
+}
+
+// A view of the codec's own memory for one input or output buffer. Android may free the view; the memory
+// stays until the codec is closed.
+KD_EXPORT jobject Java_org_kitedroid_media_Codec_nativeInput(kd_jni env, jclass self, jlong handle,
+                                                              jint index, jint size) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
+    (void)self;
+    if (!c || index < 0 || index >= 8 || size <= 0) return NULL;
+    return view(env, room(&c->in[index], &c->in_cap[index], (size_t)size), (size_t)size);
+}
+
+KD_EXPORT jobject Java_org_kitedroid_media_Codec_nativeOutput(kd_jni env, jclass self, jlong handle,
+                                                               jint index, jint size) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
+    (void)self;
+    if (!c || index < 0 || index >= 24 || size <= 0) return NULL;
+    return view(env, room(&c->out[index], &c->out_cap[index], (size_t)size), (size_t)size);
+}
+
+// The bytes the app wrote into an input buffer, copied out of the codec's memory before Android frees the
+// view (Android frees it before calling native_queueInputBuffer).
+KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeTake(kd_jni env, jclass self, jlong handle, jint index,
+                                                          jint offset, jobject out, jint size) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
+    char *at;
+    (void)self;
+    if (!c || index < 0 || index >= 8 || size <= 0) return 0;
+    if ((size_t)offset + (size_t)size > c->in_cap[index]) return 0;
     at = out ? KD_JNI(env, JNI_GET_DIRECT_BUFFER_ADDRESS, void *, jobject)(env, out) : NULL;
     if (!at) return 0;
-    return desktop.sound((void *)(intptr_t)dec, (void *)(intptr_t)frame, at,
-                         (int)KD_JNI(env, JNI_GET_DIRECT_BUFFER_CAPACITY, jint, jobject)(env, out));
-}
-
-KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeCopy(kd_jni env, jclass self, jlong dec, jlong frame,
-                                                          jobject out, jint width, jint height, jint kind) {
-    void *at;
-    (void)self;
-    if (!dec || !frame) return -1;
-    at = out ? KD_JNI(env, JNI_GET_DIRECT_BUFFER_ADDRESS, void *, jobject)(env, out) : NULL;
-    if (!at) return -1;
-    return desktop.copy((void *)(intptr_t)dec, (void *)(intptr_t)frame, at, width, height, kind);
+    memcpy(at, (char *)c->in[index] + offset, (size_t)size);
+    return size;
 }
 
 // The picture into the app's Surface: a buffer of the window's queue, the desktop's side writes it (on the
 // chip where the frame is on the chip), and it is handed back to the window.
-KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeShow(kd_jni env, jclass self, jlong dec, jlong frame,
+KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeShow(kd_jni env, jclass self, jlong handle, jlong frame,
                                                           jobject surface, jint width, jint height) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     struct window *window;
     struct window_buffer *buffer = NULL;
     int fence = -1;
     int r = -1;
     (void)self;
-    if (!dec || !frame || !surface || !find() || !android_find()) return -1;
+    if (!c || !frame || !surface || !find() || !android_find()) return -1;
     window = android.from_surface(env, surface);
     if (!window) return -2;
     android.set_geometry(window, width, height, 1);
@@ -210,7 +300,7 @@ KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeShow(kd_jni env, jclass self
         if (ours != NULL && ours->magic == MAGIC) {
             int64_t b[12];
             describe(ours, b);
-            r = desktop.show((void *)(intptr_t)dec, (void *)(intptr_t)frame, b);
+            r = desktop.show(c->dec, (void *)(intptr_t)frame, b);
         }
         if (window->queue(window, buffer, fence) != 0) r = -3;
     }
@@ -218,10 +308,11 @@ KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeShow(kd_jni env, jclass self
     return r;
 }
 
-KD_EXPORT jlong Java_org_kitedroid_media_Codec_nativeShown(kd_jni env, jclass self, jlong dec, jint chip) {
+KD_EXPORT jlong Java_org_kitedroid_media_Codec_nativeShown(kd_jni env, jclass self, jlong handle, jint chip) {
+    struct codec *c = (struct codec *)(intptr_t)handle;
     (void)env;
     (void)self;
-    return dec ? desktop.shown((void *)(intptr_t)dec, chip) : 0;
+    return c ? desktop.shown(c->dec, chip) : 0;
 }
 
 KD_EXPORT jint Java_org_kitedroid_media_Codec_nativeChip(kd_jni env, jclass self, jstring mime) {

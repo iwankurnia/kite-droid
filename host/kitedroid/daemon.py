@@ -761,6 +761,8 @@ def _desktop(libraries: Path) -> dict:
         files["kd_host"] = bridge / "kd_host"
     if (bridge / "libkd_sound.so").is_file():
         files["lib/libkd_sound.so"] = bridge / "libkd_sound.so"
+    if (bridge / "libkd_media.so").is_file():
+        files["lib/libkd_media.so"] = bridge / "libkd_media.so"
     chip = box.Chip.find(RENDER_NODE) if os.access(RENDER_NODE, os.R_OK | os.W_OK) else None
     return {"desktop": files, "chip": chip}
 

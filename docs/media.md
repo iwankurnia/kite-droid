@@ -16,6 +16,7 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 | `bridge/media/chip.c` | the chip's decoder and copier: what it can decode, its profiles and limits, a decoded surface into a window's buffer |
 | `bridge/media/frames.c` | a frame into the app's bytes (NV12, I420, RGBA) and into a window's buffer |
 | `runtime/native/codec.c` | Android's side: the native methods of `Codec.java` over the bridge, and a picture into an app's Surface |
+| `runtime/native/media_jni.c` | `libmedia_jni.so`, a stand-in for Android's own: `MediaCodec`'s static initializer loads it, and it registers nothing over ours |
 | `runtime/java/org/kitedroid/media/Codec.java` | `MediaCodec`'s native methods: states, buffers, format changes, flush, end of stream, timing |
 | `runtime/java/org/kitedroid/media/CodecList.java` | `MediaCodecList`'s native methods: the codecs, the chip's first |
 | `runtime/java/org/kitedroid/media/CodecFacts.java` | what each codec can do, as `MediaCodecInfo` tells it |
@@ -23,6 +24,8 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 | `tools/container/media.Dockerfile` | the image that builds them and makes the test films (it has ffmpeg for that only) |
 | `tests/runtime/make_films.py` | makes the made-up films: every picture carries its number as eight bars, the sound is a 440 Hz tone |
 | `tests/runtime/test_codecs.py` | the decoder tests: right pictures, right count, flush, sound, the chip, damaged data |
+| `tests/runtime/java/CodecTest.java` | the same path inside Android, as an app calls it: the list, a film to memory, a sound film, flush, end of stream |
+| `tests/apps/codec/` | a test app that calls `MediaCodec` and `MediaCodecList` in a window; `tests/desk/test_codecs.py` checks what it logged |
 
 ## Choices
 
@@ -41,6 +44,11 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 - **One decoder per stream, one frame at a time.** `kd_media_send` takes one packet, `kd_media_get` returns one frame
   and says whether there is more (`EAGAIN`) or the stream has ended (`EOF`). `kd_media_flush` drops what is held and
   waits for the next keyframe. The Java side (`MediaCodec`) owns the states, the buffer pools and the timing.
+- **The buffers are the codec's own.** Android's `MediaCodec` frees the `MemoryRef` behind a direct buffer it hands
+  out when the codec takes it back (`queueInputBuffer`, `reset`, `stop`, `release`), so `codec.c` keeps the memory
+  and gives Android a fresh view of it (`NewDirectByteBuffer`) for each buffer; `Codec.java` copies in and out.
+  `MediaCodec`'s static initializer loads `libmedia_jni.so`, so `libkd_media_jni.so` (soname `libmedia_jni.so`) is
+  preloaded with the other `libkd_*` libraries.
 - **Damaged data is normal.** A decoder error is reported to the app (`-5` from `kd_media_send`, or a frame the
   decoder refuses); it never ends the process. `tests/runtime/test_codecs.py` feeds corrupted and random data to every
   decoder and then decodes a clean film to show the process still works. Fuzzing for an hour per target is M10.

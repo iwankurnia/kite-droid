@@ -63,6 +63,7 @@ public final class Codec {
             long.class);
 
     static final class Slot {
+        int index;
         ByteBuffer mem;
         int n;
         long pts;
@@ -256,7 +257,7 @@ public final class Codec {
         x.position(0);
         dec = nativeOpen(mime, x, e.length, video ? w : rate, video ? h : ch, hw ? 1 : 0, pcm);
         if (dec == 0) {
-            throw wrong("no decoder for " + mime);
+            throw wrong("no decoder for " + mime + ": " + nativeProblem());
         }
     }
 
@@ -379,10 +380,12 @@ public final class Codec {
             if (c.worker == null) {
                 for (int i = 0; i < c.in.length; i++) {
                     c.in[i] = new Slot();
+                    c.in[i].index = i;
                     c.freeIn.add(i);
                 }
                 for (int i = 0; i < c.out.length; i++) {
                     c.out[i] = new Slot();
+                    c.out[i].index = i;
                 }
                 c.worker = new Thread(c::loop, "decoder-" + ++count);
                 c.worker.setDaemon(true);
@@ -510,6 +513,14 @@ public final class Codec {
     }
 
     private void loop() {
+        try {
+            decode();
+        } catch (RuntimeException error) {
+            fail(error);
+        }
+    }
+
+    private void decode() {
         ByteBuffer info = room(80);
         while (true) {
             int i;
@@ -706,10 +717,7 @@ public final class Codec {
             o.n = surface != null ? 8 : a * b * 3 / 2;
         } else {
             int size = n * b * (pcm == 4 ? 4 : 2);
-            if (o.mem == null || o.mem.capacity() < size) {
-                o.mem = room(Math.max(size, 8192));
-            }
-            o.n = nativeSound(dec, f, o.mem);
+            o.n = nativeSound(dec, f, outIndex(o), Math.max(size, 8192));
             nativeFree(dec, f);
         }
         give(o);
@@ -769,12 +777,11 @@ public final class Codec {
         Codec c = of(s);
         synchronized (c) {
             Slot x = c.in[i];
-            if (off > 0 && n > 0) {
-                ByteBuffer a = x.mem.duplicate();
-                ByteBuffer b = x.mem.duplicate();
-                a.position(off).limit(off + n);
-                b.position(0);
-                b.put(a.slice());
+            if (n > 0) {
+                if (x.mem == null || x.mem.capacity() < n) {
+                    x.mem = room(Math.max(n, 4096));
+                }
+                nativeTake(c.dec, i, off, x.mem, n);
             }
             x.n = n;
             x.pts = pts;
@@ -900,47 +907,43 @@ public final class Codec {
         Codec c = of(s);
         synchronized (c) {
             if (input) {
-                Slot x = c.in[i];
-                if (x.mem == null) {
-                    x.mem = room(c.inSize + 64);
-                }
-                ByteBuffer r = x.mem.duplicate().order(ByteOrder.nativeOrder());
-                r.position(0).limit(c.inSize);
-                return r;
+                return nativeInput(c.dec, i, c.inSize);
             }
             Slot o = c.out[i];
             if (!o.out || c.video && c.surface != null) {
                 return null;
             }
-            c.plain(o);
-            if (o.mem == null) {
-                o.mem = room(16);
+            c.plain(o, i);
+            ByteBuffer r = nativeOutput(c.dec, i, Math.max(1, o.n));
+            if (r != null) {
+                r.order(ByteOrder.nativeOrder());
             }
-            ByteBuffer r = o.mem.duplicate().order(ByteOrder.nativeOrder());
-            r.position(0).limit(Math.max(1, o.n));
             return r;
         }
     }
 
-    private void plain(Slot o) {
+    private void plain(Slot o, int i) {
         if (o.frame == 0) {
             return;
         }
         int n = w * h * 3 / 2;
-        if (o.mem == null || o.mem.capacity() < n) {
-            o.mem = room(n);
-        }
-        nativeCopy(dec, o.frame, o.mem, w, h, 0);
+        nativeCopy(dec, o.frame, i, w, h, 0);
         nativeFree(dec, o.frame);
         o.frame = 0;
         o.n = n;
+    }
+
+    private static int outIndex(Slot o) {
+        return o.index;
     }
 
     public static ByteBuffer[] getBuffers(Object s, boolean input) {
         Codec c = of(s);
         ByteBuffer[] all = new ByteBuffer[input ? c.in.length : c.out.length];
         for (int i = 0; i < all.length; i++) {
-            all[i] = getBuffer(s, input, i);
+            all[i] = input
+                    ? nativeInput(c.dec, i, c.inSize)
+                    : nativeOutput(c.dec, i, c.video ? Math.max(1, c.w * c.h * 3 / 2) : 65536);
         }
         return all;
     }
@@ -955,9 +958,13 @@ public final class Codec {
             if (!o.out || !c.video || c.surface != null) {
                 return null;
             }
-            c.plain(o);
+            c.plain(o, i);
             int n = c.w * c.h;
-            ByteBuffer all = o.mem.duplicate().order(ByteOrder.nativeOrder());
+            ByteBuffer all = nativeOutput(c.dec, i, n + n / 2);
+            if (all == null) {
+                return null;
+            }
+            all.order(ByteOrder.nativeOrder());
             all.position(0);
             ByteBuffer y = all.slice();
             y.limit(n);
@@ -1007,16 +1014,23 @@ public final class Codec {
 
     private static native void nativeFree(long dec, long frame);
 
-    private static native int nativeSound(long dec, long frame, ByteBuffer out);
+    private static native int nativeSound(long dec, long frame, int index, int size);
 
-    private static native int nativeCopy(long dec, long frame, ByteBuffer out, int width, int height,
-            int kind);
+    private static native int nativeCopy(long dec, long frame, int index, int width, int height, int kind);
+
+    private static native ByteBuffer nativeInput(long dec, int index, int size);
+
+    private static native ByteBuffer nativeOutput(long dec, int index, int size);
+
+    private static native int nativeTake(long dec, int index, int offset, ByteBuffer out, int size);
 
     private static native int nativeShow(long dec, long frame, Surface surface, int width, int height);
 
     private static native long nativeShown(long dec, int chip);
 
     static native int nativeChip(String mime);
+
+    private static native String nativeProblem();
 
     /** Calls at a given time, on a thread of its own: releaseOutputBuffer's time. */
     private static final class Screen {

@@ -311,6 +311,13 @@ def test_the_java_tests_pass_inside_android(java_tests):
 
 
 @pytest.mark.in_android
+@pytest.mark.needs_gpu
+def test_the_codec_tests_pass_on_the_chip(java_tests):
+    done = run_java_tests(java_tests, "CodecTest")
+    assert done.returncode == 0, done.stdout + done.stderr[-6000:]
+
+
+@pytest.mark.in_android
 def test_unanswered_calls_are_printed_on_request(java_tests):
     only = "ServicesTest.testServicesWithoutAHandler"
     silent = run_java_tests(java_tests, only)

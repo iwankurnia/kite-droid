@@ -222,6 +222,9 @@ def desktop_files(root: Path = ROOT) -> dict[str, Path]:
     sound = root / "build/bridge/libkd_sound.so"
     if sound.is_file():
         files["lib/libkd_sound.so"] = sound
+    media = root / "build/bridge/libkd_media.so"
+    if media.is_file():
+        files["lib/libkd_media.so"] = media
     return files
 
 
@@ -619,6 +622,7 @@ WINDOW_TESTS = (
     "first_start",
     "documents",
     "sound",
+    "codecs",
 )
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in IN_WINDOWS]

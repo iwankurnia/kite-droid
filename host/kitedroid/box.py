@@ -49,6 +49,7 @@ PRELOADED = (
     "aaudio",
     "opensl",
     "codec",
+    "media_jni",
 )
 ENVIRONMENT = {
     "ANDROID_ROOT": "/system",
