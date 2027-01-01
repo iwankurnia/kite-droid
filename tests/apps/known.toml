@@ -84,9 +84,8 @@ version_code = 39049
 size = 11187469
 sha256 = "4b4e53d5a01575044b22ce798352872e21fdc78ffd54cb6aef0551dd25fcba61"
 signer = "c430665e3662253b2078dcda350c2c6ce44d915a3d8a147b63ced619bb9e8576"
-# The words are those of its welcome screen (its own resources), which it does not get to.
+# The words are those of its welcome screen (its own resources).
 words = ["Get started", "Import K-9 settings"]
-fails = "stays on Upgrading databases: it waits for a service of its own, and services come in M7"
 
 [[app]]
 name = "Organic Maps"

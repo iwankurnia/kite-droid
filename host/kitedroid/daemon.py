@@ -82,8 +82,10 @@ from .messages import (
     ChildRequest,
     ClipRequest,
     FileRequest,
+    ForegroundService,
     Hello,
     Message,
+    NoScreens,
     OutwardRequest,
     PermitRequest,
     Pong,
@@ -525,6 +527,9 @@ class App:
             else:
                 message.close()
                 self._reply({"id": message.id, "ok": False, "why": "no files here"}, None)
+        elif isinstance(message, (ForegroundService, NoScreens)):
+            # Only an installed app has a life of its own (`Installed`).
+            pass
         elif isinstance(message, UnknownRequest):
             self.push({"id": message.id, "ok": False, "why": "unknown", "errno": 0})
         else:
@@ -585,6 +590,10 @@ class App:
             }
         )
         self.welcomed = True
+        self.greeting()
+
+    def greeting(self) -> None:
+        """What else the app is told once it is welcomed."""
 
     def to_be_fresh(self) -> bool:
         """Whether the app is to start without what it had saved; asked once."""
@@ -607,6 +616,8 @@ class Installed(App):
 
     # Closed by the person; told to leave its screens; frozen; ended with its window kept.
     away = left = frozen = resting = False
+    # What the app last said of its foreground services.
+    claims = False
 
     def __init__(self, helper: "Helper", app: str, token: str, window: AppWindow | None = None) -> None:
         """`window` is one that was kept when the app's process was ended."""
@@ -690,6 +701,13 @@ class Installed(App):
         self.drag = Drag(window, self.clipboard, self._tell)
         window.activate(token)
         return window
+
+    def greeting(self) -> None:
+        self.battery_changed()
+
+    def battery_changed(self) -> None:
+        if self.welcomed and self.connection and self.helper.battery:
+            self.push({"ev": "battery", **self.helper.battery})
 
     def to_be_fresh(self) -> bool:
         mark = self.helper.library.folder(self.app) / STOPPED
@@ -871,6 +889,8 @@ class Installed(App):
         self.shown = True
         self._cancel("start")
         self.helper.keeper.tell("shown", self.app)
+        if self.claims:
+            self.helper.keeper.tell("claims", self.app, True)
         if not self.window.visible_now():
             self.helper.keeper.tell("hidden", self.app)
         self.window.uncover()
@@ -946,10 +966,17 @@ class Installed(App):
         # Nobody sees it any more; it has only to save and go.
         if (
             self.closing
-            and not isinstance(message, Saved)
+            and not isinstance(message, (Saved, ForegroundService))
             and not (isinstance(message, FileRequest) and message.do != "pick")
         ):
             message.close()
+        elif isinstance(message, ForegroundService):
+            self.claims = message.on
+            if self.shown:
+                self.helper.keeper.tell("claims", self.app, message.on)
+        elif isinstance(message, NoScreens):
+            if self.shown and not self.away and not self.closing:
+                self.put_away()
         elif isinstance(message, Saved):
             self.helper.keeper.tell("saved", self.app, message.n)
         elif isinstance(message, Pong):
@@ -998,7 +1025,7 @@ class Installed(App):
         wakes it first."""
         if self.frozen and self.connection:
             kind = message.get("ev")
-            if kind in ("configure", "network", "media", "frame"):
+            if kind in ("configure", "network", "media", "frame", "battery"):
                 self.later[kind] = message
                 return
             if kind == "released":
@@ -1358,7 +1385,8 @@ class Helper:
         self.theme = Theme()
         self.apps: dict[str, Installed] = {}
         self.keeper = keeper.Keeper(self._carry)
-        self.supply = pressure.Supply(lambda power: self.keeper.tell("power", power))
+        self.battery: dict = {}
+        self.supply = pressure.Supply(lambda power: self.keeper.tell("power", power), self._battery)
         self.memory = pressure.Pressure(lambda: self.keeper.tell("memory_short"))
         # Set while the helper is ending: what is called once no app is left.
         self.ended: Callable[[], None] | None = None
@@ -1423,6 +1451,11 @@ class Helper:
         parent = self.folder / "certificates"
         parent.mkdir(exist_ok=True, mode=0o700)
         return certificates.merged(parts.apex, parent / secrets.token_hex(8))
+
+    def _battery(self, level: int, charging: bool) -> None:
+        self.battery = {"level": level, "charging": charging}
+        for app in list(self.apps.values()):
+            app.battery_changed()
 
     def _carry(self, change: Change) -> None:
         if app := self.apps.get(change.app):

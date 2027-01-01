@@ -31,7 +31,7 @@ go on as before.
 Decided on 2027-01-01, all four as recommended. Everything else here follows from these, from Android, or from keeping costs low.
 
 1. **Does closing a window keep the app in memory for a while?** *Recommended: yes, 30 minutes.* It costs memory (29 MB for our small test app,
-   46 to 67 MB for real ones, and more on the graphics chip) and no processor time. The other choice is to end it at once: lightest, but each
+   about 82 MB for real ones, measured in M7.2, and more on the graphics chip) and no processor time. The other choice is to end it at once: lightest, but each
    opening is a start.
 2. **May an app run on in the background only after your yes?** *Recommended: yes, asked once per app when its time is used up.* Android lets
    most such apps go on without asking. This is the largest difference from a phone, and the one that saves the most battery.

@@ -79,10 +79,15 @@ public final class PackageReader {
      * The web view's package, placed as a part of the system that loads its library from inside itself.
      * Its parts are those of the provider only: it is not an app of ours.
      */
+    @SuppressWarnings("deprecation") // signatures: Android's web view still compares them
     public static PackageInfo webView(PackageManager packages, File apk) throws BadPackage {
         PackageInfo info = checked(packages, apk, apk).info();
         ApplicationInfo app = info.applicationInfo;
         place(app, info.packageName, apk);
+        // Its signature has been checked. The keys would not survive the parcel this record goes through
+        // where the app brings a security provider of its own (T145): their classes are the app's.
+        info.signingInfo = null;
+        info.signatures = null;
         app.flags |= ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_INSTALLED;
         app.nativeLibraryDir = app.nativeLibraryRootDir = apk.getPath() + "!/lib/" + app.primaryCpuAbi;
         for (ComponentInfo part : info.services == null ? new ServiceInfo[0] : info.services) {
@@ -158,6 +163,10 @@ public final class PackageReader {
             for (ParsedActivity activity : parsed.getActivities()) {
                 filters.put(activity.getName(),
                         activity.getIntents().stream().map(ParsedIntentInfo::getIntentFilter).toList());
+            }
+            for (ParsedActivity receiver : parsed.getReceivers()) {
+                filters.put(receiver.getName(),
+                        receiver.getIntents().stream().map(ParsedIntentInfo::getIntentFilter).toList());
             }
             for (ParsedService service : parsed.getServices()) {
                 filters.put(service.getName(),

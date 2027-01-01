@@ -6,18 +6,24 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import org.kitedroid.Hidden;
 import org.kitedroid.link.Link;
 import org.kitedroid.link.Message;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.InstalledApp;
+import org.kitedroid.services.ServiceRunner;
 
 /**
  * Saving before the desktop's side freezes or ends the app, and coming back as it was. The file lies in the
@@ -34,10 +40,10 @@ public final class States {
 
     private States() {}
 
-    public static void join(Link link, InstalledApp app, ScreenStack screens) {
+    public static void join(Link link, InstalledApp app, ScreenStack screens, ServiceRunner services) {
         System.load(System.getenv("KD_NATIVE") + "/libkd_trim.so");
         link.on("save", event -> screens.save(() -> {
-            if (!write(app, screens.state())) {
+            if (!write(app, services.sticky(), screens.state())) {
                 // Not said to be saved: the desktop's side waits its time and asks again before the end.
                 return;
             }
@@ -49,14 +55,20 @@ public final class States {
                 link.send(Message.event("saved").with("n", event.optLong("n")));
             });
         }));
-        link.on("show", event -> screens.show());
+        link.on("show", event -> {
+            screens.show();
+            // Where the app had closed its last screen and stayed for a service.
+            if (screens.none()) {
+                screens.open();
+            }
+        });
     }
 
     /**
      * Gives the screens what was saved. It is taken away first: where restoring ends the app, the next start
      * is a plain one.
      */
-    public static void restore(InstalledApp app, ScreenStack screens) {
+    public static void restore(InstalledApp app, ScreenStack screens, ServiceRunner services) {
         File file = file(app);
         if (!file.isFile()) {
             return;
@@ -65,7 +77,14 @@ public final class States {
             byte[] all = Files.readAllBytes(file.toPath());
             Files.delete(file.toPath());
             if (all.length > HEADER && Arrays.equals(all, 0, HEADER, header(app), 0, HEADER)) {
-                screens.restore(Arrays.copyOfRange(all, HEADER, all.length));
+                DataInputStream kept = new DataInputStream(
+                        new ByteArrayInputStream(all, HEADER, all.length - HEADER));
+                List<String> sticky = new ArrayList<>();
+                for (int count = kept.readInt(); count > 0; count--) {
+                    sticky.add(kept.readUTF());
+                }
+                screens.restore(kept.readAllBytes());
+                sticky.forEach(services::restart);
             }
         } catch (IOException | RuntimeException error) {
             Log.w(TAG, "what was saved cannot be restored", error);
@@ -85,13 +104,19 @@ public final class States {
         return ByteBuffer.allocate(HEADER).putLong(Build.VERSION.SDK_INT_FULL).putLong(app.version()).array();
     }
 
-    private static boolean write(InstalledApp app, byte[] state) {
+    private static boolean write(InstalledApp app, List<String> sticky, byte[] state) {
         File file = file(app);
         File half = new File(file.getPath() + ".new");
         try {
             try (FileOutputStream out = new FileOutputStream(half)) {
                 out.write(header(app));
-                out.write(state);
+                DataOutputStream kept = new DataOutputStream(out);
+                kept.writeInt(sticky.size());
+                for (String service : sticky) {
+                    kept.writeUTF(service);
+                }
+                kept.write(state);
+                kept.flush();
                 out.getFD().sync();
             }
             Files.move(half.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);

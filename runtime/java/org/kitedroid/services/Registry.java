@@ -55,6 +55,8 @@ public final class Registry {
     private ConnectivityHandler connectivity;
     private DrawingProcesses drawing;
     private SharedFiles files;
+    private ServiceRunner runner;
+    private Broadcasts broadcasts;
 
     /** Stops at the first handler that does not fit its interface. */
     Registry(List<Handler> list) {
@@ -91,6 +93,8 @@ public final class Registry {
         });
         DrawingProcesses drawing = new DrawingProcesses();
         SharedFiles files = new SharedFiles();
+        ServiceRunner runner = new ServiceRunner(app);
+        Broadcasts broadcasts = new Broadcasts(app);
         Registry registry = install(app, List.of(
                 connectivity,
                 web,
@@ -98,7 +102,7 @@ public final class Registry {
                 new PermissionHandler(app),
                 new PermissionCheckerHandler(app),
                 new AppOpsHandler(app),
-                new ActivityHandler(app, drawing, files),
+                new ActivityHandler(app, drawing, files, runner, broadcasts),
                 new UriGrantsHandler(files),
                 new ContentHandler(),
                 new TaskHandler(app),
@@ -110,6 +114,7 @@ public final class Registry {
                 new StorageHandler(new File("/data/media/0")),
                 new ClipboardHandler(files),
                 new ThermalHandler(),
+                new MediaMetricsHandler(),
                 new AutofillHandler(),
                 new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),
                 new WindowHandler(windows),
@@ -118,6 +123,8 @@ public final class Registry {
         registry.connectivity = connectivity;
         registry.drawing = drawing;
         registry.files = files;
+        registry.runner = runner;
+        registry.broadcasts = broadcasts;
         made.set(registry);
         if ("1".equals(System.getenv("KD_CALLS"))) {
             Runnable print = () -> System.out.print(registry.calls.report());
@@ -144,6 +151,15 @@ public final class Registry {
     /** The window service's side; null where only some handlers were asked for. */
     public WindowSession windows() {
         return windows;
+    }
+
+    /** The app's own services; null where only some handlers were asked for. */
+    public ServiceRunner services() {
+        return runner;
+    }
+
+    public Broadcasts broadcasts() {
+        return broadcasts;
     }
 
     static Registry install(List<Handler> handlers) {

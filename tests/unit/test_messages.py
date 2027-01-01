@@ -99,3 +99,10 @@ def test_a_clip_takes_as_many_files_as_it_says_and_no_fewer_are_taken():
         messages.parse(line, deque([11]))
     # A question carries nothing, whatever it says it does.
     assert messages.parse(b'{"do": "clip-get", "id": 5, "words": true}', deque([11])).files == ()
+
+
+def test_a_claim_is_true_or_false_and_nothing_else():
+    assert parse({"ev": "service", "on": True}) == messages.ForegroundService(True)
+    for wrong in ({"ev": "service"}, {"ev": "service", "on": 1}, {"ev": "service", "on": "yes"}):
+        with pytest.raises(messages.BadMessage):
+            parse(wrong)

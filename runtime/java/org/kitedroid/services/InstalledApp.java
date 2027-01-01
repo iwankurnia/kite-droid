@@ -109,10 +109,7 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
         return found;
     }
 
-    /**
-     * The app's own services that offer to do what the intent asks. Finding them is all there is: no service
-     * runs yet (M7), but an app that looks for its own must not be told it has none.
-     */
+    /** The app's own services that offer to do what the intent asks. */
     public List<ResolveInfo> servicesFor(Intent intent, String type) {
         ComponentName asked = intent.getComponent();
         String wanted = asked != null ? asked.getPackageName() : intent.getPackage();
@@ -156,11 +153,11 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
         return info.applicationInfo;
     }
 
-    /** The providers of that process, in the order Android makes them. */
-    public List<ProviderInfo> providersOf(String process) {
+    /** The providers, in the order Android makes them: those of every process, as there is one (M11.1). */
+    public List<ProviderInfo> providers() {
         return Stream.ofNullable(info.providers)
                 .flatMap(Arrays::stream)
-                .filter(provider -> provider.enabled && process.equals(provider.processName))
+                .filter(provider -> provider.enabled)
                 .sorted((one, other) -> Integer.compare(other.initOrder, one.initOrder))
                 .toList();
     }

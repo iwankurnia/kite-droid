@@ -110,6 +110,11 @@ public final class ScreenStack {
         elsewhere = other;
     }
 
+    /** Whether the app has no screen at all. */
+    public synchronized boolean none() {
+        return tasks.isEmpty();
+    }
+
     /** Runs on the main thread when the last screen is destroyed. */
     public synchronized void whenLastClosed(Runnable then) {
         whenEmpty = then;

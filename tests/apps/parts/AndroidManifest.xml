@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Our own app for services, broadcasts and pending intents: it does each and says in the log what it was
+     called with. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.kitedroid.parts"
+    android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="37" android:targetSdkVersion="37" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <application android:label="@string/app_name">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".Parts$Started" />
+        <service android:name=".Parts$Bound" />
+        <service android:name=".Parts$Cached" />
+        <service android:name=".Parts$Other" android:process=":other" />
+        <service android:name=".Parts$Fore" android:foregroundServiceType="specialUse" />
+        <service android:name=".Parts$Keep" android:foregroundServiceType="specialUse" />
+        <receiver android:name=".Parts$Declared" android:exported="false">
+            <intent-filter>
+                <action android:name="org.kitedroid.parts.PING" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

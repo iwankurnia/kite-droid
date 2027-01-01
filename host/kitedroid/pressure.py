@@ -14,6 +14,8 @@ PRESSURE = "/proc/pressure/memory"
 # of 2 s only.
 TRIGGER = b"some 200000 2000000\0"
 UPOWER = ("org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower")
+BATTERY = (UPOWER[0], "/org/freedesktop/UPower/devices/DisplayDevice", "org.freedesktop.UPower.Device")
+DISCHARGING = 2
 
 
 class Pressure:
@@ -61,8 +63,14 @@ class Supply:
     """Calls `changed` with the computer's `Power` at once and whenever it is another: from the desktop's
     power saving mode and from UPower. A computer that has neither is on the mains."""
 
-    def __init__(self, changed: Callable[[Power], None]) -> None:
+    def __init__(
+        self, changed: Callable[[Power], None], battery: Callable[[int, bool], None] = lambda *_: None
+    ) -> None:
+        """`battery` hears the charge in hundredths and whether it is filling, where there is a battery."""
         self.changed = changed
+        self.battery = battery
+        self.charge: tuple[int, bool] | None = None
+        self.device: Gio.DBusProxy | None = None
         self.told: Power | None = None
         self.saver = Gio.PowerProfileMonitor.dup_default()
         self.saver.connect("notify::power-saver-enabled", lambda *_: self._look())
@@ -72,6 +80,10 @@ class Supply:
                 Gio.BusType.SYSTEM, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None, *UPOWER, None
             )
             self.upower.connect("g-properties-changed", lambda *_: self._look())
+            self.device = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None, *BATTERY, None
+            )
+            self.device.connect("g-properties-changed", lambda *_: self._look())
         except GLib.Error as error:
             print(f"kite-droidd: no word of the battery: {error.message}", file=sys.stderr)
         self._look()
@@ -82,3 +94,15 @@ class Supply:
         if now is not self.told:
             self.told = now
             self.changed(now)
+        self._look_at_the_battery()
+
+    def _look_at_the_battery(self) -> None:
+        if not self.device:
+            return
+        held = {name: self.device.get_cached_property(name) for name in ("IsPresent", "Percentage", "State")}
+        if None in held.values() or not held["IsPresent"].unpack():
+            return
+        now = (round(held["Percentage"].unpack()), held["State"].unpack() != DISCHARGING)
+        if now != self.charge:
+            self.charge = now
+            self.battery(*now)

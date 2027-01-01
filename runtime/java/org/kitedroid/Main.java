@@ -34,6 +34,7 @@ import org.kitedroid.start.ChildProcess;
 import org.kitedroid.start.BadPackage;
 import org.kitedroid.start.Crash;
 import org.kitedroid.start.Features;
+import org.kitedroid.services.Broadcasts;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.start.StartFailed;
 import org.kitedroid.start.States;
@@ -71,6 +72,9 @@ public final class Main {
     private static final int NO_DESKTOP = 7;
 
     private static final String TAG = "kite-droid";
+
+    /** The link to the desktop's side; null where there is none. */
+    private static Link desktop;
 
     private Main() {}
 
@@ -142,11 +146,11 @@ public final class Main {
                 String socket = System.getenv("KD_SOCKET");
                 if (socket != null) {
                     join(socket, start);
-                    States.restore(start.app(), screens);
+                    States.restore(start.app(), screens, start.services());
                 }
                 // After the main thread has taken up the window's size.
                 new Handler(Looper.getMainLooper()).post(
-                        () -> open(screens, start.app(), until.equals("screen"), picture, begun));
+                        () -> open(start, until.equals("screen"), picture, begun));
             }
         } catch (BadPackage bad) {
             give(BAD_PACKAGE, "cannot start this file: " + bad.getMessage(), bad);
@@ -159,10 +163,17 @@ public final class Main {
     /** Says hello to the desktop's side and takes the size of the window it made. */
     private static void join(String socket, AppStart start) {
         Link link = Link.to(socket, () -> System.exit(0));
+        desktop = link;
         Presenter.join(link, start.windows(), start.screens());
         Life.join(link, start.screens());
-        States.join(link, start.app(), start.screens());
-        link.on("network", start.connectivity().changed);
+        States.join(link, start.app(), start.screens(), start.services());
+        start.services().whenClaims(on -> link.send(Message.event("service").with("on", on)));
+        link.on("battery", about -> start.broadcasts().fromSystem(
+                Broadcasts.battery(about.optInt("level", 100), about.optBoolean("charging", true)), true));
+        link.on("network", about -> {
+            start.connectivity().changed.accept(about);
+            start.broadcasts().fromSystem(new Intent("android.net.conn.CONNECTIVITY_CHANGE"), true);
+        });
         start.drawingProcesses().join(link);
         start.files().join(link);
         link.on("open", about -> {
@@ -187,8 +198,25 @@ public final class Main {
         }
     }
 
-    private static void open(
-            ScreenStack screens, InstalledApp app, boolean untilShown, File picture, long begun) {
+    /** With its last screen closed an app stays for as long as a service of its runs. */
+    private static void stay(AppStart start) {
+        Handler main = new Handler(Looper.getMainLooper());
+        Runnable end = () -> main.post(() -> {
+            if (start.screens().none() && start.services().empty()) {
+                endWhenIdle();
+            }
+        });
+        start.services().whenEmpty(end);
+        end.run();
+        // The window goes; the next start opens the first screen anew.
+        if (desktop != null && !start.services().empty()) {
+            desktop.send(Message.event("empty"));
+        }
+    }
+
+    private static void open(AppStart start, boolean untilShown, File picture, long begun) {
+        ScreenStack screens = start.screens();
+        InstalledApp app = start.app();
         screens.whenFirstShown(() -> {
             said("first screen resumed", begun);
             if (picture != null) {
@@ -200,7 +228,7 @@ public final class Main {
         // With a picture asked for, ending without one is a failure.
         screens.whenLastClosed(picture == null ? () -> {
             States.forget(app);
-            endWhenIdle();
+            stay(start);
         } : () -> {
             System.err.println("kite-droid: the app closed its last screen before the picture was drawn");
             System.exit(NO_PICTURE);

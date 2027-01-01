@@ -54,12 +54,16 @@ def desk():
                     print("== log", file.name, file.read_text(errors="replace")[-4000:])
 
 
-def start(home: Home, desk: Desk, kept: float = 600) -> Person:  # noqa: F811
-    home.install(Path(__file__).resolve().parents[2] / "build/tests/hello.apk")
+def install_with_times(home: Home, apk: Path, kept: float = 600) -> None:  # noqa: F811
+    home.install(apk)
     script = home.helper.read_text()
     end = "sys.exit(daemon.serve"
     home.helper.write_text(script.replace(end, TIMES.format(kept=kept) + end))
     home.start_helper()
+
+
+def start(home: Home, desk: Desk, kept: float = 600) -> Person:  # noqa: F811
+    install_with_times(home, Path(__file__).resolve().parents[2] / "build/tests/hello.apk", kept)
     home.open_entry(APP)
     you = Person(desk)
     you.find_text("Hello from kite-droid", START)
@@ -135,6 +139,24 @@ def test_opened_again_while_it_saves_it_goes_on(home, desk):  # noqa: F811
     assert not frozen(desk), "nothing left over freezes it later"
     you.press("Press me")
     you.find_text("Pressed")
+
+
+def test_a_foreground_service_keeps_a_closed_app_running(home, desk, tmp_path):  # noqa: F811
+    # Our parts app does its round, then closes its last screen with a service in front for 8 seconds.
+    # Without the claim it would be frozen a second after that (`closed`), and never end.
+    install_with_times(home, Path(__file__).resolve().parents[2] / "build/tests/parts.apk")
+    home.open_entry("org.kitedroid.parts")
+    wait_for(lambda: app_ids(desk), "the window")
+    wait_for(lambda: not app_ids(desk), "the window to go")
+    time.sleep(3)
+    found = box_processes(desk, "org.kitedroid.parts")
+    assert found and not all(state(pid) == "T" for pid in found), "running, not frozen"
+    # Opened again it gets a first screen anew, in the same process.
+    kite(desk, "run", "org.kitedroid.parts")
+    wait_for(lambda: app_ids(desk), "the window again")
+    assert set(found) <= set(box_processes(desk, "org.kitedroid.parts")), "the same process"
+    wait_for(lambda: not app_ids(desk), "the window to go again")
+    wait_for(lambda: not box_processes(desk, "org.kitedroid.parts"), "the app to end")
 
 
 def test_a_hidden_window_is_frozen_and_thaws_when_it_is_looked_at(home, desk):  # noqa: F811

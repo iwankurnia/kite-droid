@@ -209,3 +209,7 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T141 sway 1.10 never says that a window cannot be seen** (no `suspended`). The desk tests say it in the desktop's place (`tests/desk/test_life.py`).
 - **T142 A GTK window shown again after `set_visible(False)` is a new window to the desktop** and has the program's name: its `app_id` is set again at each `map`.
 - **T143 A frozen process reads nothing.** Whatever the helper sends it waits in the socket, and a full socket closes the link: `Installed.push` holds back or wakes.
+- **T144 A player fails on no name.** `IMediaMetricsManager.getPlaybackSessionId` unanswered is null, and ExoPlayer's thread ends on it (`MediaMetricsHandler`).
+- **T145 An app's own security provider makes keys that no parcel reads back.** Signing keys in a `PackageInfo` are written with the app's classes (AntennaPod's Conscrypt) and read with the system's: the app ends. The web view's record carries none.
+- **T146 A web view reads the first entry of `getProcessMemoryInfo`** once its window has gone, and an empty answer ends the app.
+- **T147 A finished receiver is named by the app's thread** (since Android 14), registered ones too: an ordered broadcast that waits for the receiver's own binder waits for ever.

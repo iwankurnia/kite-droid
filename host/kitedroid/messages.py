@@ -282,6 +282,18 @@ class Saved(Message):
 
 
 @dataclass
+class ForegroundService(Message):
+    """The app says that a service of its must go on, or none any more: a claim (life_rules.py)."""
+
+    on: bool
+
+
+@dataclass
+class NoScreens(Message):
+    """The app has closed its last screen and stays for a service."""
+
+
+@dataclass
 class Background(Message):
     """The person went back from the first screen: the window goes out of the way."""
 
@@ -504,6 +516,17 @@ def _saved(about: dict, files: list[int]) -> Saved:
     return Saved(_whole(about, "n", 0, NUMBER))
 
 
+def _service(about: dict, files: list[int]) -> ForegroundService:
+    on = about.get("on")
+    if type(on) is not bool:
+        raise BadMessage("on is not true or false")
+    return ForegroundService(on)
+
+
+def _empty(about: dict, files: list[int]) -> NoScreens:
+    return NoScreens()
+
+
 def _background(about: dict, files: list[int]) -> Background:
     return Background()
 
@@ -530,6 +553,8 @@ EVENTS = {
     "background": _background,
     "pong": _pong,
     "saved": _saved,
+    "service": _service,
+    "empty": _empty,
 }
 
 

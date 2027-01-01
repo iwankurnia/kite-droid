@@ -45,9 +45,11 @@ import org.kitedroid.Hidden;
 import org.kitedroid.files.SharedFiles;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.ConnectivityHandler;
+import org.kitedroid.services.Broadcasts;
 import org.kitedroid.services.DrawingProcesses;
 import org.kitedroid.services.InstalledApp;
 import org.kitedroid.services.Registry;
+import org.kitedroid.services.ServiceRunner;
 import org.kitedroid.window.FrameClock;
 import org.kitedroid.window.WindowSession;
 import org.kitedroid.window.Layers;
@@ -179,6 +181,14 @@ public final class AppStart {
         return registry.connectivity();
     }
 
+    public ServiceRunner services() {
+        return registry.services();
+    }
+
+    public Broadcasts broadcasts() {
+        return registry.broadcasts();
+    }
+
     public DrawingProcesses drawingProcesses() {
         return registry.drawingProcesses();
     }
@@ -294,7 +304,7 @@ public final class AppStart {
         APP_INFO.set(data, info);
         COMPAT.set(data, CompatibilityInfo.DEFAULT_COMPATIBILITY_INFO);
         CONFIG.set(data, new Configuration(screen));
-        PROVIDERS.set(data, app.providersOf(info.processName));
+        PROVIDERS.set(data, app.providers());
         BOUND.set(thread, data);
 
         Process.setArgV0(info.processName);
