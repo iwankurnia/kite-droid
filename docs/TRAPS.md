@@ -237,3 +237,6 @@ Found when the proof was moved from the community build (first Android 17) to Go
   partition of its own. `platform/unpack.py` does not read this layout (D1).
 - **T181 Android's `NOTICE.xml.gz` is not well-formed XML** (bytes an XML parser refuses): read it with patterns.
 - **T182 In a git worktree `.git` is a file that names the main folder,** which the home-path rule refused: `tools/lint.py` leaves it out.
+- **T190 A PipeWire connection cannot be made safe by permissions.** With reading on a speaker's node, which playing needs, an app
+  records its monitor, also when the monitor's ports are hidden; the core object names the user; and the client can raise its own
+  rights. Never hand one to an app: play, record and film on the desktop's side and share memory ([sound.md](sound.md)).

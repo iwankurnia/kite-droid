@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M4, M6.1 and M6.5 are built**; **M6.2 to M6.4 wait for M5**. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.5** (alarms and jobs) is built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M6.1 and M6.5 are built**; **M6.2 to M6.4 can begin**. M5 (sound and films) is built; its checks with real apps are still to do. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.5** (alarms and jobs) is built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 **M9.1a** (Google's SDK image) was tried: it works, and the comparison and licences are in [DECISIONS.md](DECISIONS.md), D1. It stays open for the owner's word on D1.
 
@@ -33,7 +33,7 @@
 
 - A tap in the moment when an app is made anew for its window's size, just after its start, gets lost (`Asker.touch` in `test_media_store.py`).
 - No location, Bluetooth or accelerometer for apps. Organic Maps was seen only as far as its offline "download the map" screen.
-- **No sound** (M5; AntennaPod's play button ends in "AudioTrack init failed", its service stays in front), **no camera, microphone or screen sharing** (M5, M6).
+- **No microphone** (M6.3: recordings are silent until then), **no camera or screen sharing** (M6).
 - A yes to camera or microphone opens nothing yet: the app holds the permission and finds no such service behind it.
 - Notifications were never shown by a real desktop's service: only a made-up one.
 - Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod and a local folder: title, artist, length and picture show, a seek from the bus moves it and Play makes it try again; it stays "Stopped" with no audio output. **M5 must show:** it goes "Playing", the position moves, Pause works, and it plays on with its window closed. It offers no next or previous.
@@ -67,6 +67,13 @@
 - The index is sent in pages and made into a table in the app anew after each change: not measured beyond 1,000 files. Music's tags are read by our own `door/mediainfo.py`; video has no thumbnails.
 - The app's folders in Pictures and so on are remembered in `apps/<id>/kept.json`; after a reinstall the app gets "Name (2)".
 - Not tried: `readonly.py` under Ubuntu's AppArmor profile or on NixOS; the file window of GNOME's or KDE's portal, on X11, and a window that belongs to an app's under a desktop that blocks the parent.
+
+## Left over from M5
+
+- **Not run with real apps yet:** sound in Shattered Pixel Dungeon, VLC, Fossify Gallery and Fossify Music.
+- No subtitles, no live HLS, no speed in `MediaPlayer`, no encoders or `AMediaMuxer` for apps in C, no software H.264 encoder ([media.md](media.md)).
+- To replace another Android class: add its pair to `runtime/java/nativecalls/targets.txt`. Methods our class does not answer give 0 or nothing.
+- D16 (which decoders may be shipped) is the owner's to decide before a release.
 
 ## Never seen on a real desktop
 
@@ -160,3 +167,5 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M6.5: absent hardware answers at once (location off, no Bluetooth adapter, no sensors, no fingerprint reader, Wi-Fi with nothing of the network); no accelerometer, as the desktop reports no acceleration; location stays refused without a question. Organic Maps seen only to its offline download screen. T152 to T155.
 - **2027-01-02** M7.5: alarms and jobs, the plan on the desktop's side and what they mean in the app's data. A helper class that drops unknown messages broke Tasks.org's window test once jobs were sent. T170 to T172.
 - **2027-01-02** M9.1a: the SDK's Android 17 image works unchanged (`ApiCheck`, a window); same web view, a month older, no commit list; `system_ext` not needed. `kd fetch` leaves parts marked `asked` alone. T180 to T182.
+- **2027-01-02** M5.1 to M5.6, built on a branch of their own: native calls replaced ([redirect.md](redirect.md)), sound ([sound.md](sound.md)), decoding, files, `MediaPlayer`, the NDK's media interfaces, encoding and recording ([media.md](media.md)). H.264 at 1080p60 on the chip costs 0.014 s of a core for a second of film. Found on the way: an app's direct buffers are big-endian unless told; Android's `MediaPlayer` closes its stream at once; FFmpeg's VA-API needs each part named under `--disable-everything`; this chip's driver encodes with a fixed quality only. Not seen: VLC, Fossify Music and Gallery with these films; HLS in `MediaPlayer`; subtitles; encoders and muxer through the NDK.
+- **2027-01-02** M5.2 again, at the review: an app with a PipeWire connection of its own could record the speaker and raise its own rights, so the helper plays now and the app fills shared memory (T190).

@@ -144,6 +144,21 @@ class CrashTest(unittest.TestCase):
                 self.assertRegex(done.stderr, r"  at 0x[0-9a-f]+ \S+\+0x[0-9a-f]+")
 
 
+@pytest.mark.needs_android
+@unittest.skipUnless(HAS_TOOLS, NO_TOOLS)
+class RedirectTest(unittest.TestCase):
+    """kd_redirect_library on functions 8 bytes apart, run by Android's own linker."""
+
+    def test_two_neighbours_are_replaced_and_what_cannot_be_is_refused_by_name(self):
+        folder = temporary(type(self))
+        program = folder / "test/redirect_test"
+        make("runtime/native", folder, program)
+        environment = {"LD_LIBRARY_PATH": f"{RUNTIME_APEX / 'lib64/bionic'}:{folder}"}
+        done = run(RUNTIME_APEX / "bin/linker64", program, env=environment)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("redirect ok", done.stdout)
+
+
 @unittest.skipUnless(HAS_TOOLS, NO_TOOLS)
 class DesktopSideTest(unittest.TestCase):
     """Built here with this container's compiler; `kd build` compiles the one we use in its own container."""

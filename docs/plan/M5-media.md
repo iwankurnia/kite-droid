@@ -3,7 +3,7 @@
 What the proof did, rebuilt cleanly: PipeWire for sound, the chip for video, FFmpeg's decoders for the rest.
 
 ## M5.1 Redirecting native calls
-Status: open
+Status: done
 Needs: M2.2
 Model: Opus
 Proof: route.h, ndk.h, Ndk.java, Gl.java (`quiet`, `sound`, `route`)
@@ -23,7 +23,7 @@ Proof: route.h, ndk.h, Ndk.java, Gl.java (`quiet`, `sound`, `route`)
 **Done when** the test replaces two functions 8 bytes apart and calls both and their neighbours; a too short function is refused with its name.
 
 ## M5.2 Sound out
-Status: open
+Status: done
 Needs: M5.1, M3.5
 Model: Sonnet, then review
 Proof: kite_sound.c, sound.h, Gl.java (`sounds`), Effects.java
@@ -35,7 +35,7 @@ Proof: kite_sound.c, sound.h, Gl.java (`sounds`), Effects.java
 **Files** `host/kitedroid/door/sound.py`, `bridge/sound.c`, `runtime/java/org/kitedroid/media/Track.java`, `Pool.java`, `Effects.java`, `services/AudioHandler.java`, `runtime/native/aaudio.c`, `runtime/native/opensl.c`, `tests/desk/test_sound.py`
 
 **Do**
-1. The app gets a PipeWire connection from the door that may play and nothing else.
+1. The app writes into memory it shares with the helper, which plays it. (At first it got a PipeWire connection of its own, which could not be made safe: T190.)
 2. `AudioTrack` in both modes, all its rates and formats, position and time stamps right to 1 ms, pause, flush, stop, volume.
 3. Sound focus between apps (M7 adds the helper's part): granted now.
 4. AAudio with callbacks; OpenSL ES's player with a buffer queue. OpenSL ES was not in the proof: many older games need it.
@@ -47,7 +47,7 @@ Proof: kite_sound.c, sound.h, Gl.java (`sounds`), Effects.java
 **Done when** 10 s of a 440 Hz tone recorded from the silent speaker has no gap and the right pitch at 8, 44.1, 48 and 96 kHz; Pixel Dungeon's music is heard; CPU while silent is 0 %.
 
 ## M5.3 Decoders
-Status: open
+Status: done
 Needs: M5.1, M2.7
 Model: Opus
 Proof: kite_media.c, Codec.java, Codecs.java, Facts.java
@@ -70,7 +70,7 @@ Proof: kite_media.c, Codec.java, Codecs.java, Facts.java
 **Done when** made-up films in each format: right pictures (checked by number codes in the film), right count, seeking lands on the right one; 1080p60 H.264 on the chip with none late and under 20 % of one core.
 
 ## M5.4 Reading files and playing them
-Status: open
+Status: done
 Needs: M5.2, M5.3
 Model: Sonnet, then review
 Proof: Reader.java, Player.java, Media.java
@@ -92,7 +92,7 @@ Proof: Reader.java, Player.java, Media.java
 **Done when** flash and beep films: picture and sound under 20 ms apart in `MediaPlayer`, VLC and Fossify Gallery; Fossify Music plays with title and cover; a local HLS stream plays.
 
 ## M5.5 The native media interfaces
-Status: open
+Status: done
 Needs: M5.3
 Model: Sonnet, then review
 Proof: Ndk.java, ndk.h
@@ -106,7 +106,7 @@ Proof: Ndk.java, ndk.h
 **Done when** the native test decodes a film to a surface and to memory; VLC uses the chip (its log says which decoder).
 
 ## M5.6 Encoders and recording
-Status: open
+Status: done
 Needs: M5.3
 Model: Opus
 Proof: - (not done in the proof)

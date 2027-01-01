@@ -55,6 +55,8 @@ def sources(root: Path) -> Iterator[Source]:
             name for name in folders if name not in SKIPPED_ANYWHERE and not (top and name in SKIPPED_AT_TOP)
         )
         for name in sorted(names):
+            if name in SKIPPED_ANYWHERE:
+                continue
             path = Path(folder) / name
             # In a second working copy `.git` is a file that says where the first one is.
             if not path.is_file() or (top and name == ".git"):

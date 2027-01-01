@@ -144,7 +144,7 @@ Event to the app `drag`: `step` (`enter`, `move`, `leave`, `drop`, `ended`), `x`
 
 | Request | Fields | Answer |
 |---|---|---|
-| `sound` | | a PipeWire connection that may play, and can see nothing else |
+| `sound` | | a socket on which the app opens streams and gets memory to write them into ([sound.md](sound.md)); no connection to PipeWire |
 
 Asked for once, when the app first plays something. It needs no question.
 

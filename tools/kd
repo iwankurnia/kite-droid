@@ -28,6 +28,7 @@ INSIDE = "/src"
 DOCKERFILES = {
     "build": "tools/container/Dockerfile",
     "bridge": "tools/container/bridge.Dockerfile",
+    "media": "tools/container/media.Dockerfile",
     "desk": "tools/container/desk.Dockerfile",
 }
 # `kd test distros`: other systems, whose libraries are tried inside Android. One Dockerfile each.
@@ -216,7 +217,15 @@ def desktop_files(root: Path = ROOT) -> dict[str, Path]:
     if not program.is_file() or hostlibs.problem(found):
         return {}
     # The engine takes a colon for the end of the name.
-    return {place: file for place, file in found.files.items() if ":" not in str(file)} | {"kd_host": program}
+    files = {place: file for place, file in found.files.items() if ":" not in str(file)}
+    files["kd_host"] = program
+    sound = root / "build/bridge/libkd_sound.so"
+    if sound.is_file():
+        files["lib/libkd_sound.so"] = sound
+    media = root / "build/bridge/libkd_media.so"
+    if media.is_file():
+        files["lib/libkd_media.so"] = media
+    return files
 
 
 def drawing(root: Path, chip: bool = True) -> dict:
@@ -479,15 +488,30 @@ def build(arguments: argparse.Namespace) -> int:
         " && python3 runtime/java/build.py && python3 tools/api_check.py"
         " && python3 tests/apps/build.py"
         # -B: from scratch, like the Java. Android's files are dated 1970: make cannot see that one changed.
-        " && make -B --no-print-directory -C runtime/native"
+        " && make -B -j4 --no-print-directory -C runtime/native"
     )
     # The desktop's side is compiled against the oldest glibc we support, and then checked for it.
-    desktop = f"{{ printf 'bridge: '; gcc --version | head -n 1; }} >> build/tools.txt && {BUILD_BRIDGE} -B"
+    desktop = f"gcc --version | head -n 1 > build/tools-bridge.txt && {BUILD_BRIDGE} -B"
+    # The decoders link the slim FFmpeg and dav1d built from the pinned tarballs; their licences go beside
+    # the result.
+    media = (
+        "bash tools/container/build-media.sh"
+        f" && {BUILD_BRIDGE} -B media MEDIA={INSIDE}/build/media"
+        " && mkdir -p build/bridge/licenses && cp build/media/licenses/* build/bridge/licenses/"
+        # The made-up films the decoder tests use; ffmpeg in this image makes them.
+        " && python3 tests/runtime/make_films.py build/films"
+    )
     check = "python3 tools/glibc_check.py build/bridge/*.so build/bridge/kd_host"
-    for kind, script in (("build", android), ("bridge", desktop), ("build", check)):
-        if code := in_container(["bash", "-o", "pipefail", "-c", script], kind=kind):
-            return code
-    return 0
+    (ROOT / "build").mkdir(exist_ok=True)
+
+    def run(kind: str, script: str) -> int:
+        return in_container(["bash", "-o", "pipefail", "-c", script], kind=kind)
+
+    # None of the three needs what another makes.
+    with ThreadPoolExecutor() as side_by_side:
+        parts = (("build", android), ("bridge", desktop), ("media", media))
+        codes = list(side_by_side.map(lambda part: run(*part), parts))
+    return next((code for code in codes if code), 0) or run("build", check)
 
 
 def fetch(arguments: argparse.Namespace) -> int:
@@ -609,6 +633,9 @@ WINDOW_TESTS = (
     "clipboard",
     "settings",
     "permission",
+    "sound",
+    "codecs",
+    "film",
 )
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 # Apps' lives wait on the clock for the most part, so they have two containers of their own.

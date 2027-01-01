@@ -63,7 +63,14 @@ struct window {
 // WIDTH and HEIGHT are the queue's; the DEFAULT ones what the app set, or else what the last buffer brought.
 enum { WINDOW_WIDTH = 0, WINDOW_HEIGHT = 1 };
 enum { WINDOW_DEFAULT_WIDTH = 6, WINDOW_DEFAULT_HEIGHT = 7, WINDOW_BUFFER_AGE = 13 };
-enum { WINDOW_SET_TIME = 7, WINDOW_SET_USAGE = 30, WINDOW_SET_DEQUEUE_TIMEOUT = 37 };
+enum {
+    WINDOW_API_CONNECT = 13,
+    WINDOW_API_DISCONNECT = 14,
+    WINDOW_SET_TIME = 7,
+    WINDOW_SET_USAGE = 30,
+    WINDOW_SET_DEQUEUE_TIMEOUT = 37,
+    API_MEDIA = 3,
+};
 
 // android_pixel_format_t
 enum { RGBA_8888 = 1, RGBX_8888 = 2, RGB_565 = 4, BGRA_8888 = 5, RGBA_FP16 = 22, BLOB = 33,
@@ -71,6 +78,14 @@ enum { RGBA_8888 = 1, RGBX_8888 = 2, RGB_565 = 4, BGRA_8888 = 5, RGBA_FP16 = 22,
 
 // AHardwareBuffer_UsageFlags. The processor's are two fields of four bits, for reading and for writing.
 enum { USED_BY_PROCESSOR = 0xff, USED_AS_TEXTURE = 0x100, USED_AS_TARGET = 0x200 };
+
+// A window takes pictures only from whoever is connected to it. Decoders write plain rows, which the chip's
+// copier and the processor both understand; the chip's own layouts can have parts that neither knows.
+static inline void kd_window_connect_media(struct window *window) {
+    window->perform(window, WINDOW_API_CONNECT, API_MEDIA);
+    uint64_t usage = USED_BY_PROCESSOR | USED_AS_TEXTURE | USED_AS_TARGET;
+    window->perform(window, WINDOW_SET_USAGE, usage);
+}
 
 // --- buffers.c ---
 
@@ -104,15 +119,18 @@ static inline uint64_t kd_whole(const uint32_t half[2]) {
 struct kd_buffer *kd_buffer_of(const struct native_handle *handle);
 
 // The memory from the processor's side, or NULL. Never read the chip's own memory this way: T21.
-void *kd_buffer_map(struct kd_buffer *buffer);
+KD_EXPORT void *kd_buffer_map(struct kd_buffer *buffer);
 
 // A picture of 16 bits a pixel that the processor drew, once more with the 32 bits that the desktop takes
 // (XB24, `width` rounded up to 64 pixels in a row, at the start of the file). 0 if the buffer is of another
 // kind.
 int kd_buffer_widen(struct kd_buffer *buffer);
 
+// The buffer's memory as the desktop's side describes it: id, file, size, size, pitch, kind, modifier.
+KD_EXPORT void kd_buffer_describe(const struct kd_buffer *buffer, int64_t *b);
+
 // Waits on the processor until the picture behind the fence is drawn, and closes it. -1 is no fence.
-void kd_fence_wait(int fence);
+KD_EXPORT void kd_fence_wait(int fence);
 
 // --- egl_driver.c ---
 

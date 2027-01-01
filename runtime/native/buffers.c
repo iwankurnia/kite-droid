@@ -237,12 +237,27 @@ static void wait_until_passed(int fence) {
     }  // EINTR
 }
 
-void kd_fence_wait(int fence) {
+KD_EXPORT void kd_fence_wait(int fence) {
     wait_until_passed(fence);
     if (fence >= 0) close(fence);
 }
 
-void *kd_buffer_map(struct kd_buffer *buffer) {
+KD_EXPORT void kd_buffer_describe(const struct kd_buffer *buffer, int64_t *b) {
+    b[0] = buffer->id[0];
+    b[1] = buffer->id[1];
+    b[2] = buffer->fd;
+    b[3] = buffer->width;
+    b[4] = buffer->height;
+    b[5] = (int64_t)buffer->stride * 4;
+    b[6] = buffer->fourcc;
+    b[7] = buffer->size[0];
+    b[8] = buffer->size[1];
+    b[9] = buffer->modifier[0];
+    b[10] = buffer->modifier[1];
+    b[11] = buffer->plain;
+}
+
+KD_EXPORT void *kd_buffer_map(struct kd_buffer *buffer) {
     enum { PROT_READ_WRITE = 3, MAP_SHARED = 1 };
     void *at = (void *)kd_whole(buffer->mapped);
     if (at != NULL) return (char *)at + (buffer->plain ? buffer->offsets[0] : 0);

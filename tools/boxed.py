@@ -52,10 +52,11 @@ def in_the_container(app: str, data: Path, **more) -> box.Box:
     }
     if Path(box.WEB_VIEW).is_dir():
         parts["web"] = Path(box.WEB_VIEW)
-    if HOST.is_dir() and RENDER_NODE.exists():
+    if HOST.is_dir():
         files = [path for path in HOST.rglob("*") if path.is_file()]
         parts["desktop"] = {str(path.relative_to(HOST)): path for path in files}
-        parts["chip"] = box.Chip.find(RENDER_NODE)
+        if RENDER_NODE.exists():
+            parts["chip"] = box.Chip.find(RENDER_NODE)
     return box.Box(app, **{**parts, **more})
 
 

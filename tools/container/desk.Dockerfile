@@ -5,5 +5,6 @@ RUN apt-get update -qq \
         sway grim wtype wlr-randr xwayland dbus pipewire wireplumber xdg-desktop-portal \
         xdg-desktop-portal-gtk xdg-desktop-portal-wlr gir1.2-gtk-4.0 python3-gi tesseract-ocr \
         tesseract-ocr-eng fonts-dejavu-core python3-pytest libgl1-mesa-dri libegl-mesa0 \
-        bubblewrap passt iproute2 nftables desktop-file-utils >/dev/null \
+        bubblewrap passt iproute2 nftables desktop-file-utils \
+        libva2 libva-drm2 libdrm2 intel-media-va-driver i965-va-driver >/dev/null \
     && rm -rf /var/lib/apt/lists/*

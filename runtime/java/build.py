@@ -2,6 +2,7 @@
 """Compiles our Java against Android 17's real classes and turns it into dex. `tools/kd build` runs it."""
 
 import argparse
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "runtime/java"
+TARGETS = SOURCES / "nativecalls/targets.txt"
 # Classes of the image that Android's jar lacks, to compile against and nothing else.
 STUBS = ROOT / "runtime/stubs"
 # Both come from `tools/kd fetch` (platform/pins.toml).
@@ -64,6 +66,14 @@ def seal(jar: Path) -> None:
     jar.chmod(0o444)
 
 
+def native_calls():
+    """tools/native_calls.py, which makes the table of Android's native methods replaced by ours."""
+    spec = importlib.util.spec_from_file_location("kd_native_calls", ROOT / "tools/native_calls.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def build(into: Path) -> Path:
     for needed in (ANDROID, R8):
         if not needed.exists():
@@ -79,10 +89,22 @@ def build(into: Path) -> Path:
     stubs.mkdir()
     compile_java(sorted(STUBS.rglob("*.java")), stubs)
     compile_java(sources, classes, (stubs,))
+    # The C table for Android's native methods is made from the classes just compiled, beside the native
+    # build (runtime/native/Makefile reads it from $(BUILD)/native_calls.c).
+    table = into / "native/native_calls.c"
+    generator = native_calls()
+    try:
+        made, methods, answered = generator.make(ANDROID, classes, TARGETS, table)
+    except generator.Problem as problem:
+        raise Problem(str(problem)) from None
     jar, partial = into / "kite-droid.jar", into / "kite-droid.partial.jar"
     dex(classes, partial)
     partial.replace(jar)
     print(f"build: {len(sources)} Java files into {jar.name}", flush=True)
+    if made:
+        print(
+            f"build: {answered} of {methods} native methods in {made} classes into {table.name}", flush=True
+        )
     return jar
 
 

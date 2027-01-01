@@ -40,7 +40,7 @@ Proof: Cam.java, OldCam.java, kite_view.c, kite_remote.c, scripts/door.py (`do_c
 **Files** `host/kitedroid/door/camera.py`, `bridge/view.c`, `runtime/java/org/kitedroid/camera/*.java`, `tests/desk/test_camera.py`
 
 **Do**
-1. The door gives a PipeWire connection on which only camera nodes are visible (access rules set by the desktop side before it is handed over).
+1. The helper films and shares the pictures (memory or chip buffers). The app gets no PipeWire connection: it cannot be made safe (T190, [sound.md](../sound.md)).
 2. Camera2 at "limited" level, honestly described: sizes, rates, facing (from the device's place on a laptop), no flash if there is none.
 3. Outputs: a preview surface, `ImageReader` for YUV and JPEG, a recorder's surface. Several at once from one stream.
 4. **Resizing and colour change on the chip.** The proof did it on the processor, and that was half of its 50 % load.
@@ -59,7 +59,7 @@ Proof: sound.h (record part), scripts/door.py (`ASKS`)
 
 **Goal** `AudioRecord`, AAudio input and `MediaRecorder` sound, after a yes, from the desktop's chosen source.
 
-**Files** `host/kitedroid/door/microphone.py`, `bridge/sound.c`, `runtime/java/org/kitedroid/media/Recording.java`, `tests/desk/test_microphone.py`
+**Files** `host/kitedroid/door/microphone.py`, `bridge/speaker.c`, `bridge/sound.c`, `runtime/java/org/kitedroid/media/Recording.java`, `tests/desk/test_microphone.py`
 
 **Do**
 1. The door's connection may record from the default source only, **never from a speaker's monitor**.

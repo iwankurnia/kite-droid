@@ -79,6 +79,7 @@ from .connection import READ_LAST, Connection, Descriptor
 from .desktop_entry import Menu
 from .door import media, opening
 from .door.files import OWN, Chooser, Files, Pick
+from .door.sound import Sound
 from .door.store import Store
 from .door.trash import Wastebasket
 from .door.worker import Worker
@@ -105,6 +106,7 @@ from .messages import (
     Present,
     Ready,
     Saved,
+    SoundRequest,
     UnknownRequest,
     Unnotify,
     Unschedule,
@@ -240,6 +242,7 @@ class App:
         self.window: AppWindow | None = None
         self.drag: Drag | None = None
         self.files: Files | None = None
+        self.sound: Sound | None = None
         self.desktop: Generic | None = None
         self.permissions: permissions.Permissions | None = None
         self.monitor: Gio.FileMonitor | None = None
@@ -495,6 +498,10 @@ class App:
         if self.desktop:
             self.desktop.close()
 
+    def open_sound(self, library: Path) -> None:
+        """The door to the desktop's sound, for this app alone (docs/sound.md)."""
+        self.sound = Sound(library, self.app_id, self.title)
+
     def _name_window(self, then: Callable[[str, Callable[[], None]], None]) -> None:
         if self.window:
             self.window.export(then)
@@ -566,6 +573,12 @@ class App:
                 self.files.handle(message, self._reply)
             else:
                 self._reply({"id": message.id, "ok": False, "why": "no files here", "errno": 0}, None)
+        elif isinstance(message, SoundRequest):
+            if self.sound:
+                answer, connection = self.sound.connection()
+                self._reply({"id": message.id, **answer}, connection)
+            else:
+                self._reply({"id": message.id, "ok": False, "why": "no sound here", "errno": 0}, None)
         elif isinstance(message, ClipRequest):
             self._clip(message)
         elif isinstance(message, OutwardRequest):
@@ -760,6 +773,7 @@ class Installed(App):
             try:
                 asked = permissions.asked_by(info)
                 self.open_files(library.folder(app), info["label"], asked, helper.outgoing)
+                self.open_sound(helper.sound)
                 self.edits = list(info.get("edits", []))
                 if window:
                     self.window = self._take_over(window, token)
@@ -1753,17 +1767,22 @@ class Installed(App):
             answer({"ok": True})
 
 
-def _drawing(libraries: Path) -> dict:
-    """What a box needs to draw with this computer's graphics chip. Nothing where there is none or its
-    libraries are missing: Android then draws on the processor."""
-    program = libraries.parent / "bridge/kd_host"
-    if not program.is_file() or not os.access(RENDER_NODE, os.R_OK | os.W_OK):
-        return {}
+def _desktop(libraries: Path) -> dict:
+    """What a box needs of the desktop's libraries: to draw with this computer's graphics chip, and to play
+    sound. Nothing where they are missing: Android then draws on the processor and plays no sound."""
     found = hostlibs.find()
     if hostlibs.problem(found):
         return {}
     files = {place: file for place, file in found.files.items() if ":" not in str(file)}
-    return {"desktop": files | {"kd_host": program}, "chip": box.Chip.find(RENDER_NODE)}
+    bridge = libraries.parent / "bridge"
+    if (bridge / "kd_host").is_file():
+        files["kd_host"] = bridge / "kd_host"
+    if (bridge / "libkd_sound.so").is_file():
+        files["lib/libkd_sound.so"] = bridge / "libkd_sound.so"
+    if (bridge / "libkd_media.so").is_file():
+        files["lib/libkd_media.so"] = bridge / "libkd_media.so"
+    chip = box.Chip.find(RENDER_NODE) if os.access(RENDER_NODE, os.R_OK | os.W_OK) else None
+    return {"desktop": files, "chip": chip}
 
 
 class Helper:
@@ -1780,9 +1799,12 @@ class Helper:
         drawing: dict,
         log_folder: Path,
         settings_file: Path,
+        sound: Path,
     ) -> None:
         self.folder, self.library, self.find_parts, self.loop = folder, library, find_parts, loop
         self.change, self.drawing, self.logs = change, drawing, log_folder
+        # The desktop's side of sound, which the door loads and the app plays through.
+        self.sound = sound
         # Made for the first app with a network.
         self.settings_file = settings_file
         self.monitor: connectivity.Monitor | None = None
@@ -2424,8 +2446,11 @@ def serve(change: Callable = lambda words: words, parts: Parts | None = None) ->
         return found
 
     library = Library(where.apps)
-    drawing = _drawing(where.android / "native")
-    helper = Helper(folder, library, find_parts, listening, loop, change, drawing, where.logs, where.settings)
+    drawing = _desktop(where.android / "native")
+    sound = where.android / "bridge/libkd_speaker.so"
+    helper = Helper(
+        folder, library, find_parts, listening, loop, change, drawing, where.logs, where.settings, sound
+    )
     for number in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda: helper.stop_all(loop.quit) or False)
     print(client.READY, flush=True)
@@ -2464,6 +2489,8 @@ def main() -> int:
         folder = Path(socket_path).parent / app_id
         folder.mkdir(exist_ok=True, mode=0o700)
         app.open_files(folder, title)
+        # For development: the build's own sound library, if there is one.
+        app.open_sound(Path(__file__).resolve().parents[2] / "build/bridge/libkd_speaker.so")
         apps.add(app)
     print("kite-droidd: listening", flush=True)
     loop.run()

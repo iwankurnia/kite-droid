@@ -26,6 +26,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.kitedroid.link.Link;
+import org.kitedroid.media.Media;
 import org.kitedroid.link.Message;
 import org.kitedroid.screens.ScreenStack;
 import org.kitedroid.services.Registry;
@@ -183,6 +184,7 @@ public final class Main {
         });
         start.drawingProcesses().join(link);
         start.files().join(link);
+        Media.join(link);
         link.on("open", about -> {
             Intent intent = start.files().opened(about);
             if (intent != null) {
@@ -204,6 +206,7 @@ public final class Main {
                 States.forget(start.app());
             }
             start.schedules().welcomed(welcome.optBoolean("exact", true), welcome.optBoolean("fresh"));
+            Media.ready();
             return welcome;
         } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {
             give(NO_DESKTOP, "the desktop's side did not answer: " + error, error);

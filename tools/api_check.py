@@ -52,6 +52,8 @@ class ClassFile:
     interfaces: list[str]
     # (name, descriptor) of its own fields and methods.
     declares: set[tuple[str, str]] = field(default_factory=set)
+    # (name, descriptor, access flags) of its own methods, in the class file's order.
+    methods: list[tuple[str, str, int]] = field(default_factory=list)
     classes: set[str] = field(default_factory=set)
     members: set[Member] = field(default_factory=set)
     descriptors: set[str] = field(default_factory=set)
@@ -111,12 +113,14 @@ def parse(data: bytes) -> ClassFile:
         elif tag in MEMBER_TAGS:
             name, descriptor = pool[value[1]][1]
             result.members.add(Member(class_name(value[0]), text(name), text(descriptor)))
-    for _ in range(2):  # fields, then methods
+    for kind in range(2):  # fields, then methods
         for _ in range(reader.number()):
-            reader.take(2)
+            access = reader.number()
             name, descriptor = text(reader.number()), text(reader.number())
             result.declares.add((name, descriptor))
             result.descriptors.add(descriptor)
+            if kind:
+                result.methods.append((name, descriptor, access))
             for _ in range(reader.number()):  # attributes
                 reader.take(2)
                 reader.take(reader.number(4))
