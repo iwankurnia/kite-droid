@@ -101,6 +101,7 @@ class AppSettings:
                 box.append(_label("The network is off for all apps: kite-droid settings network on."))
         if manage.claims_links(info):
             self._switch(box, "links", "Offer it for links", "Such as mail addresses that you click.")
+        self._switch(box, "background", "Keep running in the background", "And start when you log in.")
 
         box.append(_label("Storage", "heading"))
         self.sizes = _label("Counting…")

@@ -52,7 +52,7 @@ Proof: binder_shim.c (`trim`), Stage.java (`trim`)
 **Done when** ten apps open, nine hidden: under 0.3 % of a core for all together; a frozen app is back on the screen in under 100 ms; ended and started again, the test app shows the same screen and text.
 
 ## M7.3 Services, broadcasts and several processes
-Status: open
+Status: open (all built; only AntennaPod playing on is to be heard, with M5)
 Needs: M7.2, M3.7
 Model: Sonnet, then review
 Proof: Manager.java (services, broadcasts, `sendIntentSender`)

@@ -31,12 +31,13 @@ KNOWN = {
     "microphone": Setting(False, "the app may use the microphone"),
     "notifications": Setting(False, "the app may show notifications"),
     "links": Setting(False, "the desktop offers the app for the links it claims, such as mailto:"),
+    "background": Setting(False, "the app may go on in the background, and starts when you log in"),
 }
 # What can be set for one app only: saying yes for every app at once is not offered.
 FOLDERS = ("pictures", "videos", "music", "documents", "downloads")
 # What the person is asked about that is no folder.
 DEVICES = ("camera", "microphone", "notifications")
-ONLY_FOR_AN_APP = (*FOLDERS, *DEVICES, "links")
+ONLY_FOR_AN_APP = (*FOLDERS, *DEVICES, "links", "background")
 # What can be set for one app, in the app's own folder.
 FOR_AN_APP = ("network", *ONLY_FOR_AN_APP)
 WORDS = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}
@@ -112,6 +113,18 @@ def refuse(file: Path, name: str) -> None:
 def refused_once(file: Path, name: str) -> bool:
     """One no, and the app may still ask."""
     return decided(file, name) is None and _changed(file).get(f"{name}_refused") is True
+
+
+def note_asked(file: Path, name: str) -> None:
+    """For a question that is put once: it was shown, and closed without an answer."""
+    found = _changed(file)
+    found[f"{name}_asked"] = True
+    _write(file, found)
+
+
+def was_asked(file: Path, name: str) -> bool:
+    """Is there an answer, or was the one question put already?"""
+    return decided(file, name) is not None or _changed(file).get(f"{name}_asked") is True
 
 
 def chosen_folder(file: Path, name: str) -> str:

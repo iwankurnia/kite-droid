@@ -55,7 +55,9 @@ Desktop to app:
 | `save` | `n` | pause and stop every screen, write what Android's saved state holds to the disk, let memory go, then say `saved` with the same `n`; the app is frozen or ended after it |
 | `show` | | its window is seen again after `close` or `save`: start and resume the screens |
 
-The answer to `hello` has `fresh`: true after the person stopped the app, which then throws its saved state away.
+The answer to `hello` has `fresh`: true after the person stopped the app, which then throws its saved state away. It has
+`boot` where the app was started at login (its manifest receivers then hear `BOOT_COMPLETED`, from our side only), and
+`background` where it has no window: no screen is resumed until `show`.
 
 **A frozen app reads nothing.** `configure`, `network`, `released` and `frame` wait until it runs again; anything else thaws it first.
 
@@ -163,7 +165,7 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 
 ## Life of an app (M7)
 
-`save`, `saved`, `show` and `close` are above. `service`, `empty` and `battery` are built; the rest is still to be built.
+`save`, `saved`, `show` and `close` are above. `service`, `empty`, `ready` and `battery` are built; the rest is still to be built.
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -173,6 +175,7 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 | from the app | request `notify`: `tag`, `title`, `text`, `actions`, `progress`, icon as a file | show or replace a notification |
 | from the app | request `unnotify`: `tag` | remove it |
 | from the app | event `service`: `on` | a foreground service runs, or none any more: a claim, good for a limited time ([life.md](life.md)) |
+| from the app | event `ready` | started without a window, the app is there |
 | from the app | event `empty` | the last screen has closed and the app stays for a service: its window goes |
 | to the app | event `battery`: `level`, `charging` | what UPower says, where there is a battery |
 | from the app | request `wake-at`: `token`, `time`, `exact` | wake me then, even if I am not running |

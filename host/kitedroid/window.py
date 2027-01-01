@@ -37,8 +37,10 @@ class AppWindow:
         failed: Callable[[str], None],
         theme: Theme,
         token: str = "",
+        unseen: bool = False,
     ):
-        """`send` takes what the app is to hear; `shut` is called when the person closes the window."""
+        """`send` takes what the app is to hear; `shut` is called when the person closes the window. An
+        `unseen` one is not shown until it is activated."""
         self.send = send
         self.shut = shut
         self.app_id = app_id
@@ -68,7 +70,11 @@ class AppWindow:
         self.window.connect("notify::is-active", lambda *_: self._changed())
         self._listen()
         theme.listeners.append(self._themed)
-        self.activate(token)
+        self.unseen = unseen
+        # The app was told a size before there was a window to have one.
+        self.guessed = False
+        if not unseen:
+            self.activate(token)
         self.layers.grab_focus()
 
     def adopt(
@@ -85,6 +91,10 @@ class AppWindow:
         """Out of sight as if closed, with all it holds."""
         self.window.set_visible(False)
 
+    def fills_the_screen(self) -> bool:
+        # One that was closed while it filled the screen is still said to do so.
+        return self.window.get_visible() and self.window.is_fullscreen()
+
     def visible_now(self) -> bool:
         return bool(self.told and self.told["visible"])
 
@@ -100,6 +110,7 @@ class AppWindow:
         """Brings the window forward. `token` is the desktop's word that the person asked for it."""
         if token:
             self.window.set_startup_id(token)
+        self.unseen = False
         self.window.present()
 
     def splash(self, icon: str | None, colour: int) -> None:
@@ -171,6 +182,20 @@ class AppWindow:
         """Calls `answer` with the window's size and state, once it has them."""
         if self.told:
             answer(self.told)
+        elif self.unseen:
+            self.guessed = True
+            width, height = FIRST_SIZE
+            answer(
+                {
+                    "w": width,
+                    "h": height,
+                    "density": 160,
+                    "dark": self.theme.dark,
+                    "font": self.theme.font,
+                    "visible": False,
+                    "focused": False,
+                }
+            )
         else:
             self.when_placed.append(answer)
 
@@ -249,6 +274,8 @@ class AppWindow:
                 # a window at the desktop to tell it to: GDK makes it when the first layout is asked for, and
                 # gives it the program's name.
                 self._name()
+                if self.guessed:
+                    self.send({"ev": "configure", **now})
                 for answer in self.when_placed:
                     answer(now)
                 self.when_placed.clear()

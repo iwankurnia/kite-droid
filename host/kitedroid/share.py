@@ -16,6 +16,11 @@ PREVIEW_AT_MOST = 200
 _open: list["Window"] = []
 
 
+def sharing_now() -> bool:
+    """Is a share window open?"""
+    return bool(_open)
+
+
 class Window:
     def __init__(
         self,

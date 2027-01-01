@@ -7,7 +7,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import box, logs, settings
+from . import autostart, box, logs, settings
 from .desktop_entry import LINK_SCHEMES, Menu
 from .door.store import Store
 from .library import DATA, Library
@@ -33,7 +33,7 @@ class Sizes:
     whole: bool
 
 
-def set_for_app(library: Library, menu: Menu, app: str, name: str, word: str) -> bool:
+def set_for_app(library: Library, menu: Menu, app: str, name: str, word: str, at_login: Path) -> bool:
     """One of settings.FOR_AN_APP for one app."""
     info = library.info(app)
     if name not in settings.FOR_AN_APP:
@@ -43,6 +43,8 @@ def set_for_app(library: Library, menu: Menu, app: str, name: str, word: str) ->
     if name == "links":
         # The desktop reads from the entry what the app is offered for.
         menu.add(app, info, library.current(app), value)
+    if name == autostart.NAME:
+        autostart.sync(library, at_login)
     return value
 
 
@@ -55,13 +57,16 @@ def picked(library: Library, app: str) -> Store:
     return Store(library.folder(app) / "kept.json")
 
 
-def uninstall(library: Library, menu: Menu, logs_folder: Path, app: str, keep_data: bool) -> None:
+def uninstall(
+    library: Library, menu: Menu, logs_folder: Path, app: str, keep_data: bool, at_login: Path
+) -> None:
     also = lambda: menu.remove(app)
     if keep_data:
         library.keep_data(app, also)
     else:
         library.remove(app, also)
     logs.remove(logs_folder, app)
+    autostart.sync(library, at_login)
 
 
 def clear_cache(library: Library, app: str) -> None:

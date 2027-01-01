@@ -4,13 +4,14 @@
 
 ## State (2027-01-01)
 
-**M0 to M4 and M6.1 are built**; **M6.2 to M6.4 wait for M5**, M6.5 is open. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.3 is half built**: services, broadcasts and pending intents work; the question about the background and starting at login (its points 5 and 6) are next. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M4 and M6.1 are built**; **M6.2 to M6.4 wait for M5**, M6.5 is open. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M5 is being built on the branch `m5-media`, in a copy under `.worktrees/`: build no step of M5 on `main`, and leave that copy alone. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
 - Closing a window puts the app to rest: it saves, is frozen, and comes back as it was; after 30 minutes or when memory is short it is ended and later starts where it was (`keeper.py`, `freezer.py`, `pressure.py`).
 - The app's own services, started and bound, with Android's order of calls; a foreground service keeps a closed app running for the rules' time (`ServiceRunner.java`, event `service`). With its last screen closed an app stays while a service of its runs.
 - Broadcasts within the app (registered, manifest, ordered, sticky; battery and connection from the desktop), and what only a phone's system sends is refused. Pending intents: immutable, one-shot, equality (`Broadcasts.java`, `PendingIntents.java`; `tests/runtime/test_parts.py` is the table).
+- The background: `kite-droid settings background on --app ID` or the settings window; asked once when a closed app's own time is used up (`daemon.py`). Allowed apps start at login without a window (`autostart.py`, `kite-droid login`), hear `BOOT_COMPLETED`, and get a window when opened.
 - `kite-droid install`, `list`, `info`, `run`, `stop`, `logs`, `remove`, `doctor`, `settings`, each with `--json`; installed apps in the desktop's menu.
 - An app runs in its own box ([security.md](security.md)) and keeps its data: windows, dialogs, menus, pictures inside a window, the graphics chip, typing, dark mode, text size, title and colour.
 - A network with the computer itself closed to apps; web pages, drawn in a second box; crashes and hangs are said.
@@ -30,7 +31,8 @@
 - AntennaPod installs a crypto provider of its own: its app record's signing keys may have the same fault as the web view's had (T145).
 - A final "no" can be undone only with `kite-droid settings camera on --app ID`; the settings window does not show refusals.
 - **Hidden windows rest only where the desktop says that they are hidden** (not sway 1.10); closed ones always do. Numbers in [MEASUREMENTS.md](MEASUREMENTS.md).
-- **No question about the background and nothing starts at login** (M7.3 points 5 and 6): a closed app with a foreground service runs for its time and then rests, and nobody is asked.
+- Starting at login was never tried at a real login: the tests run `kite-droid login` themselves. It needs `kite-droid` on the session's `PATH` (M10). The helper it starts is a plain child, not the systemd unit.
+- The question is not put over a full-screen window of ours only; another program's cannot be seen from here. Not shown then, it comes the next time the app's time is used up.
 - A part with its own process runs in the app's one (M11.1), and a line in the log says so. A pending result for a screen is not sent. Alarms, jobs and notifications are M7.4 and M7.5. No sticky service is restarted after a crash.
 - A drag from the desktop is announced by the kinds the desktop names: files as `text/uri-list` until they are dropped, so a view that asks for `image/*` at the start refuses a dragged file. The drag's icon is a plain one, not the app's shadow. An app that copies what only an `Intent` says replaces the desktop's clipboard with nothing it can use.
 - Clipboard and drag were never tried with a real app, by touch, or between two Android apps.
@@ -45,7 +47,7 @@
 ## Left open in M4
 
 - A refused `pick` is `cancelled` or an error with `errno`: Android's pickers answer "nothing chosen" to both.
-- The settings window has no background controls (M7), and for camera, microphone and notifications only takes a yes back. Data kept at uninstall is shown nowhere (`list` leaves it out).
+- The settings window, for camera, microphone and notifications only takes a yes back. Data kept at uninstall is shown nowhere (`list` leaves it out).
 - Never seen on a real desktop: the settings window, its menu entry action, a screen reader.
 - M6 adds to `backends/base.py`; `portal.Portal` is per app and answers later.
 - A picker is a screen without an activity (`Screen.outside`): the caller is paused, not stopped. Where its asker finishes, it goes too, but the desktop's window stays until answered (no request takes it away); a further `pick` gets `EBUSY`.
@@ -142,3 +144,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M7.1: `life_rules.py` and `docs/life.md`. Every limited reason to stay awake is a budget that only the person's use fills again; a timer begun anew would have let an app stay awake by a claim of a moment now and then. Each of 14 protections was taken out once, and a test failed.
 - **2027-01-01** M7.2: freezing and ending. A window shown again lost its name (T142); sway tells of no hidden window (T141). Ten apps, nine hidden: 0.07 % of a core at most.
 - **2027-01-01** M7.3, points 1 to 4: services (through `ActivityThread`'s own calls), broadcasts, pending intents, claims to the rules. Both real apps tried by a temporary script: KeePassDX passes; AntennaPod needed three things that were not services (no name for media figures, T144; signing keys in the web view's record, T145; an empty memory answer to the web view, T146) and stops at sound. Since Android 14 a finished receiver names the app's thread, not itself (T147). The question and the login start are left.
+- **2027-01-01** M7.3, points 5 and 6: the background question and its switch, starts without a window, start at login by one autostart file, boot completed from our side. With no screen resumed the stack looked empty to itself and ended the app (T148).

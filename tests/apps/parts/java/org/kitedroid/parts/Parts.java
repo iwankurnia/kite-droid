@@ -120,6 +120,17 @@ public final class Parts {
         }
     }
 
+    /** At login, which an app hears of without a window: its screen waits until the person opens it. */
+    public static final class Booted extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            say("booted");
+            context.startForegroundService(new Intent(context, Keep.class));
+            context.startActivity(
+                    new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+    }
+
     /** Stays in front for some seconds, long enough to see that the app goes on without a window. */
     public static final class Keep extends Started {
         private static final long STAY = 8000;

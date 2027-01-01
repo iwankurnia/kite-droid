@@ -305,6 +305,35 @@ def running_app(**parts) -> daemon.Installed:
     return app
 
 
+def helper_that_asks(tmp_path, monkeypatch, **parts):
+    helper = daemon.Helper.__new__(daemon.Helper)
+    helper.library, helper._rest, helper.questions, helper.apps = mock.Mock(), mock.Mock(), {}, {}
+    helper.library.folder.return_value = tmp_path
+    helper.library.info.return_value = {"label": "Parts"}
+    vars(helper).update(parts)
+    monkeypatch.setattr(daemon.life, "Notice", mock.Mock())
+    return helper
+
+
+def test_the_background_question_waits_for_its_turn_and_goes_with_its_app(tmp_path, monkeypatch):
+    full = mock.Mock()
+    full.window.fills_the_screen.return_value = True
+    helper = helper_that_asks(tmp_path, monkeypatch, apps={"org.other": full})
+    helper.ask_background(APP)
+    assert not helper.questions, "not over a window that fills the screen"
+    full.window.fills_the_screen.return_value = False
+    helper.ask_background(APP)
+    shown = helper.questions[APP]
+    helper.ask_background("org.other")
+    assert list(helper.questions) == [APP], "one at a time"
+    helper.stopped_by_the_person(APP)
+    assert shown.destroy.called and not helper.questions
+    helper.ask_background(APP)
+    helper._answered(APP, "")
+    helper.ask_background(APP)
+    assert not helper.questions, "closed without an answer it is not put again"
+
+
 def test_while_something_is_deleted_nothing_starts_and_no_second_deletion():
     helper = daemon.Helper.__new__(daemon.Helper)
     helper.busy, helper.apps, helper._rest, helper.ended = set(), {}, mock.Mock(), None

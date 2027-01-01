@@ -43,6 +43,10 @@ class Outward:
     def pressed(self) -> None:
         self.pressed_at = self.clock()
 
+    def forget_press(self) -> None:
+        """The window is closed: nothing more is opened for what was pressed in it."""
+        self.pressed_at = None
+
     def _spend(self) -> bool:
         pressed, self.pressed_at = self.pressed_at, None
         return pressed is not None and self.clock() - pressed <= PRESS_SECONDS

@@ -43,6 +43,7 @@ with contextlib.suppress(ValueError):
 from gi.repository import Gdk, Gio, GLib, Gtk
 
 from . import (
+    autostart,
     box,
     certificates,
     children,
@@ -90,6 +91,7 @@ from .messages import (
     PermitRequest,
     Pong,
     Present,
+    Ready,
     Saved,
     UnknownRequest,
 )
@@ -113,7 +115,7 @@ WITHDRAWN_SECONDS = 2
 # Buffers given back to a frozen app that are remembered: more than it can have under way.
 GIVEN_BACK_AT_MOST = 512
 # In an installed app's folder, which the app does not see: its next start takes up nothing saved.
-STOPPED = "stopped"
+STOPPED = autostart.STOPPED
 # How long the lines of a log may wait in memory.
 LOG_SECONDS = 5
 # How much of what an app's box printed is kept: the words of a crash are at its end.
@@ -279,8 +281,12 @@ class App:
             for kind, path in own.items()
         ]
 
+    def reviewed(self) -> None:
+        """The app's settings may have changed."""
+
     def review(self) -> None:
         """Looks whether something that the app had has been taken back, by whatever changed its settings."""
+        self.reviewed()
         if not self.monitor:
             return
         try:
@@ -456,8 +462,10 @@ class App:
         else:
             then("", lambda: None)
 
-    def open_window(self, token: str = "") -> AppWindow:
-        window = AppWindow(self.app_id, self.title, self._send, self._shut, self._drop, self.theme, token)
+    def open_window(self, token: str = "", unseen: bool = False) -> AppWindow:
+        window = AppWindow(
+            self.app_id, self.title, self._send, self._shut, self._drop, self.theme, token, unseen
+        )
         if self.files:
             self.drag = Drag(window, self.clipboard, self._tell)
         return window
@@ -570,6 +578,10 @@ class App:
         """The app wants one more process: only an installed app's helper can make one."""
         self.push({"id": number, "ok": False, "why": "no second process here"})
 
+    def start_words(self) -> dict:
+        """What the welcome says of how this start was asked for."""
+        return {}
+
     def _welcome(self, hello: Hello, state: dict) -> None:
         if not self.connection:
             return
@@ -577,6 +589,7 @@ class App:
         fresh = self.to_be_fresh()
         self.push(
             {
+                **self.start_words(),
                 "fresh": fresh,
                 "id": hello.id,
                 "ok": True,
@@ -618,10 +631,21 @@ class Installed(App):
     away = left = frozen = resting = False
     # What the app last said of its foreground services.
     claims = False
+    # Started without a window (at login); `away` until the person opens it.
+    background = False
 
-    def __init__(self, helper: "Helper", app: str, token: str, window: AppWindow | None = None) -> None:
-        """`window` is one that was kept when the app's process was ended."""
+    def __init__(
+        self,
+        helper: "Helper",
+        app: str,
+        token: str,
+        window: AppWindow | None = None,
+        background: bool = False,
+    ) -> None:
+        """`window` is one that was kept when the app's process was ended. In the `background` the app gets
+        no window to be seen."""
         self.helper, self.app = helper, app
+        self.background = self.away = self.left = background
         self.busy_told = False
         # What a frozen app is told once it runs again: the latest of each kind, and buffers given back.
         self.later: dict[str, dict] = {}
@@ -681,7 +705,7 @@ class Installed(App):
                 if window:
                     self.window = self._take_over(window, token)
                 else:
-                    self.window = self.open_window(token)
+                    self.window = self.open_window(token, unseen=background)
                 icon = version / "icons/128.png"
                 self.window.splash(str(icon) if icon.is_file() else None, info.get("splash", 0))
                 self.held = library.hold(app)
@@ -704,6 +728,19 @@ class Installed(App):
 
     def greeting(self) -> None:
         self.battery_changed()
+
+    def start_words(self) -> dict:
+        # Opened by the person before it was ready, it still hears that the computer has started.
+        return {"boot": self.background, "background": self.background and self.away}
+
+    def reviewed(self) -> None:
+        try:
+            word = settings.decided(self.kept, autostart.NAME)
+        except Problem:
+            word = False
+        if word is not None:
+            self.helper.drop_question(self.app)
+        self.helper.keeper.tell("allow", self.app, word is True)
 
     def battery_changed(self) -> None:
         if self.welcomed and self.connection and self.helper.battery:
@@ -885,9 +922,19 @@ class Installed(App):
 
     def drawn(self) -> None:
         if self.shown:
+            if self.window:
+                self.window.uncover()
+            if self.background:
+                # Its first picture after a start without a window: this version starts.
+                self.background = False
+                self.helper.library.started(self.app, self.version)
+            return
+        # Nobody asked to see it.
+        if self.background and self.away:
             return
         self.shown = True
         self._cancel("start")
+        self.reviewed()
         self.helper.keeper.tell("shown", self.app)
         if self.claims:
             self.helper.keeper.tell("claims", self.app, True)
@@ -895,6 +942,27 @@ class Installed(App):
             self.helper.keeper.tell("hidden", self.app)
         self.window.uncover()
         self.helper.library.started(self.app, self.version)
+        self._started()
+
+    def ready(self) -> None:
+        """A start without a window has got as far as it goes."""
+        if self.shown or not self.background:
+            return
+        self.shown = True
+        self._cancel("start")
+        self.reviewed()
+        if self.away:
+            # Runs by the rules of something that has come for it: ended when it has nothing to go on for.
+            self.helper.keeper.tell("woken", self.app, Wake.EVENT)
+        else:
+            # The person has opened it while it was starting.
+            self.helper.keeper.tell("shown", self.app)
+            self._come_in()
+        if self.claims:
+            self.helper.keeper.tell("claims", self.app, True)
+        self._started()
+
+    def _started(self) -> None:
         self._answer({"ok": True})
         if self.networked:
             self.connection_changed(self.helper.connection_state())
@@ -953,6 +1021,12 @@ class Installed(App):
 
     def _slow(self) -> bool:
         del self.timers["start"]
+        if self.background and self.away:
+            # Nobody waits to see it, and nobody could end it.
+            self._note("ended: it did not get ready without a window")
+            self._answer({"ok": False, "why": f"{self.title} did not get ready."})
+            self.helper.forget(self)
+            return False
         self._answer({"ok": False, "why": f"{self.title} has not shown anything yet; it is still starting."})
         return False
 
@@ -977,6 +1051,8 @@ class Installed(App):
         elif isinstance(message, NoScreens):
             if self.shown and not self.away and not self.closing:
                 self.put_away()
+        elif isinstance(message, Ready):
+            self.ready()
         elif isinstance(message, Saved):
             self.helper.keeper.tell("saved", self.app, message.n)
         elif isinstance(message, Pong):
@@ -1055,7 +1131,9 @@ class Installed(App):
             if change.now is State.SAVING:
                 self.left = True
                 self.push({"ev": "save", "n": change.ask})
-        # Why.CLAIM_SPENT is where M7.3 asks about running in the background.
+        if change.why is Why.CLAIM_SPENT and change.now is State.SAVING:
+            # Without an answer it goes on to rest.
+            self.helper.ask_background(self.app)
 
     def freeze(self) -> None:
         if self.running:
@@ -1098,6 +1176,7 @@ class Installed(App):
     def put_away(self) -> None:
         """The person closed the window: the app keeps what it has and rests (docs/life.md)."""
         self.away = True
+        self.outward.forget_press()
         self.answering.quiet()
         if self.files:
             self.files.withdraw()
@@ -1241,7 +1320,7 @@ class Installed(App):
             self.helper.forget(self)
         elif self.away:
             # The person has closed it and waits for nothing: the log says it.
-            self._note(f"stopped with code {code} after its window was closed")
+            self._note(f"stopped with code {code} while no window of it was open")
             self.helper.forget(self)
         else:
             self._tell(code, said)
@@ -1393,6 +1472,8 @@ class Helper:
         # The settings windows by their apps, and the apps of which something is being deleted.
         self.windows: dict[str, app_settings.AppSettings] = {}
         self.busy: set[str] = set()
+        # The questions about running in the background that are open, by app.
+        self.questions: dict[str, life.Notice] = {}
         # The apps' entries in the desktop's menu, beside their folder.
         self.menu = Menu(library.apps.parent.parent)
         self.idle = 0
@@ -1404,7 +1485,7 @@ class Helper:
 
     def _rest(self) -> None:
         """Starts the count towards the end where nothing runs, and stops it where something does."""
-        needed = bool(self.apps or self.windows or self.busy)
+        needed = bool(self.apps or self.windows or self.busy or self.questions)
         if self.idle and needed:
             GLib.source_remove(self.idle)
             self.idle = 0
@@ -1480,6 +1561,7 @@ class Helper:
     def stop_all(self, then: Callable[[], None]) -> None:
         """The person logs out: every app has its time to save, all at once."""
         self.ended = then
+        self._drop_questions()
         for app in list(self.apps.values()):
             if app.resting or not (app.shown and app.connection):
                 self.forget(app)
@@ -1528,6 +1610,8 @@ class Helper:
                 token = token if isinstance(token, str) and token.isprintable() else ""
                 self.show_settings(name, token[: client.TOKEN_AT_MOST])
                 answer({"ok": True})
+            elif what == "run" and request.get("background") is True:
+                self.run_in_background(name, answer)
             elif what == "run":
                 token = request.get("token")
                 token = token if isinstance(token, str) and token.isprintable() else ""
@@ -1562,6 +1646,7 @@ class Helper:
 
     def stopped_by_the_person(self, app: str) -> None:
         """Its next start is a new one, as after Android's "Force stop". After logging out it is not."""
+        self.drop_question(app)
         folder = self.library.folder(app)
         if folder.is_dir():
             (folder / STOPPED).touch()
@@ -1592,7 +1677,8 @@ class Helper:
         self._rest()
 
     def change_setting(self, app: str, name: str, word: str) -> None:
-        manage.set_for_app(self.library, self.menu, app, name, word)
+        at_login = autostart.folder(self.settings_file.parent)
+        manage.set_for_app(self.library, self.menu, app, name, word, at_login)
         # At once, and not only when the file's monitor says so.
         if running := self.apps.get(app):
             running.review()
@@ -1612,7 +1698,8 @@ class Helper:
 
     def uninstall(self, app: str, keep_data: bool) -> None:
         """Called in a thread of the window's."""
-        manage.uninstall(self.library, self.menu, self.logs, app, keep_data)
+        at_login = autostart.folder(self.settings_file.parent)
+        manage.uninstall(self.library, self.menu, self.logs, app, keep_data, at_login)
 
     def _item(self, app: str, request: dict) -> incoming.Item | None:
         """What `kite-droid` wants the app to be given, checked again: any program of the person's can talk
@@ -1653,7 +1740,86 @@ class Helper:
             app.hand_over(item)
         app.ask(answer)
 
+    def run_in_background(self, name: str, answer: Callable[[dict], None]) -> None:
+        """Starts an app without a window, where the person lets it run so and has not stopped it."""
+        if self.ended:
+            raise Problem("kite-droid is ending.")
+        folder = self.library.folder(name)
+        self.library.info(name)
+        if (
+            name in self.apps
+            or name in self.busy
+            or (folder / STOPPED).exists()
+            or settings.decided(folder / "settings.json", autostart.NAME) is not True
+        ):
+            answer({"ok": True})
+            return
+        app = self.apps[name] = Installed(self, name, "", background=True)
+        app.ask(answer)
+
+    # --- "Let it keep running in the background?" ---
+
+    def ask_background(self, app: str) -> None:
+        """Asked once for each app, when it has used up the time its own word gives it. Not over a window
+        of ours that fills the screen, and not while another question is open: then the next time."""
+        try:
+            file = self.library.folder(app) / "settings.json"
+            if settings.was_asked(file, autostart.NAME):
+                return
+            title = life.clean(str(self.library.info(app)["label"]), 1) or app
+        except Problem as problem:
+            print(f"kite-droidd: {app}: {problem}", file=sys.stderr, flush=True)
+            return
+        running = self.apps.values()
+        if (
+            self.questions
+            or permissions.asking()
+            or share.sharing_now()
+            or any(one.window and one.window.fills_the_screen() for one in running)
+        ):
+            return
+        self.questions[app] = life.Notice(
+            icons.name_of(app),
+            f"Let {title} keep running in the background?",
+            f"{title} is an Android app. It will go on when its window is closed, using memory and battery, "
+            "and start when you log in, until you change this in its settings.",
+            [
+                ("Don't allow", lambda: self._answered(app, "off")),
+                ("Allow", lambda: self._answered(app, "on")),
+            ],
+            lambda: self._answered(app, ""),
+            focus="Don't allow",
+            wait=ASK_WAIT_MS,
+        )
+        self._rest()
+
+    def _answered(self, app: str, word: str) -> None:
+        """`word` is "" where the question was closed without an answer."""
+        if question := self.questions.pop(app, None):
+            question.destroy()
+        try:
+            if word:
+                self.change_setting(app, autostart.NAME, word)
+            else:
+                settings.note_asked(self.library.folder(app) / "settings.json", autostart.NAME)
+        except (OSError, Problem) as problem:
+            print(f"kite-droidd: {app}: the answer was not kept: {problem}", file=sys.stderr, flush=True)
+        self._rest()
+
+    def drop_question(self, app: str) -> None:
+        """It is answered elsewhere, or the person has stopped or removed the app."""
+        if question := self.questions.pop(app, None):
+            question.destroy()
+            self._rest()
+
+    def _drop_questions(self) -> None:
+        """Nothing is kept of a question that goes unanswered with the helper."""
+        for question in self.questions.values():
+            question.destroy()
+        self.questions.clear()
+
     def end(self) -> None:
+        self._drop_questions()
         for window in list(self.windows.values()):
             window.close()
         for app in list(self.apps.values()):

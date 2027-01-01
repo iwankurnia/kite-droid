@@ -213,3 +213,5 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T145 An app's own security provider makes keys that no parcel reads back.** Signing keys in a `PackageInfo` are written with the app's classes (AntennaPod's Conscrypt) and read with the system's: the app ends. The web view's record carries none.
 - **T146 A web view reads the first entry of `getProcessMemoryInfo`** once its window has gone, and an empty answer ends the app.
 - **T147 A finished receiver is named by the app's thread** (since Android 14), registered ones too: an ordered broadcast that waits for the receiver's own binder waits for ever.
+- **T148 A screen stack restored without a window has tasks and no live activity.** "Nothing alive, and screens were made
+  before" then reads as "the last screen closed", which forgets the saved state: ask whether there are tasks.

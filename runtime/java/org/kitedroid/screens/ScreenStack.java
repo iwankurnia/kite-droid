@@ -186,6 +186,8 @@ public final class ScreenStack {
         whenSaved = null;
         leaving = false;
         away = false;
+        // Screens restored for a start without a window are shown now.
+        restored = false;
         move();
     }
 
@@ -872,7 +874,7 @@ public final class ScreenStack {
             if (front != null && front.state == Screen.State.RESUMED && !opened) {
                 opened = true;
                 then = whenShown;
-            } else if (alive.isEmpty() && lastScreen > 0) {
+            } else if (alive.isEmpty() && tasks.isEmpty() && lastScreen > 0) {
                 then = whenEmpty;
             }
         }

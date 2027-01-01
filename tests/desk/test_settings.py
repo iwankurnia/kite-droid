@@ -296,5 +296,5 @@ def test_a_screen_reader_has_a_name_for_everything_that_can_be_pressed(world):
     found = json.loads(
         world.desk.run(["env", "GTK_A11Y=test", "python3", str(program), str(apps), str(choices), APP])
     )
-    # Two "Remove", "Remove all", two switches, the three of storage, and "Restart", which is hidden.
-    assert len(found) == 9 and all(found), found
+    # Two "Remove", "Remove all", three switches, the three of storage, and "Restart", which is hidden.
+    assert len(found) == 10 and all(found), found

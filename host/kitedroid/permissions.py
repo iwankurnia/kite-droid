@@ -179,6 +179,11 @@ def question(label: str, name: str, asked: tuple[str, ...] | None) -> tuple[str,
     return f"Let {label} {may} your {folder} folder?", below
 
 
+def asking() -> bool:
+    """Is a question of any app's open?"""
+    return bool(_queue)
+
+
 class Permissions:
     """One app's questions. `asked` is its manifest; `given` is told of each thing the person has just said
     yes to."""

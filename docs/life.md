@@ -130,7 +130,9 @@ or recording, woken for something, in the middle of something with the desktop, 
   a covered window or one on another workspace goes on running, and only closing rests an app. KiteOS sends it (its Wayfire plug-in
   `kite-away`, by its source; not tried with us). Which others do was not checked.
 - `kite-droid stop`, clearing data and uninstalling throw the saved state away, as Android's "Force stop" does. Logging out keeps it.
-- Until M7.3 nobody says `claims`, and until M5 and M6.2 nobody says `sound` or `recording`.
+- Until M5 and M6.2 nobody says `sound` or `recording`.
+- Start at login is one file in the desktop's autostart folder (`autostart.py`), which desktops read with systemd and
+  without. It is there only while an app has the yes, and runs `kite-droid login`.
 - A stopped `pasta` costs nothing, so it is stopped with its app's box and its connections are left to the other end.
 - `CLAIM_SPENT` is the moment for the question about the background: once per app, kept like the other answers (`settings.py`).
 - Saved state is thrown away at an update of the app, when its data is cleared, and when it crashes while being restored.

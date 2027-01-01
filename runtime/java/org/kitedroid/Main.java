@@ -144,13 +144,20 @@ public final class Main {
             } else {
                 ScreenStack screens = start.screens();
                 String socket = System.getenv("KD_SOCKET");
+                JSONObject welcome = new JSONObject();
                 if (socket != null) {
-                    join(socket, start);
+                    welcome = join(socket, start);
+                    // Without a window no screen is to be resumed, until the desktop says "show".
+                    if (welcome.optBoolean("background")) {
+                        screens.leave();
+                    }
                     States.restore(start.app(), screens, start.services());
                 }
+                boolean background = welcome.optBoolean("background");
+                boolean boot = welcome.optBoolean("boot");
                 // After the main thread has taken up the window's size.
                 new Handler(Looper.getMainLooper()).post(
-                        () -> open(start, until.equals("screen"), picture, begun));
+                        () -> open(start, until.equals("screen"), picture, begun, background, boot));
             }
         } catch (BadPackage bad) {
             give(BAD_PACKAGE, "cannot start this file: " + bad.getMessage(), bad);
@@ -161,7 +168,7 @@ public final class Main {
     }
 
     /** Says hello to the desktop's side and takes the size of the window it made. */
-    private static void join(String socket, AppStart start) {
+    private static JSONObject join(String socket, AppStart start) {
         Link link = Link.to(socket, () -> System.exit(0));
         desktop = link;
         Presenter.join(link, start.windows(), start.screens());
@@ -193,8 +200,10 @@ public final class Main {
             if (welcome.optBoolean("fresh")) {
                 States.forget(start.app());
             }
+            return welcome;
         } catch (InterruptedException | ExecutionException | TimeoutException | JSONException error) {
             give(NO_DESKTOP, "the desktop's side did not answer: " + error, error);
+            throw new AssertionError("give ends the process", error);
         }
     }
 
@@ -214,7 +223,12 @@ public final class Main {
         }
     }
 
-    private static void open(AppStart start, boolean untilShown, File picture, long begun) {
+    /**
+     * With {@code background} no screen is opened: the app was started at login, and says when it is. With
+     * {@code boot} it hears that the computer has started.
+     */
+    private static void open(AppStart start, boolean untilShown, File picture, long begun,
+            boolean background, boolean boot) {
         ScreenStack screens = start.screens();
         InstalledApp app = start.app();
         screens.whenFirstShown(() -> {
@@ -233,7 +247,12 @@ public final class Main {
             System.err.println("kite-droid: the app closed its last screen before the picture was drawn");
             System.exit(NO_PICTURE);
         });
-        if (!screens.open()) {
+        if (boot) {
+            start.broadcasts().bootCompleted();
+        }
+        if (background) {
+            desktop.send(Message.event("ready"));
+        } else if (!screens.open()) {
             System.out.println("kite-droid: the app has no screen to open");
             if (picture != null) {
                 System.exit(NO_PICTURE);

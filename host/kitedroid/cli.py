@@ -10,7 +10,20 @@ import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import client, doctor, icons, incoming, install, logs, manage, paths, progress, settings, setup
+from . import (
+    autostart,
+    client,
+    doctor,
+    icons,
+    incoming,
+    install,
+    logs,
+    manage,
+    paths,
+    progress,
+    settings,
+    setup,
+)
 from .desktop_entry import Menu
 from .library import Library, StillRunning
 from .paths import Problem, check_app_id
@@ -35,6 +48,7 @@ def parser() -> Parser:
     command = add("run", "start an app, or bring it forward, and open files or links with it")
     command.add_argument("app", metavar="ID")
     command.add_argument("files", metavar="FILE", nargs="*", help="a file, or a link")
+    add("login", "start the apps that you let run in the background (what the desktop runs at login)")
     command = add("stop", "end an app")
     command.add_argument("app", metavar="ID")
     command.add_argument("--now", action="store_true", help="do not wait for it to save")
@@ -80,7 +94,7 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
         if value is None:
             raise Problem(f"Say what {name} shall be: `kite-droid settings {name} on` or `off`.")
         if app is not None:
-            manage.set_for_app(library, menu_of(where), app, name, value)
+            manage.set_for_app(library, menu_of(where), app, name, value, autostart.folder(where.config))
         else:
             settings.change(file, name, value)
     values = settings.load(file)
@@ -259,6 +273,19 @@ def run_run(app: str, as_json: bool, files: tuple[str, ...] = ()) -> int:
     return 0
 
 
+def run_login() -> int:
+    """What the desktop runs at login (autostart.py)."""
+    where = paths.find()
+    library = Library(where.apps)
+
+    def prepared(app: str) -> bool:
+        parts = setup.ready(where)
+        return parts is not None and library.info(app).get("android") == parts.version
+
+    autostart.login(where, library, prepared, lambda request, start: client.ask(where, request, start=start))
+    return 0
+
+
 def run_stop(app: str, now: bool, as_json: bool) -> int:
     where = paths.find()
     Library(where.apps).info(check_app_id(app))
@@ -291,7 +318,7 @@ def run_remove(app: str, keep_data: bool, as_json: bool) -> int:
     check_app_id(app)
 
     def go() -> None:
-        manage.uninstall(library, menu, where.logs, app, keep_data)
+        manage.uninstall(library, menu, where.logs, app, keep_data, autostart.folder(where.config))
 
     try:
         go()
@@ -323,6 +350,8 @@ def main(words: list[str]) -> int:
             return run_info(arguments.app, as_json)
         if arguments.command == "run":
             return run_run(arguments.app, as_json, tuple(arguments.files))
+        if arguments.command == "login":
+            return run_login()
         if arguments.command == "stop":
             return run_stop(arguments.app, arguments.now, as_json)
         if arguments.command == "logs":

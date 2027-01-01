@@ -1,5 +1,6 @@
 package org.kitedroid.services;
 
+import android.Manifest;
 import android.app.ActivityThread;
 import android.app.IApplicationThread;
 import android.content.ComponentName;
@@ -127,6 +128,28 @@ public final class Broadcasts {
     public synchronized void fromSystem(Intent intent, boolean sticky) {
         intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
         spread(intent, null, null, 0, null, null, false, sticky);
+    }
+
+    /**
+     * The computer has started and the person let this app run in the background: told to the receivers of
+     * its manifest, where it holds the permission for it. The app itself cannot send these.
+     */
+    public synchronized void bootCompleted() {
+        InstalledApp held = app.get();
+        if (held == null || !held.holds(Manifest.permission.RECEIVE_BOOT_COMPLETED)) {
+            return;
+        }
+        for (String action : new String[] {
+                Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED}) {
+            // Before the first unlock a phone reaches those alone that say they can run then.
+            boolean early = action.equals(Intent.ACTION_LOCKED_BOOT_COMPLETED);
+            Intent intent = new Intent(action).setPackage(held.name());
+            for (Target target : targets(held, intent, null)) {
+                if (target.declared() != null && (!early || target.declared().directBootAware)) {
+                    deliver(target, new Intent(intent), 0, null, null, false);
+                }
+            }
+        }
     }
 
     synchronized void forget(Intent intent) {

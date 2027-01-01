@@ -294,6 +294,11 @@ class NoScreens(Message):
 
 
 @dataclass
+class Ready(Message):
+    """An app that was started without a window is there."""
+
+
+@dataclass
 class Background(Message):
     """The person went back from the first screen: the window goes out of the way."""
 
@@ -527,6 +532,10 @@ def _empty(about: dict, files: list[int]) -> NoScreens:
     return NoScreens()
 
 
+def _ready(about: dict, files: list[int]) -> Ready:
+    return Ready()
+
+
 def _background(about: dict, files: list[int]) -> Background:
     return Background()
 
@@ -555,6 +564,7 @@ EVENTS = {
     "saved": _saved,
     "service": _service,
     "empty": _empty,
+    "ready": _ready,
 }
 
 

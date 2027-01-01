@@ -108,7 +108,7 @@ def kept(tmp_path, apps, menu, version=2) -> Path:
     _, data = filled(tmp_path, apps)
     info = apps.info(APP)
     assert info["version_code"] == 1
-    manage.uninstall(apps, menu, tmp_path / "logs", APP, keep_data=True)
+    manage.uninstall(apps, menu, tmp_path / "logs", APP, keep_data=True, at_login=tmp_path / "autostart")
     assert apps.installed() == [] and (data / "user/files/kept").exists()
     assert not (apps.folder(APP) / "versions").exists()
     assert not (apps.folder(APP) / "settings.json").exists()
