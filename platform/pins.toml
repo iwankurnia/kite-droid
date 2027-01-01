@@ -94,3 +94,21 @@ sha256 = "7ae2e5980c77d853e3513074ee7c822bbdcdcde1668889d17faa7fe8bc8aa821"
 size = 506_609
 licence = "Apache-2.0"
 use = "dev"
+
+# FFmpeg's decoders for M5.3 (docs/media.md): only the decoders apps need, LGPL, no encoders, no network.
+[ffmpeg]
+url = "https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz"
+file = "ffmpeg-7.1.tar.xz"
+sha256 = "40973d44970dbc83ef302b0609f2e74982be2d85916dd2ee7472d30678a7abe6"
+size = 11_011_364
+licence = "LGPL-2.1-or-later (built with --disable-gpl)"
+use = "release"
+
+# dav1d, the fast AV1 decoder FFmpeg uses for AV1 on the processor (M5.3).
+[dav1d]
+url = "https://downloads.videolan.org/pub/videolan/dav1d/1.5.0/dav1d-1.5.0.tar.xz"
+file = "dav1d-1.5.0.tar.xz"
+sha256 = "14bd6f5157808ed9aedcafbe50df689d304fd4810ac20be6eec1ab037436afd6"
+size = 1_017_040
+licence = "BSD-2-Clause"
+use = "release"

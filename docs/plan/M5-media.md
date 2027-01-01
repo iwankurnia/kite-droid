@@ -47,7 +47,7 @@ Proof: kite_sound.c, sound.h, Gl.java (`sounds`), Effects.java
 **Done when** 10 s of a 440 Hz tone recorded from the silent speaker has no gap and the right pitch at 8, 44.1, 48 and 96 kHz; Pixel Dungeon's music is heard; CPU while silent is 0 %.
 
 ## M5.3 Decoders
-Status: open
+Status: done
 Needs: M5.1, M2.7
 Model: Opus
 Proof: kite_media.c, Codec.java, Codecs.java, Facts.java

@@ -28,6 +28,7 @@ INSIDE = "/src"
 DOCKERFILES = {
     "build": "tools/container/Dockerfile",
     "bridge": "tools/container/bridge.Dockerfile",
+    "media": "tools/container/media.Dockerfile",
     "desk": "tools/container/desk.Dockerfile",
 }
 # `kd test distros`: other systems, whose libraries are tried inside Android. One Dockerfile each.
@@ -488,8 +489,17 @@ def build(arguments: argparse.Namespace) -> int:
     )
     # The desktop's side is compiled against the oldest glibc we support, and then checked for it.
     desktop = f"{{ printf 'bridge: '; gcc --version | head -n 1; }} >> build/tools.txt && {BUILD_BRIDGE} -B"
+    # The decoders link the slim FFmpeg and dav1d built from the pinned tarballs; their licences go beside
+    # the result.
+    media = (
+        "bash tools/container/build-media.sh"
+        f" && {BUILD_BRIDGE} -B media MEDIA={INSIDE}/build/media"
+        " && mkdir -p build/bridge/licenses && cp build/media/licenses/* build/bridge/licenses/"
+        # The made-up films the decoder tests use; ffmpeg in this image makes them.
+        " && python3 tests/runtime/make_films.py build/films"
+    )
     check = "python3 tools/glibc_check.py build/bridge/*.so build/bridge/kd_host"
-    for kind, script in (("build", android), ("bridge", desktop), ("build", check)):
+    for kind, script in (("build", android), ("bridge", desktop), ("media", media), ("build", check)):
         if code := in_container(["bash", "-o", "pipefail", "-c", script], kind=kind):
             return code
     return 0

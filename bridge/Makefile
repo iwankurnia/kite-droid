@@ -26,3 +26,19 @@ $(BUILD)/libkd_sound.so: sound.c Makefile
 $(BUILD)/kd_host: host.c shared.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -pie -rdynamic $< -o $@
+
+# The decoders: FFmpeg and dav1d built by tools/container/build-media.sh in the media image (MEDIA), and the
+# VA-API headers from it. The desktop's own libva.so.2 and libdrm.so.2 are found under /host at run time.
+MEDIA ?= /opt/media
+MEDIA_CFLAGS := -I$(MEDIA)/include $(shell pkg-config --cflags libva libdrm)
+MEDIA_LIBS := $(MEDIA)/lib/libavcodec.a $(MEDIA)/lib/libavutil.a $(MEDIA)/lib/libswscale.a \
+	$(MEDIA)/lib/libswresample.a $(MEDIA)/lib/libdav1d.a \
+	$(shell pkg-config --libs libva libva-drm libdrm) -lm -lpthread
+
+.PHONY: media
+media: $(BUILD)/libkd_media.so
+
+$(BUILD)/libkd_media.so: media/media.h media/internal.h media/decode.c media/chip.c media/frames.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(MEDIA_CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) -Wl,-Bsymbolic \
+		media/decode.c media/chip.c media/frames.c $(MEDIA_LIBS) -o $@

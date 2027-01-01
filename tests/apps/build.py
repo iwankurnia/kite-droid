@@ -47,7 +47,11 @@ def compile_c(java, source: Path, library: Path) -> None:
     libraries = [ANDROID_LIBRARIES / "libandroid.so", ANDROID_LIBRARIES / "libnativewindow.so"]
     libraries += [ANDROID_LIBRARIES / "liblog.so", BIONIC / "libc.so"]
     # Sound in C and C++: the box's own libaaudio.so and libOpenSLES.so answer these names (docs/sound.md).
-    libraries += [ANDROID_LIBRARIES / "libaaudio.so", ANDROID_LIBRARIES / "libOpenSLES.so", BIONIC / "libm.so"]
+    libraries += [
+        ANDROID_LIBRARIES / "libaaudio.so",
+        ANDROID_LIBRARIES / "libOpenSLES.so",
+        BIONIC / "libm.so",
+    ]
     command = ["gcc", *flags, *headers, linker, beside, *map(str, sorted(source.glob("*.c")))]
     java.run(*command, *map(str, libraries), "-o", str(library))
 

@@ -75,8 +75,8 @@ struct stream {
     int channels;
 };
 
-KD_EXPORT void *kd_audio_open(int connection, const char *name, const char *icon, int rate, int channels, int format,
-                    int frames, char *why, size_t size) {
+KD_EXPORT void *kd_audio_open(int connection, const char *name, const char *icon, int rate, int channels,
+                              int format, int frames, char *why, size_t size) {
     struct stream *s;
     void *sound;
     if (!find()) {

@@ -37,8 +37,18 @@ WEB_VIEW = "/product/app/webview"
 # Where Android's C library asks for names (names.py).
 NAMES = "dnsproxyd"
 # Loaded before Android's own; platform/start.sh says what each is for, and has the same list.
-PRELOADED = ("crash", "binder", "memory", "window", "sensors", "bridge", "graphics", "audio",
-             "aaudio", "opensl")
+PRELOADED = (
+    "crash",
+    "binder",
+    "memory",
+    "window",
+    "sensors",
+    "bridge",
+    "graphics",
+    "audio",
+    "aaudio",
+    "opensl",
+)
 ENVIRONMENT = {
     "ANDROID_ROOT": "/system",
     "ANDROID_DATA": "/data",

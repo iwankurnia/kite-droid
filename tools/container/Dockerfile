@@ -6,7 +6,8 @@ RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
         openjdk-21-jdk-headless gcc libc6-dev make pkg-config python3 python3-gi python3-pytest \
         bubblewrap passt iproute2 nftables strace shellcheck \
-        erofs-utils e2fsprogs unzip aapt binutils ca-certificates >/dev/null \
+        erofs-utils e2fsprogs unzip aapt binutils ca-certificates \
+        libva2 libva-drm2 libdrm2 intel-media-va-driver i965-va-driver >/dev/null \
     && rm -rf /var/lib/apt/lists/* \
     && wheel=ruff-0.17.8-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl \
     && pypi=https://files.pythonhosted.org/packages \

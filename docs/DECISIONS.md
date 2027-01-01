@@ -21,6 +21,7 @@ when it starts to be expensive to change.
 | D13 | Lower memory | Decided | Planned as its own milestone (M8), measured before and after each step | |
 | D14 | How light is light enough | **Proposed, needs the owner** | Six real apps in 600 MB together, 100 MB each (948 and 158 in the proof). M8.1 shows whether that is realistic | M8.2 |
 | D15 | One shared parent process | Open | Saves memory, but all apps then share one memory layout, as on a phone. Decided on the figures of M8.3 | M8.4 |
+| D16 | Which H.264, HEVC and AAC decoders may be shipped | **Proposed, needs the owner** | FFmpeg 7.1 (LGPL-2.1) and dav1d 1.5.0 (BSD-2) decode on the processor; VA-API on the chip. Whether shipping these decoders is acceptable, and which ones, is the owner's call before a release | M5.3 |
 
 ## D1: the ways to get Android, compared (30 December 2026)
 
