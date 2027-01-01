@@ -118,6 +118,11 @@ final class PackageHandler extends Handler {
         return new ParceledListSlice<>(activities(intent, type, flags));
     }
 
+    ParceledListSlice<ResolveInfo> queryIntentServices(Intent intent, String type, long flags, int userId) {
+        InstalledApp held = app.get();
+        return new ParceledListSlice<>(held == null ? List.of() : held.servicesFor(intent, type));
+    }
+
     private List<ResolveInfo> activities(Intent intent, String type, long flags) {
         InstalledApp held = app.get();
         if (held == null) {
@@ -170,7 +175,7 @@ final class PackageHandler extends Handler {
     ParceledListSlice<ResolveInfo> queryIntentContentProviders(Intent intent, String type, long flags,
             int userId) {
         List<ResolveInfo> found = new ArrayList<>();
-        ProviderInfo ours = files == null ? null : files.providerInfo();
+        ProviderInfo ours = files == null ? null : files.providerInfo(PickedFiles.AUTHORITY);
         if (ours != null && DocumentsContract.PROVIDER_INTERFACE.equals(intent.getAction())) {
             ResolveInfo one = new ResolveInfo();
             one.providerInfo = ours;
@@ -191,8 +196,9 @@ final class PackageHandler extends Handler {
     }
 
     ProviderInfo resolveContentProvider(String authority, long flags, int userId) {
-        if (files != null && PickedFiles.AUTHORITY.equals(authority)) {
-            return files.providerInfo();
+        ProviderInfo shelf = files == null ? null : files.providerInfo(authority);
+        if (shelf != null) {
+            return shelf;
         }
         InstalledApp held = app.get();
         ProviderInfo found = held == null ? null : held.provider(authority);

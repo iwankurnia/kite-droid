@@ -100,6 +100,7 @@ public final class Registry {
                 new AppOpsHandler(app),
                 new ActivityHandler(app, drawing, files),
                 new UriGrantsHandler(files),
+                new ContentHandler(),
                 new TaskHandler(app),
                 new ClientHandler(app),
                 new DisplayHandler(app),

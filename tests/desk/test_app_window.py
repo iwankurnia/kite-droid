@@ -273,7 +273,7 @@ def package_of(app: dict) -> Path:
     return fetch.package_file(app, ROOT / "cache/apps")
 
 
-@pytest.mark.parametrize("app", known_apps(), ids=lambda app: app["id"])
+@pytest.mark.parametrize("app", [one for one in known_apps() if "for" not in one], ids=lambda app: app["id"])
 def test_a_real_app_opens_a_window_with_its_words(phone_desk, app):
     desk = phone_desk
     apk = package_of(app)

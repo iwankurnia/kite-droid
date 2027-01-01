@@ -82,6 +82,9 @@ def options() -> argparse.ArgumentParser:
     parser.add_argument("--link", type=Path, help="the desktop side's socket for this app")
     parser.add_argument("--picture", type=Path, help="gets what the app writes to `@picture`")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="for the app")
+    parser.add_argument(
+        "--shared", action="append", default=[], metavar="FOLDER=PATH[:w]", help="a folder of the person's"
+    )
     parser.add_argument("--refused", type=Path, help="gets the refused system calls (slow: strace)")
     parser.add_argument("--trace", type=Path, help="gets strace's whole report")
     parser.add_argument("app", metavar="ID")
@@ -91,6 +94,15 @@ def options() -> argparse.ArgumentParser:
 
 def run(given: argparse.Namespace, scratch: Path) -> int:
     more = {"link": given.link, "settings": dict(word.split("=", 1) for word in given.set)}
+    shared = {}
+    for word in given.shared:
+        place, _, path = word.partition("=")
+        shared[place] = (Path(path.removesuffix(":w")), path.endswith(":w"))
+    if shared:
+        more["shared"] = shared
+        more["settings"]["KD_SHARED"] = ",".join(
+            place + (":w" if write else "") for place, (_, write) in shared.items()
+        )
     if given.package:
         more["package"] = {"base.apk": given.package}
     data = given.data or scratch / "data"

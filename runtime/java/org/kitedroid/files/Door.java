@@ -29,6 +29,10 @@ final class Door {
         link = joined;
     }
 
+    boolean joined() {
+        return link != null;
+    }
+
     /** The answer, if the desktop's side did what was asked. */
     JSONObject tell(Message message) throws FileNotFoundException {
         JSONObject answer = waitFor(connected().request(message));

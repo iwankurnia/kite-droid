@@ -16,6 +16,7 @@ import com.android.internal.pm.parsing.PackageParser2;
 import com.android.internal.pm.parsing.PackageParserException;
 import com.android.internal.pm.parsing.pkg.ParsedPackage;
 import com.android.internal.pm.pkg.component.ParsedActivity;
+import com.android.internal.pm.pkg.component.ParsedService;
 import com.android.internal.pm.pkg.component.ParsedIntentInfo;
 import com.android.internal.pm.pkg.parsing.ParsingPackageUtils;
 import java.io.File;
@@ -151,6 +152,10 @@ public final class PackageReader {
             for (ParsedActivity activity : parsed.getActivities()) {
                 filters.put(activity.getName(),
                         activity.getIntents().stream().map(ParsedIntentInfo::getIntentFilter).toList());
+            }
+            for (ParsedService service : parsed.getServices()) {
+                filters.put(service.getName(),
+                        service.getIntents().stream().map(ParsedIntentInfo::getIntentFilter).toList());
             }
             return new Parsed(info, filters);
         } catch (PackageParserException error) {

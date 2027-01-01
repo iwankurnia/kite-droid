@@ -21,6 +21,8 @@ Proof: scripts/door.py (`allowed`, `do_state`, `do_permission`, `window`), Outsi
 4. After "no" twice, Android's "don't ask again" behaviour.
 5. Taking back while running: `withdrawn`, two seconds, end of the box.
 
+The question for pictures, videos and music is there already (M4.4: `permissions.py`, `life.Notice`, the `permit` request): widen it to the other permissions, and move the window to `ui/question.py` if it grows. Still to add there: for all files access, that the app may change and delete.
+
 **Watch out** Two questions at once: one after the other. An app that closes during a question has given no answer: nothing is stored.
 
 **Done when** desk tests: no, yes, remembered, taken back while stopped, taken back while running, closed during the question.

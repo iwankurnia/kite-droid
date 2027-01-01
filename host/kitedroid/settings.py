@@ -14,13 +14,24 @@ class Setting:
     means: str
 
 
+# An app that asks for all files is given the folder for writing (door/media.py).
+CHANGES = "; one that manages all files may also change and delete in it"
+
 KNOWN = {
     "chip": Setting(True, "draw with the graphics chip"),
     "network": Setting(True, "give apps that ask for it a connection to the network"),
     "certificates": Setting(False, "apps also trust the certificate authorities added on this computer"),
+    # The person's folders, each for one app only; until the person has said yes, the answer is no.
+    "pictures": Setting(False, "the app gets your Pictures folder" + CHANGES),
+    "videos": Setting(False, "the app gets your Videos folder" + CHANGES),
+    "music": Setting(False, "the app gets your Music folder" + CHANGES),
+    "documents": Setting(False, "the app gets your Documents folder" + CHANGES),
+    "downloads": Setting(False, "the app gets your Downloads folder" + CHANGES),
 }
-# What can be set for one app too, in the app's own folder.
-FOR_AN_APP = ("network",)
+# What can be set for one app only: saying yes for every app at once is not offered.
+ONLY_FOR_AN_APP = ("pictures", "videos", "music", "documents", "downloads")
+# What can be set for one app, in the app's own folder.
+FOR_AN_APP = ("network", *ONLY_FOR_AN_APP)
 WORDS = {"on": True, "yes": True, "true": True, "off": False, "no": False, "false": False}
 
 
@@ -56,6 +67,34 @@ def change(file: Path, name: str, word: str) -> bool:
     value = WORDS[word.lower()]
     found = _changed(file)
     found[name] = value
+    # Switched here, it is the usual folder again, not one that was chosen when the app asked.
+    found.pop(f"{name}_folder", None)
+    _write(file, found)
+    return value
+
+
+def decided(file: Path, name: str) -> bool | None:
+    """The person's yes or no, or None where neither was ever said."""
+    value = _changed(file).get(name)
+    return value if isinstance(value, bool) else None
+
+
+def decide(file: Path, name: str, value: bool, folder: str = "") -> None:
+    """Keeps the answer to a question, with the folder chosen instead of the usual one."""
+    found = _changed(file)
+    found[name] = value
+    found.pop(f"{name}_folder", None)
+    if folder:
+        found[f"{name}_folder"] = folder
+    _write(file, found)
+
+
+def chosen_folder(file: Path, name: str) -> str:
+    value = _changed(file).get(f"{name}_folder")
+    return value if isinstance(value, str) and value.startswith("/") else ""
+
+
+def _write(file: Path, found: dict[str, object]) -> None:
     new = file.with_name(f"{file.name}.new")
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -63,4 +102,3 @@ def change(file: Path, name: str, word: str) -> bool:
         os.replace(new, file)
     except OSError as error:
         raise Problem(f"Writing the settings to {file} failed: {error}.") from error
-    return value

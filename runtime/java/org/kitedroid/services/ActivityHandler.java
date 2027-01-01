@@ -33,7 +33,7 @@ final class ActivityHandler extends Handler {
     /** The app's own providers are in its process already; ours of the picked files is asked for here. */
     ContentProviderHolder getContentProvider(IApplicationThread caller, String opPackage, String name,
             int userId, boolean stable) {
-        return files != null && PickedFiles.AUTHORITY.equals(name) ? files.provider() : null;
+        return files != null ? files.provider(name) : null;
     }
 
     /** Services of the app's own come with M7; the web view's drawing process is the one there is. */

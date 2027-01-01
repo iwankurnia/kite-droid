@@ -17,3 +17,5 @@ __pycache__/
 /proof/apps/
 /proof/gl/
 /proof/out/
+# copies of the repository in which another step is being built
+/.worktrees/

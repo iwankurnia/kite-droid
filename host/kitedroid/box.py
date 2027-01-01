@@ -55,6 +55,8 @@ RUNTIME = (
     "/system/bin",
 )
 
+# What Android calls shared storage, /sdcard to apps.
+STORAGE = "/data/media/0"
 # The app's own folder has these in it; the app sees them, and never the folder they lie in, so it cannot
 # replace one by a link.
 DATA = {
@@ -147,6 +149,9 @@ class Box:
     # A folder of certificate authorities to be shown in place of Android's (certificates.py).
     certificates: Path | None = None
     settings: Mapping[str, str] = field(default_factory=dict)
+    # The person's folders the app sees (door/media.py): where under Android's shared storage, to the folder
+    # and whether it may be written. Nothing else of theirs is in the box.
+    shared: Mapping[str, tuple[Path, bool]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         check_app_id(self.app)
@@ -209,6 +214,9 @@ def _data(box: Box) -> list[str]:
     if box.data and box.chip:
         # Mesa's compiled shaders, kept for the app's next start.
         words += ["--bind", str(box.data / SHADERS), "/data/mesa"]
+    # In this order a folder inside another lies over it.
+    for place, (folder, write) in sorted(box.shared.items()):
+        words += ["--bind-try" if write else "--ro-bind-try", str(folder), f"{STORAGE}/{place}"]
     if box.output:
         words += ["--bind", str(box.output), OUTPUT]
     return words
@@ -251,6 +259,8 @@ def arguments(
         words += ["--ro-bind", str(file), f"/host/{place}"]
     words += _dev(box, sockets)
     words += _data(box)
+    # The names by which apps know the shared storage.
+    words += ["--symlink", STORAGE, "/sdcard", "--symlink", STORAGE, "/storage/emulated/0"]
     words += _sys(box.chip)
     words += ["--proc", "/proc"]
     for name in hidden:

@@ -30,7 +30,8 @@ def load_fetch():
 
 
 fetch = load_fetch()
-APPS = fetch.known()
+# An app that says `for` was pinned for another test.
+APPS = [app for app in fetch.known() if "for" not in app]
 
 
 def why_skipped() -> str:

@@ -169,6 +169,8 @@ def test_files_that_are_not_the_apps_are_not_there(boxes, tmp_path, what):
 
 def test_the_root_holds_only_what_is_listed(boxes):
     expected = {"apex", "data", "dev", "kite", "linkerconfig", "proc", "sys", "system"}
+    # Two names for the app's shared storage, which is in /data.
+    expected |= {"sdcard", "storage"}
     if Path("/host").is_dir():
         expected.add("host")
     web = Path("/product/app/webview").is_dir()
@@ -537,7 +539,7 @@ def test_a_file_given_for_reading_stays_that_way(boxes, tmp_path, monkeypatch):
     assert tried() == ["write", "-30", "mode", "-30", "set-id", "-1"]
     assert letter.stat().st_mode & 0o777 == 0o644
     # Without the read-only view, both work.
-    monkeypatch.setattr(readonly, "reopen", os.dup)
+    monkeypatch.setattr(readonly, "reopen", lambda held, flags=os.O_RDONLY: os.dup(held))
     said = tried()
     assert int(said[1]) >= 0 and said[3] == "0"
     assert letter.stat().st_mode & 0o7777 == 0o666

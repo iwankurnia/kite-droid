@@ -6,7 +6,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.BiConsumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -72,6 +75,42 @@ final class Pickers implements Elsewhere {
             return kind.startsWith("image/") || kind.startsWith("video/") || kind.startsWith("audio/");
         }
         return data != null && MEDIA.equals(data.getAuthority());
+    }
+
+    @Override
+    public boolean asksFor(List<String> permissions) {
+        // Without the desktop's side there is nobody to ask, and the answer is no at once.
+        return door.joined() && !folders(permissions).isEmpty();
+    }
+
+    @Override
+    public void permit(List<String> permissions, Consumer<List<String>> answered) {
+        Message question = Message.request("permit").with("what", new JSONArray(folders(permissions)));
+        door.ask(question, answer -> {
+            JSONArray allowed = answer == null ? null : answer.optJSONArray("allowed");
+            List<String> folders = new ArrayList<>();
+            for (int i = 0; allowed != null && i < allowed.length(); i++) {
+                folders.add(allowed.optString(i));
+            }
+            answered.accept(folders);
+        });
+    }
+
+    /** The folders that the desktop's side has a question for, by the names of its settings. */
+    private static List<String> folders(List<String> permissions) {
+        Set<String> found = new LinkedHashSet<>();
+        for (String permission : permissions) {
+            switch (permission) {
+                case "android.permission.READ_MEDIA_IMAGES" -> found.add("pictures");
+                case "android.permission.READ_MEDIA_VIDEO" -> found.add("videos");
+                case "android.permission.READ_MEDIA_AUDIO" -> found.add("music");
+                case "android.permission.READ_EXTERNAL_STORAGE",
+                        "android.permission.WRITE_EXTERNAL_STORAGE" ->
+                    found.addAll(List.of("pictures", "videos", "music"));
+                default -> { }
+            }
+        }
+        return List.copyOf(found);
     }
 
     @Override

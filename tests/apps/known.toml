@@ -1,7 +1,8 @@
-# Eleven open-source apps from F-Droid (https://f-droid.org), pinned. tests/apps/fetch.py downloads them into
-# cache/apps/; they never go into the repository. `signer` is the SHA-256 of the certificate that F-Droid's
-# index gives for the version, checked against the file when it was pinned. `words` must all be on the app's
-# first screen. `fails` says why an app does not show them yet, and the test then expects it not to.
+# Thirteen open-source apps from F-Droid (https://f-droid.org), pinned. tests/apps/fetch.py downloads them
+# into cache/apps/; they never go into the repository. `signer` is the SHA-256 of the certificate that
+# F-Droid's index gives for the version, checked against the file when it was pinned. `words` must all be on
+# the app's first screen. `fails` says why an app does not show them yet, and the test then expects it not
+# to.
 
 [[app]]
 name = "Fossify Notes"
@@ -121,3 +122,25 @@ signer = "92a8d7a96447565aed749b12b03251842d65a7354ba67dc2443f4224d772f61c"
 words = ["Enter the Dungeon"]
 # Installing unpacks it; this test starts the file itself until M3.4.
 fails = "its native library is compressed in the package, and only an installed app has it unpacked"
+
+# The two below say `for`: they are fetched for that test alone, as what they show needs the person's
+# folders, and the tests of first screens leave them out.
+[[app]]
+name = "Fossify Gallery"
+id = "org.fossify.gallery"
+version = "1.14.3"
+version_code = 50
+size = 38543199
+sha256 = "2d330eda61579d2ae499bc2accab6e4d6bb77de96d2877ff90e481fac96e1b76"
+signer = "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+for = "tests/desk/test_media_store.py"
+
+[[app]]
+name = "Fossify Music"
+id = "org.fossify.musicplayer"
+version = "1.8.6"
+version_code = 19
+size = 11115855
+sha256 = "bdc2adc4e75399838eebda71b53906902ab7db2df8674d9f8700bb85b17c7b92"
+signer = "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
+for = "tests/desk/test_media_store.py"

@@ -177,6 +177,11 @@ of their group with the next free number, and never reuse a number.
 - **T125 An app is made anew right after its start,** as the desktop's window size comes: its log has `stopped` and a second `onCreate` before anyone did anything. A test looks at what came after its own press.
 - **T126 Apps look for a documents provider by its intent filter.** `DocumentsContract.isDocumentUri` (and so `DocumentFile`) asks `queryIntentContentProviders`, and `DocumentFile.canWrite` asks `checkCallingOrSelfUriPermission`: both must know of `org.kitedroid.files`.
 
+- **T127 Refusing `ACCESS_MEDIA_LOCATION` beside the media permissions makes an app ask without end.** Fossify Gallery, given pictures and videos and refused this one, asked again as soon as it was answered. It is held with Pictures or Movies.
+- **T128 Apps name many columns of MediaStore and Downloads.** One column the table has not, and the whole question fails (Fossify Music: `disc_number`; `DownloadManager`: its own names such as `local_filename` and `deleted`).
+- **T129 An app looks for its own services before it has any use for them.** Fossify Music stopped in `onCreate` because `queryIntentServices` found nothing.
+- **T130 A file in a folder that is shown for reading is there by its path before it can be written by it.** The app's own new picture lies in the person's read-only `Pictures`: the app's own files are opened through the desktop's side.
+
 ## Changes within Android 17
 
 Found when the proof was moved from the community build (first Android 17) to Google's build of December (API 37.2). The changes that made it run are in `proof/google-build.patch`.

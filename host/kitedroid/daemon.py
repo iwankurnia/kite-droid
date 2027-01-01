@@ -25,6 +25,7 @@ import struct
 import sys
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import gi
@@ -54,12 +55,14 @@ from . import (
     names,
     network,
     paths,
+    permissions,
     settings,
     setup,
 )
 from .backends.generic import Generic
 from .connection import READ_LAST, Connection, Descriptor
-from .door.files import OWN, Chooser, Files
+from .door import media
+from .door.files import OWN, Chooser, Files, Pick
 from .door.store import Store
 from .door.trash import Wastebasket
 from .door.worker import Worker
@@ -70,6 +73,7 @@ from .messages import (
     FileRequest,
     Hello,
     Message,
+    PermitRequest,
     Pong,
     Present,
     UnknownRequest,
@@ -87,6 +91,8 @@ START_SECONDS = 60
 END_SECONDS = 5
 # How long an app has to save what it has, once its window is closed.
 CLOSE_SECONDS = 2
+# How long the buttons of a question about the person's folders cannot be pressed.
+ASK_WAIT_MS = 1000
 # How long the lines of a log may wait in memory.
 LOG_SECONDS = 5
 # How much of what an app's box printed is kept: the words of a crash are at its end.
@@ -146,6 +152,14 @@ def files_for(folder: Path, label: str, chooser: Chooser) -> Files:
     return Files(store, label, user_folder, basket, chooser, run=Worker(), reserved=reserved, cache=cache)
 
 
+def _later(then: Callable[[], object], delay: int = 0) -> None:
+    """On the main loop, from any thread."""
+    if delay:
+        GLib.timeout_add(delay, then)
+    else:
+        GLib.idle_add(then)
+
+
 def _pressed(message: dict) -> bool:
     """Whether this is the person pressing something, not the pointer passing by."""
     kind = message.get("ev")
@@ -164,6 +178,8 @@ class App:
         self.window: AppWindow | None = None
         self.files: Files | None = None
         self.desktop: Generic | None = None
+        self.permissions: permissions.Permissions | None = None
+        self.notices: list[life.Notice] = []
         self.welcomed = False
         self.greeted = False
         self.listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -189,12 +205,103 @@ class App:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.path)
 
-    def open_files(self, folder: Path, label: str) -> None:
-        """The door to the person's files, with the desktop's file window for this app."""
+    def open_files(self, folder: Path, label: str, asked: tuple[str, ...] | None = None) -> None:
+        """The door to the person's files, with the desktop's file window for this app. `asked` is what the
+        app asks for in its manifest, None where nothing says."""
         self.desktop = Generic(Portal(self.app_id), label, self._name_window)
         self.files = files_for(folder, label, self.desktop.choose_files)
+        self.files.later = _later
+        # Which of the person's folders, decided once: a running app keeps what it began with.
+        kept = folder / "settings.json"
+        allowed = settings.load(kept)
+        chosen = {one.theirs: settings.chosen_folder(kept, name) for name, one in media.KINDS.items()}
+        chosen = {kind: media.unmoved(path) for kind, path in chosen.items() if path}
+        self.shared = media.shared(
+            allowed, asked, lambda kind: chosen.get(kind) or user_folder(kind), self.files.off_limits
+        )
+        self.permissions = permissions.Permissions(
+            kept, asked, partial(self._ask, asked), self._choose, self.files.off_limits, self._given
+        )
+        roots = {one.place: one.path for one in self.shared}
+        own = self.files.own_folders()
+        roots |= {f"own.{kind}": path for kind, path in own.items()}
+        self.files.media = media.Index(roots, lambda: GLib.idle_add(self._media_changed))
+        # The app's own folders are in the box too, over a shared one that holds them.
+        androids = {one.theirs: one.androids for one in media.KINDS.values()}
+        self.folders_in_box = self.shared + [
+            media.Shown(path, f"{androids[kind]}/{os.path.basename(path)}", True)
+            for kind, path in own.items()
+        ]
+
+    def _ask(
+        self, asked: tuple[str, ...] | None, kind: str, done: Callable[[str], None]
+    ) -> Callable[[], None]:
+        """The question, in a window of ours that names the app by what was installed."""
+        name = media.KINDS[kind].theirs
+        label = life.clean(self.title, 1)
+        notice: list[life.Notice] = []
+
+        def answer(word: str) -> None:
+            notice[0].destroy()
+            done(word)
+
+        notice.append(
+            life.Notice(
+                self.app_id,
+                *permissions.question(label, name, asked),
+                [
+                    ("Choose another folder", lambda: answer(permissions.OTHER)),
+                    ("Don\u2019t allow", lambda: answer(permissions.NO)),
+                    ("Allow", lambda: answer(permissions.YES)),
+                ],
+                lambda: answer(permissions.UNANSWERED),
+                focus="Don\u2019t allow",
+                # So that a press or a key meant for the app does not answer.
+                wait=ASK_WAIT_MS,
+            )
+        )
+        return notice[0].destroy
+
+    def _choose(self, kind: str, done: Callable[[str | None], None]) -> Callable[[], None]:
+        name = media.KINDS[kind].theirs
+        question = Pick("folder", False, (), "", headline=f"Choose the folder to show as {name}")
+        return self.desktop.choose_files(question, lambda paths, why="": done(paths[0][0] if paths else None))
+
+    def _given(self, kind: str) -> None:
+        """The box was made without the folder: the app sees it from its next start."""
+        label = life.clean(self.title, 1)
+        notice: list[life.Notice] = []
+
+        def gone() -> None:
+            notice[0].destroy()
+            self.notices.remove(notice[0])
+
+        buttons = [("Later", gone)]
+        if again := self.restart():
+            buttons.append(("Start again now", lambda: (gone(), again())))
+        notice.append(
+            life.Notice(
+                self.app_id,
+                f"{label} must start again",
+                f"It sees your {media.KINDS[kind].theirs} folder once it has been closed and opened.",
+                buttons,
+                gone,
+            )
+        )
+        self.notices.append(notice[0])
+
+    def restart(self) -> Callable[[], None] | None:
+        """What closes the app and opens it anew, where that can be done."""
+        return None
+
+    def _media_changed(self) -> bool:
+        if self.welcomed and self.connection:
+            self.connection.send({"ev": "media"})
+        return False
 
     def close_files(self) -> None:
+        if self.permissions:
+            self.permissions.close()
         if self.files:
             self.files.close()
         if self.desktop:
@@ -232,6 +339,8 @@ class App:
             raise BadMessage("something before hello")
         elif isinstance(message, ChildRequest):
             self.child(message.id)
+        elif isinstance(message, PermitRequest):
+            self._permit(message)
         elif isinstance(message, FileRequest):
             if self.files:
                 self.files.handle(message, self._reply)
@@ -243,6 +352,15 @@ class App:
             self.window.take(message)
             if isinstance(message, Present):
                 self.drawn()
+
+    def _permit(self, request: PermitRequest) -> None:
+        def answer(places: list[str]) -> None:
+            self._reply({"id": request.id, "ok": True, "allowed": places}, None)
+
+        if self.permissions:
+            self.permissions.request(request.what, answer)
+        else:
+            answer([])
 
     def _reply(self, answer: dict, handle: int | None) -> None:
         carried = None if handle is None else Descriptor(handle)
@@ -340,7 +458,8 @@ class Installed(App):
                 lambda _: None,
             )
             try:
-                self.open_files(library.folder(app), info["label"])
+                asked = tuple(info.get("permissions", ()))
+                self.open_files(library.folder(app), info["label"], asked)
                 self.window = self.open_window(token)
                 icon = version / "icons/128.png"
                 self.window.splash(str(icon) if icon.is_file() else None, info.get("splash", 0))
@@ -367,8 +486,12 @@ class Installed(App):
             more["settings"] = {"KD_NETWORK": json.dumps(self.told)}
             self.authorities = self.helper.authorities(parts)
             more["certificates"] = self.authorities
+        if self.shared:
+            kinds = ",".join(one.place + (":w" if one.write else "") for one in self.shared)
+            more.setdefault("settings", {})["KD_SHARED"] = kinds
         description = box.Box(
             self.app,
+            shared={one.place: (Path(one.path), one.write) for one in self.folders_in_box},
             system=parts.system,
             apex=parts.apex,
             prepared=parts.prepared,
@@ -482,6 +605,16 @@ class Installed(App):
             return
         self.connection.send({"id": number, "ok": True, "file": True}, end)
 
+    def restart(self) -> Callable[[], None] | None:
+        def again() -> None:
+            if self.closing or not self.connection:
+                return
+            run = {"do": "run", "app": self.app}
+            self.close()
+            self.after.append((lambda: self.helper.take(run, lambda _: None), lambda _: None))
+
+        return again
+
     # --- the start ---
 
     def ask(self, answer: Callable[[dict], None]) -> None:
@@ -589,6 +722,8 @@ class Installed(App):
         self.answering.quiet()
         if self.files:
             self.files.withdraw()
+        if self.permissions:
+            self.permissions.close()
         self.connection.send({"ev": "close"})
         self._drop_window()
         self.timers["end"] = GLib.timeout_add_seconds(CLOSE_SECONDS, self._kill)
@@ -725,6 +860,9 @@ class Installed(App):
     def end(self) -> None:
         """Ends the app, whatever state it is in, and takes its windows away."""
         self._release()
+        for notice in self.notices:
+            notice.destroy()
+        self.notices.clear()
         self._drop_window()
         if self.notice:
             self.notice.destroy()

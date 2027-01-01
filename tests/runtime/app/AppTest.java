@@ -234,7 +234,9 @@ public final class AppTest {
         ComponentName screen = new ComponentName(NAME, NAME + ".MainActivity");
         equal(NAME + ".MainActivity", packages.getActivityInfo(screen, 0).name);
         equal(NAME + ".NoteProvider", packages.resolveContentProvider(NAME + ".notes", 0).name);
-        equal(null, packages.resolveContentProvider("media", 0));
+        // The one for the person's media is ours, and inside the app.
+        equal("org.kitedroid.files.MediaShelf", packages.resolveContentProvider("media", 0).name);
+        equal(null, packages.resolveContentProvider("contacts", 0));
         equal(null, packages.getInstallSourceInfo(NAME).getInstallingPackageName());
         String store = "com.android.vending";
         equal(PackageManager.SIGNATURE_UNKNOWN_PACKAGE, packages.checkSignatures(NAME, store));

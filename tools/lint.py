@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LINE_LENGTH = 110
 # Not ours to judge: the proof is never edited; the rest is downloaded, built or kept by tools.
-SKIPPED_AT_TOP = ("proof", "build", "cache", "out")
+SKIPPED_AT_TOP = ("proof", "build", "cache", "out", ".worktrees")
 SKIPPED_ANYWHERE = (".git", ".claude", "__pycache__", ".pytest_cache", ".ruff_cache")
 # A path into somebody's home folder gives their name away, and works on one computer only.
 HOME_PATH = re.compile(r"(?<![\w.])/home/[\w.-]+")

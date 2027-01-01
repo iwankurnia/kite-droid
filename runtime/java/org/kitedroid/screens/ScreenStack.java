@@ -252,17 +252,34 @@ public final class ScreenStack {
         if (from == null || names == null) {
             return ActivityManager.START_INTENT_NOT_RESOLVED;
         }
+        List<String> missing = Arrays.stream(names).filter(name -> !app.holds(name)).toList();
+        if (app.info().applicationInfo.targetSdkVersion >= Build.VERSION_CODES.TIRAMISU) {
+            // As on a phone, the old storage permissions give a newer app nothing.
+            missing = missing.stream().filter(name -> !name.endsWith("_EXTERNAL_STORAGE")).toList();
+        }
+        // Refused at once where no folder of the person's would give it.
+        if (elsewhere != null && !from.closing && requestCode >= 0 && elsewhere.asksFor(missing)) {
+            Screen screen = outside(asked, from, resultWho, requestCode);
+            elsewhere.permit(missing, folders -> {
+                app.shared(folders);
+                finish(screen.token, Activity.RESULT_OK, answerTo(asked, names), 0);
+            });
+            return ActivityManager.START_SUCCESS;
+        }
+        from.results.add(new ResultInfo(resultWho, requestCode, Activity.RESULT_OK, answerTo(asked, names)));
+        move();
+        return ActivityManager.START_SUCCESS;
+    }
+
+    private Intent answerTo(Intent asked, String[] names) {
         int[] results = Arrays.stream(names)
                 .mapToInt(name -> app.holds(name)
                         ? PackageManager.PERMISSION_GRANTED
                         : PackageManager.PERMISSION_DENIED)
                 .toArray();
-        Intent answer = new Intent(asked.getAction())
+        return new Intent(asked.getAction())
                 .putExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_NAMES, names)
                 .putExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_RESULTS, results);
-        from.results.add(new ResultInfo(resultWho, requestCode, Activity.RESULT_OK, answer));
-        move();
-        return ActivityManager.START_SUCCESS;
     }
 
     /** A screen that only waits for what the desktop's side says, on top of who asked. */
@@ -271,6 +288,12 @@ public final class ScreenStack {
         if (source == null || source.closing || requestCode < 0) {
             return ActivityManager.START_INTENT_NOT_RESOLVED;
         }
+        Screen screen = outside(intent, source, resultWho, requestCode);
+        elsewhere.ask(intent, (code, data) -> finish(screen.token, code, data, 0));
+        return ActivityManager.START_SUCCESS;
+    }
+
+    private Screen outside(Intent intent, Screen source, String resultWho, int requestCode) {
         ActivityInfo info = new ActivityInfo();
         info.name = "org.kitedroid.files.Question";
         info.packageName = app.name();
@@ -287,8 +310,7 @@ public final class ScreenStack {
         alive.add(screen);
         away = false;
         move();
-        elsewhere.ask(intent, (code, data) -> finish(screen.token, code, data, 0));
-        return ActivityManager.START_SUCCESS;
+        return screen;
     }
 
     private int start(ActivityInfo info, Intent intent, Screen source, String resultWho, int requestCode) {

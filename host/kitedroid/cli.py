@@ -69,6 +69,8 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
         file = library.folder(app) / "settings.json"
         if name is not None and name not in settings.FOR_AN_APP:
             raise Problem(f"Only {', '.join(settings.FOR_AN_APP)} can be set for one app.")
+    elif name in settings.ONLY_FOR_AN_APP:
+        raise Problem(f"{name} is set for one app: `kite-droid settings {name} on APP`.")
     if name is not None:
         if value is None:
             raise Problem(f"Say what {name} shall be: `kite-droid settings {name} on` or `off`.")
@@ -76,11 +78,15 @@ def run_settings(name: str | None, value: str | None, app: str | None, as_json: 
     values = settings.load(file)
     if app is not None:
         values = {key: values[key] for key in settings.FOR_AN_APP}
+    else:
+        values = {key: on for key, on in values.items() if key not in settings.ONLY_FOR_AN_APP}
     if as_json:
         print(json.dumps({"settings": values}))
     else:
         for key, on in values.items():
             print(f"{key}: {'on' if on else 'off'}  ({settings.KNOWN[key].means})")
+        if name in settings.ONLY_FOR_AN_APP:
+            print("It counts from the app's next start: close the app if it is open.")
     return 0
 
 

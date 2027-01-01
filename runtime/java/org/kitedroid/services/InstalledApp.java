@@ -9,6 +9,7 @@ import android.content.pm.ComponentInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.os.Bundle;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -47,6 +48,13 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
             wishes.putBoolean("android.webkit.WebView.MetricsOptOut", true);
             wishes.putBoolean("android.webkit.WebView.EnableSafeBrowsing", false);
             application.metaData = wishes;
+        }
+    }
+
+    /** The person has said yes to these folders, by Android's names, while the app runs. */
+    public void shared(List<String> folders) {
+        if (!folders.isEmpty()) {
+            grants.allow(Grants.sharedBy(String.join(",", folders)));
         }
     }
 
@@ -94,6 +102,32 @@ public record InstalledApp(PackageInfo info, Map<String, List<IntentFilter>> fil
         }
         // A phone would ask its owner which; here the better match wins, then the manifest's order.
         found.sort(Comparator.<ResolveInfo>comparingInt(one -> one.match).reversed());
+        return found;
+    }
+
+    /**
+     * The app's own services that offer to do what the intent asks. Finding them is all there is: no service
+     * runs yet (M7), but an app that looks for its own must not be told it has none.
+     */
+    public List<ResolveInfo> servicesFor(Intent intent, String type) {
+        ComponentName asked = intent.getComponent();
+        String wanted = asked != null ? asked.getPackageName() : intent.getPackage();
+        List<ResolveInfo> found = new ArrayList<>();
+        if (wanted != null && !wanted.equals(name())) {
+            return found;
+        }
+        for (ServiceInfo service : info.services == null ? new ServiceInfo[0] : info.services) {
+            boolean matches = asked != null
+                    ? service.name.equals(asked.getClassName())
+                    : filters.getOrDefault(service.name, List.of()).stream().anyMatch(filter -> filter.match(
+                            intent.getAction(), type, intent.getScheme(), intent.getData(),
+                            intent.getCategories(), TAG) >= 0);
+            if (matches && service.enabled) {
+                ResolveInfo one = new ResolveInfo();
+                one.serviceInfo = new ServiceInfo(service);
+                found.add(one);
+            }
+        }
         return found;
     }
 

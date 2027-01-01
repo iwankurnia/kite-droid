@@ -24,6 +24,8 @@ def _clean(text: str) -> str:
 def title(label: str, question: Pick) -> str:
     """Says which app asks, and that it is an Android app: its name is its own to choose."""
     who = f"Android app “{_clean(label)}”"
+    if question.headline:
+        return f"{_clean(question.headline)} ({who})"
     if question.why:
         return f"{_clean(question.why)}. Choose another place ({who})"
     action = "choose files" if question.kind == "open" and question.many else ACTIONS[question.kind]

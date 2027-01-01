@@ -56,6 +56,8 @@ def test_names_that_are_no_app_id(name):
 
 
 DEFAULTS = {name: setting.default for name, setting in settings.KNOWN.items()}
+# What is set for all apps at once: not the person's folders.
+EVERYWHERE = {name: value for name, value in DEFAULTS.items() if name not in settings.ONLY_FOR_AN_APP}
 
 
 def test_settings(tmp_path):
@@ -81,7 +83,7 @@ def test_command(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert cli.main(["settings", "chip", "off"]) == 0
     assert cli.main(["--json", "settings"]) == 0
-    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"settings": {**DEFAULTS, "chip": False}}
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"settings": {**EVERYWHERE, "chip": False}}
     # `--json` after the command too, and a fault is answered the same way.
     assert cli.main(["logs", "x", "--json"]) == 1
     assert "not installed" in json.loads(capsys.readouterr().out)["error"]

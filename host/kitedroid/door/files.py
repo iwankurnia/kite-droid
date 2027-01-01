@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from ..messages import FileRequest
 from ..paths import Problem
-from . import beneath, readonly, thumbnails
+from . import beneath, media, readonly, thumbnails
 from .store import Entry, Made, Store
 from .trash import Wastebasket
 
@@ -32,6 +32,8 @@ ENTRIES_AT_MOST = 60_000
 ASKED_AGAIN_AT_MOST = 5
 NAMES_TRIED = 1000
 LABEL_AT_MOST = 64
+# How long the first answer about media waits for the folders to be read, in milliseconds.
+MEDIA_PATIENCE = 500
 
 # mode: how it is opened, whether it is emptied, whether it writes
 MODES = {
@@ -55,6 +57,8 @@ class Pick:
     # The folder the window opens in, and why the person is asked once more.
     start: str = ""
     why: str = ""
+    # A question of kite-droid's own in place of "open a file" and the like.
+    headline: str = ""
 
 
 # Shows the desktop's file window (backends/base.py, `choose_files`), and gives back what takes it away.
@@ -151,11 +155,13 @@ class Files:
         run: AtOnce | None = None,
         reserved: tuple[str, ...] = (),
         cache: str = "",
+        media_index: media.Index | None = None,
     ) -> None:
         """`folders` says where the person's folder for one of `OWN` is. `label` names the app's folders in
         them. Nothing in the `reserved` folders can be picked, nor a folder that holds one of them."""
         # Where the desktop keeps its thumbnails (thumbnails.py); "" for none.
         self.cache = cache
+        self.media = media_index
         self.reserved = tuple(os.path.realpath(one) for one in reserved)
         self.store, self.folders, self.wastebasket, self.chooser = store, folders, wastebasket, chooser
         self.run = run or AtOnce()
@@ -168,10 +174,25 @@ class Files:
         # window.
         self.declined = False
         self.closed = False
+        # Runs something on the main loop, at once or after so many milliseconds; daemon.py sets it. A test
+        # without a loop has it done where it is asked.
+        self.later: Callable = lambda then, delay=0: then() if not delay else None
+
+    def own_folders(self) -> dict[str, str]:
+        """The app's folders among the person's that are there, by kind."""
+        found = {}
+        for kind, made in self.store.made.items():
+            with contextlib.suppress(OSError):
+                status = os.lstat(made.path)
+                if (status.st_dev, status.st_ino) == (made.dev, made.ino) and stat.S_ISDIR(status.st_mode):
+                    found[kind] = made.path
+        return found
 
     def close(self) -> None:
         self.closed = True
         self.run.end()
+        if self.media:
+            self.media.end()
         question, self.question = self.question, None
         if question:
             question.withdraw()
@@ -188,6 +209,9 @@ class Files:
             self._finish(question, self._cancelled(question.request.id))
 
     def handle(self, request: FileRequest, reply: Reply) -> None:
+        if request.do == "media":
+            self._tell_media(request, reply)
+            return
         if request.do != "pick":
             self._do(request, lambda: self._answered(request), reply)
             return
@@ -262,6 +286,8 @@ class Files:
             status = os.lstat(path)
             self.store.made[kind] = Made(path, status.st_dev, status.st_ino)
             self.store.save()
+            if self.media:
+                self.media.add(f"own.{kind}", path)
             return path
         raise _no(errno.EEXIST)
 
@@ -296,12 +322,9 @@ class Files:
         with self._opened(entry, request.rel, flags) as held:
             if not stat.S_ISREG(os.fstat(held).st_mode):
                 raise _no(errno.EISDIR)
-            if not entry.write:
-                return readonly.reopen(held)
             if empty:
                 os.ftruncate(held, 0)
-            os.set_blocking(held, True)
-            return os.dup(held)
+            return readonly.reopen(held, flags & ~os.O_TRUNC)
 
     def _one(self, key: str, entry: Entry, rel: str) -> dict:
         with self._opened(entry, rel, os.O_PATH) as held:
@@ -349,6 +372,38 @@ class Files:
             files.append(about)
         return {"files": files}
 
+    # --- the index of media ---
+
+    def _tell_media(self, request: FileRequest, reply: Reply) -> None:
+        """A page of the index. The first time, it waits a moment for the folders to be read; an app is told
+        again when more has come."""
+        index = self.media
+        if not index:
+            reply({"id": request.id, "ok": True, "files": []}, None)
+            return
+        waiting = [True]
+
+        def answer() -> bool:
+            if waiting and not self.closed:
+                waiting.clear()
+                reply(self._page(request, index.all()), None)
+            return False
+
+        if index.start(lambda: self.later(answer)):
+            answer()
+        else:
+            self.later(answer, MEDIA_PATIENCE)
+
+    def _page(self, request: FileRequest, rows: list[dict]) -> dict:
+        files, room, answer = [], ENTRIES_AT_MOST, {"id": request.id, "ok": True}
+        for at in range(request.start, len(rows)):
+            room -= len(json.dumps(rows[at])) + 1
+            if room < 0 and files:
+                answer["next"] = at
+                break
+            files.append(rows[at])
+        return {**answer, "files": files}
+
     # --- what is changed ---
 
     def _make(self, request: FileRequest) -> dict:
@@ -370,7 +425,10 @@ class Files:
             else:
                 raise _no(errno.EEXIST)
         rel = f"{request.rel.rstrip('/')}/{new}" if request.rel else new
-        return {"file": self._one(request.key, entry, rel)}
+        about = self._one(request.key, entry, rel)
+        if request.key.startswith("own."):
+            about["at"] = f"{media.place(request.key, entry.path)}/{rel}"
+        return {"file": about}
 
     @contextmanager
     def _parent(self, request: FileRequest) -> Iterator[tuple[Entry, str, int, str]]:
@@ -492,9 +550,12 @@ class Files:
         if not answered:
             question.withdraw = withdraw
 
-    def _off_limits(self, path: str, folder: bool) -> bool:
+    def off_limits(self, path: str, folder: bool) -> bool:
         """kite-droid's own, and folders in which whoever writes decides what the computer runs."""
-        if folder and _inside(path, home := os.path.realpath(os.path.expanduser("~"))):
+        home = os.path.realpath(os.path.expanduser("~"))
+        if folder and _inside(home, path):
+            return True
+        if folder and _inside(path, home):
             first = os.path.relpath(path, home).split(os.sep)[0]
             if first.startswith(".") or first == "bin":
                 return True
@@ -507,7 +568,7 @@ class Files:
             # Where the person's own links lead is settled now; a link put there later is refused.
             path = os.path.realpath(path)
             name = os.path.basename(path) or path
-            if self._off_limits(path, folder):
+            if self.off_limits(path, folder):
                 return Again(f"“{name}” holds settings or programs and cannot be given to an app")
             if request.kind == "save":
                 try:

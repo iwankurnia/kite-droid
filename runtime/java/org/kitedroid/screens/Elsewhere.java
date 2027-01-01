@@ -1,7 +1,9 @@
 package org.kitedroid.screens;
 
 import android.content.Intent;
+import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /** What answers the intents that on a phone another app takes: the desktop's side, so far only files. */
 public interface Elsewhere {
@@ -14,4 +16,13 @@ public interface Elsewhere {
 
     /** Asks; `answered` runs later on the main thread, once, with an {@code Activity.RESULT_*} and data. */
     void ask(Intent intent, BiConsumer<Integer, Intent> answered);
+
+    /** Whether the person can be asked for a folder that would give one of {@code permissions}. */
+    boolean asksFor(List<String> permissions);
+
+    /**
+     * Has the person asked for those folders. {@code answered} runs later on the main thread, once, with the
+     * folders allowed, by Android's names.
+     */
+    void permit(List<String> permissions, Consumer<List<String>> answered);
 }

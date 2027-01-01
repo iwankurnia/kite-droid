@@ -73,7 +73,7 @@ Proof: Docs.java, Outside.java (pickers)
 **Where it stands (2027-01-01):** built, and the test app does all of it (`tests/desk/test_documents.py`, our own app `tests/apps/docs`). The two real apps cannot do their part yet: KeePassDX writes its vault in a foreground service (M7), so the file chosen in the desktop's window stays empty; Markor asks for all of `/sdcard` and uses no picker (M4.4, the old way). Try both again then.
 
 ## M4.4 The person's pictures, videos, music and downloads
-Status: open
+Status: doing
 Needs: M4.3
 Model: Sonnet, then review
 Proof: Shelf.java
@@ -93,6 +93,8 @@ Proof: Shelf.java
 **Watch out** Many apps write SQL into `selection`. Use Android's own `SQLiteQueryBuilder` on a table inside the app's process, filled with only what is allowed; never pass their SQL to the desktop side.
 
 **Done when** Fossify Gallery shows 1,000 made-up pictures within 1 s of opening; Fossify Music lists songs with titles; a new file appears without a restart; without permission both lists are empty; Markor opens a folder and edits a file in it.
+
+Built (2027-01-01). Pictures, videos and music are asked for when the app requests the permission ("Let X see your Pictures folder?", with "Choose another folder", "Don't allow" and "Allow"; one question at a time, its buttons dead for the first second). Documents and downloads are only switched with `kite-droid settings documents|downloads on APP`, which switches the other three too. All are off until the person says yes, and count from the app's next start. An app with all files access may also write into what it is shown.
 
 ## M4.5 Links, sharing and opening with other programs
 Status: open

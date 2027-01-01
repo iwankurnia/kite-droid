@@ -3,7 +3,7 @@ a button, and are cut short and cleared of control characters before they are sh
 
 from collections.abc import Callable
 
-from gi.repository import GdkWayland, Gtk
+from gi.repository import GdkWayland, GLib, Gtk
 
 # Before the words of a crash in what a box printed (runtime/java/org/kitedroid/start/Crash.java, crash.c).
 MARK = b"KD-CRASH "
@@ -39,7 +39,11 @@ class Notice:
         buttons: list[tuple[str, Callable[[], None]]],
         closed: Callable[[], None],
         details: str = "",
+        focus: str = "",
+        wait: int = 0,
     ) -> None:
+        """`focus` names the button that a key presses. With `wait`, no button can be pressed for so many
+        milliseconds."""
         self.window = Gtk.Window(title=headline, default_width=360, resizable=bool(details))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         for side in ("top", "bottom", "start", "end"):
@@ -59,8 +63,9 @@ class Notice:
             unfold = Gtk.Button(label="Details")
             unfold.connect("clicked", lambda _: scrolled.set_visible(not scrolled.get_visible()))
             row.append(unfold)
+        made = {}
         for words, then in buttons:
-            button = Gtk.Button(label=words)
+            button = made[words] = Gtk.Button(label=words, sensitive=not wait)
             button.connect("clicked", lambda _, then=then: then())
             row.append(button)
         box.append(row)
@@ -68,13 +73,27 @@ class Notice:
         self.window.connect("close-request", lambda _: closed() or True)
         self.window.connect("map", self._named, app_id)
         self.window.present()
+        self.waiting = GLib.timeout_add(wait, self._ready, made, focus) if wait else 0
+        if focus and not wait:
+            made[focus].grab_focus()
 
     def _named(self, window: Gtk.Window, app_id: str) -> None:
         surface = window.get_surface()
         if isinstance(surface, GdkWayland.WaylandToplevel):
             surface.set_application_id(app_id)
 
+    def _ready(self, made: dict[str, Gtk.Button], focus: str) -> bool:
+        self.waiting = 0
+        for button in made.values():
+            button.set_sensitive(True)
+        if focus:
+            made[focus].grab_focus()
+        return False
+
     def destroy(self) -> None:
+        if self.waiting:
+            GLib.source_remove(self.waiting)
+            self.waiting = 0
         self.window.destroy()
 
 

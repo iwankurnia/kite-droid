@@ -5,9 +5,11 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PermissionInfo;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -26,6 +28,8 @@ final class Grants {
      */
     private static final int BASE = 0xf;
 
+    /** What the person's switches give, by the folders the box shows (door/media.py). */
+    private final Set<String> allowed = ConcurrentHashMap.newKeySet();
     private final Set<String> asked;
     /** What the app declares: name to level. */
     private final Map<String, Integer> own;
@@ -33,6 +37,12 @@ final class Grants {
     private final Function<String, Integer> android;
 
     Grants(Set<String> asked, Map<String, Integer> own, Function<String, Integer> android) {
+        this(asked, own, android, Set.of());
+    }
+
+    Grants(Set<String> asked, Map<String, Integer> own, Function<String, Integer> android,
+            Set<String> allowed) {
+        this.allowed.addAll(allowed);
         this.asked = Set.copyOf(asked);
         this.own = Map.copyOf(own);
         this.android = android;
@@ -46,12 +56,49 @@ final class Grants {
                 own.put(permission.name, permission.getProtection() | permission.getProtectionFlags());
             }
         }
-        return new Grants(asked == null ? Set.of() : Set.copyOf(List.of(asked)), own, android);
+        return new Grants(asked == null ? Set.of() : Set.copyOf(List.of(asked)), own, android,
+                sharedBy(System.getenv("KD_SHARED")));
+    }
+
+    /**
+     * The permissions that go with the folders shown: {@code shared} is their names with commas between,
+     * with {@code :w} where the folder may be written.
+     */
+    static Set<String> sharedBy(String shared) {
+        Set<String> given = new HashSet<>();
+        for (String folder : shared == null ? new String[0] : shared.split(",")) {
+            boolean write = folder.endsWith(":w");
+            given.add("android.permission.READ_EXTERNAL_STORAGE");
+            String name = write ? folder.substring(0, folder.length() - 2) : folder;
+            switch (name) {
+                case "Pictures" -> given.add("android.permission.READ_MEDIA_IMAGES");
+                case "Movies" -> given.add("android.permission.READ_MEDIA_VIDEO");
+                case "Music" -> given.add("android.permission.READ_MEDIA_AUDIO");
+                default -> { }
+            }
+            // Where a picture was taken is in the file, which is handed over whole: saying no would be
+            // untrue, and an app that is refused this asks again without end.
+            if (name.equals("Pictures") || name.equals("Movies")) {
+                given.add("android.permission.ACCESS_MEDIA_LOCATION");
+            }
+            if (write) {
+                given.add("android.permission.WRITE_EXTERNAL_STORAGE");
+                given.add("android.permission.MANAGE_EXTERNAL_STORAGE");
+            }
+        }
+        return given;
+    }
+
+    void allow(Set<String> more) {
+        allowed.addAll(more);
     }
 
     boolean holds(String permission) {
         if (permission == null || !asked.contains(permission)) {
             return false;
+        }
+        if (allowed.contains(permission)) {
+            return true;
         }
         Integer level = android.apply(permission);
         if (level != null) {
@@ -88,7 +135,7 @@ final class Grants {
         if (level == null) {
             level = own.get(permission);
         }
-        if (level != null && isSwitched(level)) {
+        if (level != null && isSwitched(level) && !holds(permission)) {
             return AppOpsManager.MODE_DEFAULT;
         }
         return holds(permission) ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_IGNORED;

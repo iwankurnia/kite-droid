@@ -190,8 +190,7 @@ An app knows a picked file or folder only by a random key (`host/kitedroid/door/
 folder no link or `..` leads out, and on the way to what was picked no link at all is followed, so one put there later is refused. Without `openat2` it
 refuses. What changes a folder is done by an open folder and a plain name. Only files and folders are handed over or listed. A thumbnail is one the desktop had already made of that very file, handed over as a copy in memory without the texts in it, which name the file's whole path: never the file of the cache, which the app could open again for writing.
 
-A file for reading only is handed over from a read-only mount that `bwrap` makes for it; opened read-only alone, the app could open it again for
-writing (T121). The app's own folders among the person's are only ones made for it, never a folder of the same name that was there.
+A file is handed over from a mount that `bwrap` makes for it, read-only where it may only be read; opened read-only alone, the app could open it again for writing (T121). The mount is gone by then, so `/proc/self/fd` in the app names no folder of the person's.
 
 The file window is the desktop's portal's, asked on a bus connection of the app's own; it says that an Android app asks and which. One at a
 time, and none comes back by itself after one was closed. What it answers is checked like anything from outside. Nothing of kite-droid's own folders
@@ -199,6 +198,16 @@ can be picked, nor a folder that holds them, so never all of the home folder; no
 
 **Not covered:** a single file the person picks there by hand (such as `~/.bashrc`), and other folders that hold programs. With a file it may write, an app may also change that file's times and mode, though never to set-user-ID (the system call filter). Each app's file work has a
 thread of its own: a network folder or stick that hangs holds up that app's files, and no other app.
+
+## The person's folders
+
+Pictures, videos, music, documents and downloads are each switched on for one app by the person, and are off. For the first three an app that requests the permission has the person asked, in a window of the helper's own that no message of the app's can answer; it names the app by what was installed, one question is on the screen at a time, its buttons are dead for the first second, and neither a "Don't allow" nor a closed window brings it back (a closed one: until the app's next start). One that is on, for an app that asks for the matching permission, is mounted into the box at the app's start, read-only unless the app asks for all files access. The kernel holds the app to it: a link in the folder leads only to what is in the box. The home folder, a folder holding it, hidden folders of it, `bin` and kite-droid's own are never mounted. The index follows no link and passes over hidden files and `.nomedia` folders; it reads the headers of the person's files outside the box, in Python, every read bounded.
+
+**Not covered:**
+- `/proc/self/mountinfo` in the box names where each mount comes from, so an app can read the person's user name and the real names of the folders it was given. This is so for the app's own data folder since M3.2; bind mounts cannot hide it.
+- A picture is handed over whole, with where and when it was taken in it.
+- An app that may write a folder may also put links into it that point anywhere. kite-droid does not follow them; the person's other programs may.
+- A folder switched off while the app runs stays until the app is closed.
 
 ## Installing a package
 

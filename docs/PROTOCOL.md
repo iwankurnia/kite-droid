@@ -83,8 +83,10 @@ A picked file or folder is known to the app only as a random `key`; `rel` is a p
 | `keep` | `key`, `off` | remember it after a restart |
 | `kept` | | `keys:[...]` |
 | `thumbnail` | `key`, `rel` | one open file: a picture |
+| `permit` | `what`: one to three of `pictures`, `videos`, `music` | `allowed`: Android's names of the folders the person allows. Answered when the person has, which may be long |
+| `media` | `from` | `files:[{id,root,rel,at,name,size,time,mime,w,h,duration,title,artist,album,track,year}]`, `next` |
 
-- The answer to `open` has `"file":true` and one file. Of a file picked or kept for reading only, it is one on a read-only mount (T121).
+- The answer to `open` has `"file":true` and one file, on a mount of its own, so that it names no folder of the person's; read-only where the file was picked or kept for reading only (T121).
 - A refused request has `why` in words and the error's number in `errno`; neither names a path.
 - `rel` is empty for what was picked itself, which cannot be renamed or deleted; a picked file has no other `rel`.
 - `list` takes `from` (a number, 0 if left out) and answers with `next` where not all files fit into one line: ask again with it as `from`.
@@ -92,6 +94,9 @@ A picked file or folder is known to the app only as a random `key`; `rel` is a p
 - A file's entry has `thumb` where the desktop's thumbnail cache holds a picture of it. `thumbnail` answers with a copy of that picture in memory; none is ever made.
 - `open` does not make a file: `make` does. A `pick` of kind `save` gives a file that is there already, empty if it is new.
 - `pick` shows one window at a time (`EBUSY` for a second). After a window that ended without a choice, further ones are answered `cancelled` without a window until the person presses something in the app's window. `ENOSYS`: no window could be shown.
+
+- `media` is a page of the index of what the app may see: the person's folders switched on for it, and its own. `root` is such a folder by Android's name (`Pictures`, `Movies`, `Music`, `Documents`, `Download`) or an `own.` key, `rel` the file inside it, `at` where it is under Android's shared storage. Fields that a file does not tell are left out. The first answer waits up to half a second for the folders to be read. The event `media` (no fields) says that the index has changed.
+- A `make` under an `own.` key answers with `at` too.
 
 `own.Pictures`, `own.Videos`, `own.Music` and `own.Downloads` are keys every app has: a folder with the app's name in the person's own folders, as Android
 lets an app save its own pictures without asking.

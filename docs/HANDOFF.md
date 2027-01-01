@@ -4,7 +4,7 @@
 
 ## State (2027-01-01)
 
-**M0 to M3 and M4.1 to M4.3 are built** (two real apps wait for M4.4 and M7.3, see the step); **M4.4 is next.** M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M3 and M4.1 to M4.3 are built, and M4.4 is built and waits for review** (one real app waits for M7.3); **M4.5 is next.** M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 ## What works
 
@@ -13,11 +13,12 @@
 - A network with the computer itself closed to apps; web pages, drawn in a second box; crashes and hangs are said.
 - The desktop side of files (`host/kitedroid/door/`): every file request of the protocol, and the desktop's own file window (`backends/`, `portal.py`) for `pick`.
 - Android's side (`runtime/java/org/kitedroid/files/`): open, save, choose folder, get content and photo pickers; a documents provider over the keys; kept addresses over restarts; thumbnails the desktop already has.
+- The person's folders (`door/media.py`, `files/MediaShelf.java`): an app that requests pictures, videos or music has the person asked (`permissions.py`), and `kite-droid settings pictures on APP` (also `videos`, `music`, `documents`, `downloads`) switches them by hand; seen from the next start: as `/sdcard` and as MediaStore, new files without a restart. An app saves its own into `Pictures/<name>` and `DownloadManager` into `Downloads/<name>` without a switch.
 - What is made on the computer (`setup.py`): once, anew after an update of Android's parts, each app's code then at its next start. A window with Cancel after 2 s.
 
 ## What does not
 
-- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no `/sdcard`, media lists or own `Pictures`** (M4.4), **no permission questions** (refused at once, M6), **no sensors** (M6.5).
+- **No sound** (M5), **no camera, microphone or screen sharing** (M5, M6), **no permission questions beyond those three folders** (refused at once, M6), **no sensors** (M6.5).
 - **No services, receivers or pending intents:** with the last screen the app ends (M7). K-9 Mail's first start waits for one for ever.
 - No content providers: every read of a setting logs `Failed to find provider info for settings` (M7).
 - No YUV buffers (video, camera: M4, M5). No ARM apps (M12).
@@ -32,7 +33,9 @@
 - M4.5 and M6 add to `backends/base.py`; `portal.Portal` is per app and answers later.
 - A picker is a screen without an activity (`Screen.outside`): the caller is paused, not stopped. Where its asker finishes, it goes too, but the desktop's window stays until answered (no request takes it away); a further `pick` gets `EBUSY`.
 - `UriTable` is the app's own side of grants: it protects nothing, the door does.
-- Read-only files cost one `bwrap` for each `open`, in the app's file thread: measure before M4.4 shows many.
+- Every file handed over costs one `bwrap` (3.5 ms in the test container), in the app's file thread. The person's shown folders are opened in the box and cost none: 1,000 pictures were indexed in 64 ms, and Gallery showed them 0.9 s after its first screen.
+- Deciding what is shown looks at the disk on the main loop, as the app starts: a hung network folder that is switched on would hold up every window then.
+- The index is sent in pages and made into a table in the app anew after each change: not measured beyond 1,000 files. Music's tags are read by our own `door/mediainfo.py`; video has no thumbnails.
 - The app's folders in Pictures and so on are remembered in `apps/<id>/kept.json`; after a reinstall the app gets "Name (2)".
 - Not tried: `readonly.py` under Ubuntu's AppArmor profile or on NixOS; the file window of GNOME's or KDE's portal, on X11, and a window that belongs to an app's under a desktop that blocks the parent.
 
@@ -42,6 +45,7 @@ Everything was tried in containers, mostly on the hidden sway desktop. Organic M
 
 - `doctor` on the owner's laptop says MISSING: `gir1.2-gtk-4.0` is not installed, so the helper cannot open windows there.
 - KeePassDX chose a place and a keyfile and opened a file in the desktop's window; no app's kept address was seen over a restart but our own. Drag-selecting photos in the picker with `EXTRA_PICK_IMAGES_MAX` was tried with one file only.
+- The question about a folder on a real desktop (focus, where it appears); its "Start again now" button has no test at all.
 - The menu, systemd's socket, a token raising a window, an on-screen keyboard, minimising, the title bar's colour, the windows of crashes, hangs and preparation.
 - NetworkManager, systemd-networkd, a VPN, no IPv6, `pasta` under AppArmor; a real website over https; a page's video or sound.
 - Ubuntu with AppArmor's namespace limit, rootless Docker, a desktop without portals; AMD or NVIDIA; the memory limit (needs systemd).
@@ -111,3 +115,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M4.3: Android's pickers and the provider. A pick after a restart hung the link's own reader (T124). KeePassDX and Markor stop at services and `/sdcard`.
 - **2027-01-01** M4.1: the door. A descriptor opened for reading could be turned into one that writes, from inside a real box too (T121). The protocol gained `next` for long lists, `left` for many picks and `errno`.
 - **2027-01-01** M3.8: preparing on the computer (`setup.py`, `progress.py`), shaders kept with the app. The boot image made here equals the one for all processors. The compiler spins under the 2 GiB limit (T120).
+- **2027-01-01** M4.4: the person's folders, MediaStore and downloads. Gallery, Music and Markor do what the step asks. T127 to T130. Writable files now come on a mount of their own too: their descriptors named the real path. Then, on the starting session's word, the question for pictures, videos and music (`permit`, `permissions.py`). `kd test lint` also reads `.worktrees/`: with another session's worktree there, shellcheck, line length and home paths fail on its files.

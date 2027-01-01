@@ -32,8 +32,13 @@ def _child(info: int) -> int:
     return int(found[1])
 
 
-def reopen(held: int) -> int:
-    """`held`, a regular file, opened again for reading on a read-only mount. `held` stays open."""
+def reopen(held: int, flags: int = os.O_RDONLY) -> int:
+    """`held`, a regular file, opened again with `flags` on a mount of its own, read-only unless `flags`
+    write. `held` stays open.
+
+    The mount does two things. A read-only one cannot be turned into a way to write. And the app that gets the
+    descriptor reads no path from it: `/proc/self/fd/N` names the file within this mount, which is gone."""
+    writes = flags & os.O_ACCMODE != os.O_RDONLY
     path = os.readlink(f"/proc/self/fd/{held}")
     info, told = os.pipe()
     words = [box.bubblewrap(), "--unshare-user", "--die-with-parent", "--info-fd", str(told)]
@@ -44,7 +49,7 @@ def reopen(held: int) -> int:
             words += ["--symlink", os.readlink(name), name]
         else:
             words += ["--ro-bind-try", name, name]
-    words += ["--ro-bind", path, "/file", "/bin/sh", "-c", "echo; read _"]
+    words += ["--bind" if writes else "--ro-bind", path, "/file", "/bin/sh", "-c", "echo; read _"]
     try:
         child = subprocess.Popen(
             words, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, pass_fds=(told,)
@@ -57,16 +62,17 @@ def reopen(held: int) -> int:
     try:
         # The line says that the mounts are made.
         if not _heard(child.stdout.fileno()):
-            raise OSError(errno.EIO, "bubblewrap could not make a read-only view of the file")
-        handle = os.open(f"/proc/{_child(info)}/root/file", os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+            raise OSError(errno.EIO, "bubblewrap could not make a view of the file")
+        handle = os.open(f"/proc/{_child(info)}/root/file", flags | os.O_CLOEXEC | os.O_NONBLOCK)
     finally:
         os.close(info)
         child.kill()
         child.communicate()
     # Whatever happened above: only the same file, and only on a read-only mount, is handed on.
     was, now = os.fstat(held), os.fstat(handle)
-    if (was.st_dev, was.st_ino) != (now.st_dev, now.st_ino) or not os.fstatvfs(handle).f_flag & os.ST_RDONLY:
+    read_only = os.fstatvfs(handle).f_flag & os.ST_RDONLY
+    if (was.st_dev, was.st_ino) != (now.st_dev, now.st_ino) or not (writes or read_only):
         os.close(handle)
-        raise OSError(errno.EIO, "the read-only view of the file is not what it should be")
+        raise OSError(errno.EIO, "the view of the file is not what it should be")
     os.set_blocking(handle, True)
     return handle

@@ -61,7 +61,21 @@ CURSORS = frozenset(
     ]
 )
 # What an app may ask about files (docs/PROTOCOL.md, "Files").
-FILE_REQUESTS = ("pick", "open", "about", "list", "make", "rename", "delete", "keep", "kept", "thumbnail")
+FILE_REQUESTS = (
+    "pick",
+    "open",
+    "about",
+    "list",
+    "make",
+    "rename",
+    "delete",
+    "keep",
+    "kept",
+    "thumbnail",
+    "media",
+)
+# The folders that an app may ask the person for (permissions.ASKED_FOR).
+PERMIT_KINDS = ("pictures", "videos", "music")
 OPEN_MODES = ("r", "w", "wt", "wa", "rw", "rwt")
 PICK_KINDS = ("open", "save", "folder")
 TEXT_AT_MOST = 4096
@@ -109,6 +123,14 @@ class ChildRequest(Message):
 class UnknownRequest(Message):
     id: int
     do: str
+
+
+@dataclass
+class PermitRequest(Message):
+    """The app wants the person asked for some of their folders."""
+
+    id: int
+    what: tuple[str, ...]
 
 
 @dataclass
@@ -275,6 +297,9 @@ def _file_request(number: int, do: str, about: dict) -> FileRequest:
         request.mimes = tuple(one for one in mimes if MIME.fullmatch(one))
         return request
     if do == "kept":
+        return request
+    if do == "media":
+        request.start = _whole({"from": 0, **about}, "from", 0, NUMBER)
         return request
     request.key = _text(about, "key")
     if do == "keep":
@@ -480,6 +505,13 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             return Hello(number, _whole(about, "version", 1, NUMBER))
         if do == "child":
             return ChildRequest(number)
+        if do == "permit":
+            what = about.get("what")
+            if not isinstance(what, list) or not 1 <= len(what) <= len(PERMIT_KINDS):
+                raise BadMessage("what is not a list of folders")
+            if not all(isinstance(one, str) and one in PERMIT_KINDS for one in what):
+                raise BadMessage(f"what holds something that is none of {', '.join(PERMIT_KINDS)}")
+            return PermitRequest(number, tuple(dict.fromkeys(what)))
         if do in FILE_REQUESTS:
             return _file_request(number, do, about)
         return UnknownRequest(number, do[:64])

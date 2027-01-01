@@ -69,6 +69,25 @@ public final class GrantsTest {
         state(Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE, silent, "dangerous");
     }
 
+    /** What the person's folders give, and only of what the app asks for. */
+    public void testTheSharedFoldersGiveTheirPermissions() {
+        String media = "android.permission.READ_MEDIA_";
+        String all = "android.permission.MANAGE_EXTERNAL_STORAGE";
+        String where = "android.permission.ACCESS_MEDIA_LOCATION";
+        Set<String> asked = Set.of(media + "IMAGES", media + "AUDIO", all, where);
+        Map<String, Integer> android = Map.of(media + "IMAGES", DANGEROUS, media + "AUDIO", DANGEROUS,
+                all, SIGNATURE | PermissionInfo.PROTECTION_FLAG_APPOP, where, DANGEROUS);
+        assert Grants.sharedBy(null).isEmpty();
+        Grants music = new Grants(asked, Map.of(), android::get, Grants.sharedBy("Music"));
+        assert music.holds(media + "AUDIO");
+        assert !music.holds(media + "IMAGES") && !music.holds(all) && !music.holds(where);
+        Grants pictures = new Grants(asked, Map.of(), android::get, Grants.sharedBy("Pictures"));
+        assert pictures.holds(media + "IMAGES") && pictures.holds(where) && !pictures.holds(all);
+        Grants written = new Grants(asked, Map.of(), android::get, Grants.sharedBy("Documents:w"));
+        assert written.holds(all) && !written.holds(media + "IMAGES");
+        assert !written.holds(media + "VIDEO");
+    }
+
     public void testAndroidsOwnListIsRead() {
         PlatformPermissions android = new PlatformPermissions();
         level(NORMAL, android, "android.permission.INTERNET");
