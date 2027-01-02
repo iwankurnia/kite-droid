@@ -593,6 +593,9 @@ class Generator:
         if script:
             needs = self.files([script], module, system)
             flags.append(f"-Wl,--version-script,{needs[0]}")
+        for script in self.files(parts.get("linker_scripts", []), module, system):
+            flags.append(f"-Wl,--script,{script}")
+            needs.append(script)
         line = [*(shlex.quote(flag) for flag in flags), *objects]
         if archives:
             line += ["-Wl,--whole-archive", *archives, "-Wl,--no-whole-archive"]

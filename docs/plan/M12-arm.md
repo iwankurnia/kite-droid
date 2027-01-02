@@ -3,7 +3,7 @@
 Apps that contain ARM code only, through a translator: only the app's own native code is translated, never Android itself.
 
 ## M12.1 Building the translator ourselves
-Status: open
+Status: done
 Needs: M7.3
 Model: Opus
 Proof: scripts/fw.sh, over/public.libraries.txt, App.java (`LIBS`)

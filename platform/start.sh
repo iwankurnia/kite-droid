@@ -49,7 +49,10 @@ export ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
 # The runtime looks for the translator by name alone. Only an app that needs it gets it: it takes memory.
 if [ -n "${KD_TRANSLATOR:-}" ]; then
     export LD_LIBRARY_PATH="$KD_TRANSLATOR/lib64"
-    set -- -XX:NativeBridge=libberberis_arm64.so -Dkitedroid.translated=arm64-v8a /system/bin "$@"
+    # Android keeps the translator for apps that its launcher starts. One started like ours unloads it
+    # again, unless the second option is there.
+    set -- -XX:NativeBridge=libberberis_arm64.so -Xforce-nb-testing -Dkitedroid.translated=arm64-v8a \
+        /system/bin "$@"
 else
     set -- /system/bin "$@"
 fi
