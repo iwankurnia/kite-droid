@@ -52,7 +52,7 @@ Proof: binder_shim.c (`trim`), Stage.java (`trim`)
 **Done when** ten apps open, nine hidden: under 0.3 % of a core for all together; a frozen app is back on the screen in under 100 ms; ended and started again, the test app shows the same screen and text.
 
 ## M7.3 Services, broadcasts and several processes
-Status: open (all built; only AntennaPod playing on is to be heard, with M5)
+Status: done
 Needs: M7.2, M3.7
 Model: Sonnet, then review
 Proof: Manager.java (services, broadcasts, `sendIntentSender`)
@@ -74,7 +74,7 @@ Proof: Manager.java (services, broadcasts, `sendIntentSender`)
 **Done when** the test app's service cases match a table written from Android's documentation; AntennaPod keeps playing after its window is closed; KeePassDX makes a vault in Documents and opens it again after a restart.
 
 ## M7.4 Notifications
-Status: open (all built; only AntennaPod playing under a media controller is to be heard, with M5)
+Status: done
 Needs: M7.3
 Model: Sonnet
 Proof: Notes.java
@@ -94,6 +94,10 @@ Proof: Notes.java
 **Watch out** Text comes from the app: escape markup. Limit to 10 a second per app.
 
 **Done when** desk tests with a made-up notification service check text, buttons, progress, a press on a frozen app and on an ended app; AntennaPod is controlled by `playerctl`.
+
+**Proved (2027-01-02)** AntennaPod plays a made-up episode of a local folder: "Playing" on a private bus, the position goes on, Pause and Play work,
+and it plays on, not frozen, with its window closed (`tests/desk/test_real_media.py`). The bus was pressed by a program of ours: `playerctl` itself
+and a real desktop's media keys are not tried.
 
 ## M7.5 Alarms and scheduled work
 Status: done

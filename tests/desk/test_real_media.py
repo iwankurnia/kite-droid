@@ -17,8 +17,9 @@ from desk import RENDER_NODE, SCREEN, Desk
 from person import Person
 from test_app_window import ROOT, known_apps
 from test_film import RECORD_RATE, beeps, record
-from test_launch import Home, pytestmark  # noqa: F401
-from test_life import kite
+from test_launch import Home, app_ids, box_processes, pytestmark  # noqa: F401
+from test_life import kite, state
+from test_media import client, players
 
 sys.path.insert(0, str(ROOT / "tests/apps"))
 import fetch
@@ -192,3 +193,77 @@ def test_a_gallery_plays_a_film_with_picture_and_sound(real):
     real.you.find_text("flash.mp4", 30)
     # The play button in the middle of the picture.
     apart(real, *flashes_and_beeps(real, lambda: real.you.press(180, 320, still=False)))
+
+
+def window_of(real, app_id: str) -> dict:
+    tree = [json.loads(real.desk.run(["swaymsg", "-t", "get_tree"]))]
+    while tree:
+        node = tree.pop()
+        tree += node.get("nodes", []) + node.get("floating_nodes", [])
+        if node.get("app_id") == app_id:
+            return node["rect"]
+    raise LookupError(f"no window of {app_id}")
+
+
+def add_local_folder(real, folder: str) -> None:
+    """In AntennaPod: the episodes of a folder of the person's, picked in the desktop's own file window."""
+    for word in ("More", "Add podcast", "Add local folder", folder):
+        real.you.press(*real.you.find_text(word, 30), still=False)
+        time.sleep(1)
+    # The desktop's window is wider than a phone's screen: its button to accept is off it at this scale.
+    real.desk.run(["swaymsg", "output", SCREEN, "scale", "1"])
+    time.sleep(1)
+    place = window_of(real, "xdg-desktop-portal-gtk")
+    real.you.press(place["x"] + place["width"] - 48, place["y"] + 23, still=False)
+    time.sleep(1)
+    real.desk.run(["swaymsg", "output", SCREEN, "scale", "2"])
+
+
+@pytest.mark.parametrize("real", ["AntennaPod"], indirect=True)
+def test_an_episode_plays_as_the_desktops_player_and_goes_on_with_its_window_closed(real):
+    """The last lines of M7.3 and M7.4."""
+    tapes = real.folder / "Documents/Tapes"
+    tapes.mkdir(parents=True)
+    shutil.copy2(FILMS / "long.mp3", tapes / "long.mp3")
+    real.start()
+    add_local_folder(real, "Tapes")
+    _, row = real.you.find_text("Long Kite Song", 30)
+    recorder, _, data = record(real.desk)
+    # The play button at the end of the episode's line.
+    real.you.press(324, row, still=False)
+    name = "org.mpris.MediaPlayer2.kitedroid.app_de_2edanoeh_2eantennapod"
+    within(20, lambda: players(real.desk) == [name], "its player on the bus")
+
+    def found() -> dict:
+        return json.loads(client(real.desk, "get", name))
+
+    def tone() -> bool:
+        loud, pitch = heard(data, max(0, len(data) // 2 - RECORD_RATE))
+        return loud > 1000 and abs(pitch - 440) < 5
+
+    def moves() -> bool:
+        before = found()["Position"]
+        time.sleep(1)
+        return found()["PlaybackStatus"] == "Playing" and found()["Position"] > before
+
+    within(20, moves, "Playing, with the position going on")
+    within(10, tone, "the episode's tone")
+    assert found()["Metadata"]["xesam:title"] == "Long Kite Song"
+
+    client(real.desk, "call", name, "Pause")
+    within(10, lambda: found()["PlaybackStatus"] == "Paused", "Paused")
+    within(10, lambda: heard(data, max(0, len(data) // 2 - RECORD_RATE))[0] < 50, "silence")
+    held = found()["Position"]
+    time.sleep(1)
+    assert found()["Position"] == held
+    client(real.desk, "call", name, "Play")
+    within(10, moves, "Playing again")
+
+    real.desk.run(["swaymsg", f'[app_id="kite-droid-{real.app}"] kill'])
+    within(10, lambda: not app_ids(real.desk), "the window to be gone")
+    # Longer than the half second in which a resting app is frozen, and than the ten seconds of being woken.
+    time.sleep(15)
+    assert moves() and tone(), found()["PlaybackStatus"]
+    states = [state(pid) for pid in box_processes(real.desk, real.app)]
+    assert states and "T" not in states, states
+    recorder.terminate()

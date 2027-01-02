@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M6.1 and M6.5 are built**; **M6.2 to M6.4 can begin**. M5 (sound and films) is built; its checks with real apps are still to do. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.5** (alarms and jobs) is built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M6.1 and M6.5 are built**; **M6.2 to M6.4 can begin**. M5 (sound and films) is built and tried with real apps: a game, Fossify Music, Gallery and AntennaPod play; VLC plays pictures but no sound ([media.md](media.md), "Known faults"). **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.5** (alarms and jobs) is built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 **M9.1a** (Google's SDK image) was tried: it works, and the comparison and licences are in [DECISIONS.md](DECISIONS.md), D1. It stays open for the owner's word on D1.
 
@@ -36,7 +36,7 @@
 - **No microphone** (M6.3: recordings are silent until then), **no camera or screen sharing** (M6).
 - A yes to camera or microphone opens nothing yet: the app holds the permission and finds no such service behind it.
 - Notifications were never shown by a real desktop's service: only a made-up one.
-- Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod and a local folder: title, artist, length and picture show, a seek from the bus moves it and Play makes it try again; it stays "Stopped" with no audio output. **M5 must show:** it goes "Playing", the position moves, Pause works, and it plays on with its window closed. It offers no next or previous.
+- Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod that now passes with sound (playing, pause, on with the window closed). It offers no next or previous.
 - AntennaPod installs a crypto provider of its own: its app record's signing keys may have the same fault as the web view's had (T145).
 - Alarms and jobs were never tried with a real systemd, a real sleep or a clock that is set, logind, UPower or NetworkManager. Not tried end to end: repeating and alarm-clock alarms, a job stopped because a condition went, an alarm waking a frozen app, uninstalling or clearing data with a plan. An alarm is lost where its app cannot be started then. A job that waits for the network or the charger keeps the helper running. `JobScheduler.enqueue` is not taken.
 - A final "no" can be undone only with `kite-droid settings camera on --app ID`; the settings window does not show refusals.
