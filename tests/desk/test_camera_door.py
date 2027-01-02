@@ -269,6 +269,8 @@ def test_what_cannot_be_is_refused(desk):
     ):
         assert viewer.open(**about)["error"] == error, about
         time.sleep(0.15)
+    # A new second: an app may only open so many in one.
+    time.sleep(1)
     for number in range(1, 4):
         assert viewer.open(number)["error"] == 0
         time.sleep(0.15)

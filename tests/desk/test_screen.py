@@ -21,28 +21,25 @@ sys.path.insert(0, str(ROOT / "host"))
 
 APP_FILE = ROOT / "build/tests/share.apk"
 APP = "org.kitedroid.share"
-# A window that changes its colour with every frame of the screen.
+# A window that changes its colour with every frame of the screen, and covers it all: the middle is looked at.
 MOVING = """
 import gi
 gi.require_version("Gtk", "4.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
-area, frames = Gtk.DrawingArea(), [0]
+frames = 0
 
-def draw(_, context, width, height):
-    context.set_source_rgb((frames[0] % 30) / 30, 0.5, 0.2)
-    context.paint()
-
-def tick(*_):
-    frames[0] += 1
-    area.queue_draw()
+def tick(window, _):
+    global frames
+    frames += 1
+    looks.load_from_data(f"window {{ background: rgb({frames * 8 % 256}, 120, 40); }}", -1)
     return True
 
-area.set_draw_func(draw)
-area.add_tick_callback(tick)
+Gtk.init()
+looks = Gtk.CssProvider()
+Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), looks, 800)
 window = Gtk.Window()
-window.set_child(area)
-# The middle of the screen is its own, so that is what is looked at.
+window.add_tick_callback(tick)
 window.fullscreen()
 window.present()
 GLib.MainLoop().run()
@@ -184,6 +181,6 @@ def test_a_moving_screen_gives_20_pictures_a_second(desk):
     taken = [one for one in taken if began <= one[2] < ended]
     rate, core = len(taken) / (ended - began), (after - before) / (ended - began)
     print(f"\n{rate:.1f} pictures a second, {core:.1%} of one core")
-    assert {corner for corner, _, _ in taken} == {"0,0,0"}
+    assert {corner for corner, _, _ in taken} == {"0,0,0"}, desk.log("moving")
     assert len({middle for _, middle, _ in taken}) > 5, "the pictures do not change"
     assert 20 <= rate <= 31 and core < 0.2

@@ -303,7 +303,7 @@ def running_app(**parts) -> daemon.Installed:
     app.shown, app.closing, app.failed, app.timers = True, False, False, {}
     app.helper, app.connection, app.answering = mock.Mock(), mock.Mock(), mock.Mock()
     app.window, app.after, app.stoppers = None, [], []
-    app.files = app.desktop = app.permissions = app.camera = app.sound = None
+    app.files = app.desktop = app.permissions = app.camera = app.sound = app.screen = None
     app.notices, app.sharing, app.monitor = [], None, None
     app.posted = {}
     app.player = app.media_posted = app.media_picture = None
