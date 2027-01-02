@@ -29,7 +29,7 @@ reading. It is a reading, not legal advice: say so to the owner. Nothing of the 
 **Done when** all tests have run on the image, each difference is explained, and D1 has the comparison and the owner's word.
 
 ## M9.1 The list of files we really need
-Status: open
+Status: done
 Needs: M9.1a
 Model: Sonnet
 Proof: scripts/setup.sh

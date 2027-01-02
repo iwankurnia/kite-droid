@@ -270,3 +270,5 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T205 Camera apps crash without `CamcorderProfile`'s native methods**, also those that only take photos. An empty list is taken well.
 - **T206 A native method of another shape in the image than in the jar is called with the wrong arguments** (T73): `Camera.setHasPreviewCallback` has three
   booleans in the image and two in the jar. `tools/native_calls.py` takes our class's shape where the name is the same: write the image's.
+- **T210 The files under `apex/` come out of the packages in `system/apex`,** which Android never opens at run time and `files.toml` does not list: whoever unpacks on a user's computer (M9.2) needs them once. The virtual machine module cannot be left out whole: its jar is on the boot class path.
+- **T211 A library loaded by name shows in no `DT_NEEDED`** (NDK ones in `public.libraries.txt`, the framework's `*_jni.so`), and a missing font or language shows only as wrong text: `tools/files_used.py` has a rule for each.

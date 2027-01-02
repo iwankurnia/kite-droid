@@ -8,6 +8,8 @@
 
 **M9.1a** (Google's SDK image) is done: all tests pass on it, and the owner kept D1 ([DECISIONS.md](DECISIONS.md)). Next is **M9.1**.
 
+**M9.1** (Android's files that we use): `platform/files.toml` names 2,232 files, 1,205 MB of the 2.2 GB unpacked; `files.tsv` gives each one's size, licence and source. `kd build` makes `cache/android-used` with those alone, and the tests run Android from it. A user's computer still fetches both images whole: 1,071 MB.
+
 ## What works
 
 - Closing a window puts the app to rest: it saves, is frozen, and comes back as it was; after 30 minutes or when memory is short it is ended and later starts where it was (`keeper.py`, `freezer.py`, `pressure.py`).
@@ -92,6 +94,8 @@ Everything was tried in containers, mostly on the hidden sway desktop. Organic M
 
 ## Working on it
 
+- A new build of Android, or a test that needs a file not listed: `tools/record_files.py build/files-used.txt -- tools/kd test …`, then `tools/files_used.py list build/files-used.txt`. Start from an empty `cache/prepared`, or the compiler's reads are missed. `tools/files_used.py check` names what the list lacks.
+
 - `tools/kd fetch`, `build`, `test [NAME]`; `test lint` before a full run. A full run has its parts side by side, six at a time, the longest first.
 - `tools/kd run APP.apk` uses `platform/start.sh`, without a box and without the helper, so it shows no web pages; `kd` keeps what it prepares in `cache/prepared/`. `tools/boxed.py ID CLASS` runs in the real box; `--refused FILE` lists refused system calls.
 - Desk tests that need Android are listed in `tools/kd` `WINDOW_TESTS`. Containers cannot name a computer: tests pass `boxed.for_a_container` as `change`.
@@ -172,3 +176,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M5.1 to M5.6, built on a branch of their own: native calls replaced ([redirect.md](redirect.md)), sound ([sound.md](sound.md)), decoding, files, `MediaPlayer`, the NDK's media interfaces, encoding and recording ([media.md](media.md)). H.264 at 1080p60 on the chip costs 0.014 s of a core for a second of film. Found on the way: an app's direct buffers are big-endian unless told; Android's `MediaPlayer` closes its stream at once; FFmpeg's VA-API needs each part named under `--disable-everything`; this chip's driver encodes with a fixed quality only. Not seen: VLC, Fossify Music and Gallery with these films; HLS in `MediaPlayer`; subtitles; encoders and muxer through the NDK.
 - **2027-01-02** M5.2 again, at the review: an app with a PipeWire connection of its own could record the speaker and raise its own rights, so the helper plays now and the app fills shared memory (T190).
 - **2027-01-02** M6.2: cameras ([camera.md](camera.md)). Recording from a chip-drawn window had never worked since M5.6 (T201); Intel's driver swaps a JPEG's colours (T203). Two ways to make the upload to the chip cheaper brought nothing: mapping its memory is the cost. T200 to T206. Seen on the way, M5's: `AudioSystem.listAudioPorts` and `AudioTrack.native_set_offload_end_of_stream` differ between jar and image; `SoundPool` refuses some Vorbis sounds of Open Camera ("Third header is not the setup header").
+- **2027-01-02** M9.1: recorded with inotify over the tests, the ten apps, real media and the camera (801 files opened); the rest by stated rules. The modules' `.apex` packages (516 MB) are never opened at run time, only unpacked once. T210, T211.

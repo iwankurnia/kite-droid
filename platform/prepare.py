@@ -24,7 +24,7 @@ ROOT = PLATFORM.parent
 BOOT = Path("/data/boot")
 LINKERCONFIG = Path("/linkerconfig")
 # What decides what is made: change one and it is made anew.
-SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py")
+SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py", "files.toml")
 # Android's libraries, for its tools while no linker configuration exists yet.
 LIBRARIES = "/apex/com.android.runtime/lib64/bionic:/apex/com.android.art/lib64:/system/lib64"
 ENVIRONMENT = {

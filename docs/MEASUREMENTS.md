@@ -314,3 +314,16 @@ all. Means of the twelve samples at the start and at the end of the last half ho
 **What only a real laptop can tell** (for the owner): the battery's drain with six apps in the background for two hours, against the same two
 hours with none; whether a real desktop says that a window is hidden (sway 1.10 does not, so the run told the helper itself); and what waking
 from sleep costs with the apps there.
+
+## Android's files (M9.1, build 17174557)
+
+| | MB |
+|---|---|
+| Both images as downloaded (`system` 827, `product` 244, packed) | 1,071 |
+| Both images on disk, until unpacked | 1,489 |
+| Unpacked tree, all of it (with 516 MB of module packages) | about 2,200 |
+| The listed files, which is what stays | 1,205 |
+
+Of the 1,205 MB: opened in the tests 920 (the web view and the fonts are most of it), module code no test opened 229, framework 29, settings and languages 12, libraries needed or loaded by name 12, the rest under 5.
+Trimming does not shrink the download: Google gives out the two images whole.
+

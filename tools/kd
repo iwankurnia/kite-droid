@@ -238,7 +238,10 @@ def drawing(root: Path, chip: bool = True) -> dict:
 
 
 def android_folders(root: Path) -> list[str]:
-    android = root / "cache/android"
+    # The files of platform/files.toml alone, once `kd build` has made that tree (M9.1).
+    android = root / "cache/android-used"
+    if not (android / "system").is_dir():
+        android = root / "cache/android"
     # What was unpacked before the web view was taken has no `product`; `kd fetch` makes it anew.
     parts = ["system", "apex", *(["product"] if (android / "product").is_dir() else [])]
     return [word for part in parts for word in ("--volume", f"{android}/{part}:/{part}:ro")]
@@ -489,6 +492,8 @@ def build(arguments: argparse.Namespace) -> int:
         " && python3 tests/apps/build.py"
         # -B: from scratch, like the Java. Android's files are dated 1970: make cannot see that one changed.
         " && make -B -j4 --no-print-directory -C runtime/native"
+        # cache/android-used: what the tests run Android from (M9.1).
+        " && python3 tools/files_used.py tree"
     )
     # The desktop's side is compiled against the oldest glibc we support, and then checked for it.
     desktop = f"gcc --version | head -n 1 > build/tools-bridge.txt && {BUILD_BRIDGE} -B"
