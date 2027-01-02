@@ -5,7 +5,9 @@ counted while unpacking."""
 import os
 import re
 import stat
+import struct
 import zipfile
+import zlib
 from pathlib import Path
 
 from .inspected import Part
@@ -22,6 +24,9 @@ LARGEST_LIST = 16 * 1024**2
 # Where that list is said to end: these four bytes, and its size 12 bytes on. The zip's comment, of up to
 # 65535 bytes, comes after it. The larger kind of zip has a mark of its own just before.
 END, END_LENGTH, LARGER_KIND = b"PK\5\6", 22, b"PK\6\7"
+
+# What Android reads. Of the others LZMA lets the file say how much memory it needs, up to 4 GiB.
+COMPRESSIONS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 
 BROKEN = "it is not a whole zip file: broken, cut off or not a package"
 
@@ -73,6 +78,8 @@ def check_entries(entries: list[zipfile.ZipInfo]) -> None:
             raise _refuse("a file in it has a name that leads out of it")
         if stat.S_ISLNK(entry.external_attr >> 16):
             raise _refuse("it holds a link")
+        if entry.compress_type not in COMPRESSIONS:
+            raise _refuse("it is packed in a way that Android does not know")
         if name in seen:
             raise _refuse("it holds two files of one name")
         seen.add(name)
@@ -103,7 +110,7 @@ def unpack(file: Path, into: Path, limit: int = UNPACKED) -> list[Path]:
                         if left < 0:
                             raise _refuse("it unpacks to more than an app may be")
                         target.write(piece)
-            except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError):
+            except (zipfile.BadZipFile, zlib.error, struct.error, ValueError, RuntimeError, EOFError):
                 raise _refuse(BROKEN) from None
     return files
 

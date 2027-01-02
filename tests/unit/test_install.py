@@ -347,6 +347,27 @@ def test_a_broken_zip_is_said_so(tmp_path, apps):
         put(tmp_path, apps, Box(part()), file=broken)
 
 
+def test_a_bundle_whose_packed_bytes_are_damaged_is_refused(tmp_path):
+    bundle = tmp_path / "a.apks"
+    with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as file:
+        file.writestr("base.apk", b"one and two and one and two")
+    raw = bytearray(bundle.read_bytes())
+    # The first packed byte: a kind of block that there is not.
+    raw[30 + len("base.apk")] = 0xFF
+    bundle.write_bytes(raw)
+    with pytest.raises(Problem, match="broken"):
+        bundles.unpack(bundle, tmp_path)
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_LZMA, zipfile.ZIP_BZIP2])
+def test_a_bundle_packed_as_android_does_not_know_is_refused(tmp_path, compression):
+    bundle = tmp_path / "a.apks"
+    with zipfile.ZipFile(bundle, "w", compression) as file:
+        file.writestr("base.apk", b"one")
+    with pytest.raises(Problem, match="Android does not know"):
+        bundles.unpack(bundle, tmp_path)
+
+
 def test_a_box_may_only_hand_over_what_was_asked_for(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
