@@ -69,7 +69,7 @@ Proof: sound.h (record part), scripts/door.py (`ASKS`)
 **Done when** a made-up 440 Hz source is recorded with the right pitch; without permission the app gets silence, as on Android; recording from the monitor is refused by a test that tries.
 
 ## M6.4 Sharing the screen
-Status: open
+Status: open (built, [screen.md](../screen.md); not shown: ScreenStream itself, and 20 right pictures a second from a moving screen under 20 % of a core)
 Needs: M6.1, M5.3
 Model: Sonnet, then review
 Proof: Screens.java, kite_view.c, scripts/door.py (`do_screen`, `end`, `stop_all`)

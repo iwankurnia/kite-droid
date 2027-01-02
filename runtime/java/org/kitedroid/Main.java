@@ -26,6 +26,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.kitedroid.camera.Cameras;
+import org.kitedroid.camera.Share;
 import org.kitedroid.link.Link;
 import org.kitedroid.media.Media;
 import org.kitedroid.link.Message;
@@ -177,7 +178,8 @@ public final class Main {
         Life.join(link, start.screens());
         States.join(link, start.app(), start.screens(), start.services());
         start.services().whenClaims(on -> link.send(
-                Message.event("service").with("on", on).with("microphone", start.services().microphone())));
+                Message.event("service").with("on", on).with("microphone", start.services().microphone())
+                        .with("screen", start.services().screen())));
         link.on("battery", about -> start.broadcasts().fromSystem(
                 Broadcasts.battery(about.optInt("level", 100), about.optBoolean("charging", true)), true));
         link.on("network", about -> {
@@ -188,6 +190,7 @@ public final class Main {
         start.files().join(link);
         Media.join(link);
         Cameras.join(link);
+        Share.join(link);
         link.on("open", about -> {
             Intent intent = start.files().opened(about);
             if (intent != null) {

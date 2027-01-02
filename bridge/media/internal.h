@@ -34,6 +34,7 @@ struct kd_draw {
     int x, y, across, down;
     int turn, mirrored;
     int width, height;
+    int side, edge;  // black at the left and right, and at the top and bottom
     const int64_t *buffer;  // NULL: `surface`
     VASurfaceID surface;
     int yuv;

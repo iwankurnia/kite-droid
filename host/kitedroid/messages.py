@@ -193,6 +193,15 @@ class CameraRequest(Message):
 
 
 @dataclass
+class ScreenRequest(Message):
+    """The app wants to share the screen (docs/screen.md): "start" asks the person for the socket, "show"
+    says that pictures are to come now."""
+
+    id: int
+    do: str
+
+
+@dataclass
 class SoundRequest(Message):
     """The app wants the socket on which it asks for streams (docs/sound.md)."""
 
@@ -315,10 +324,11 @@ class Saved(Message):
 @dataclass
 class ForegroundService(Message):
     """The app says that a service of its must go on, or none any more: a claim (life_rules.py). `microphone`
-    says that one of them is for the microphone."""
+    says that one of them is for the microphone, `screen` that one is for sharing the screen."""
 
     on: bool
     microphone: bool = False
+    screen: bool = False
 
 
 @dataclass
@@ -641,7 +651,10 @@ def _service(about: dict, files: list[int]) -> ForegroundService:
     microphone = about.get("microphone", False)
     if type(microphone) is not bool:
         raise BadMessage("microphone is not true or false")
-    return ForegroundService(on, microphone)
+    screen = about.get("screen", False)
+    if type(screen) is not bool:
+        raise BadMessage("screen is not true or false")
+    return ForegroundService(on, microphone, screen)
 
 
 def _empty(about: dict, files: list[int]) -> NoScreens:
@@ -852,6 +865,8 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             return ChildRequest(number)
         if do == "camera":
             return CameraRequest(number)
+        if do == "screen":
+            return ScreenRequest(number, _one_of(about, "what", ("start", "show")))
         if do == "sound":
             return SoundRequest(number)
         if do in OUTWARD:

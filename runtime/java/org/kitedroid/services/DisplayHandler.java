@@ -2,10 +2,20 @@ package org.kitedroid.services;
 
 import android.content.res.Configuration;
 import android.hardware.display.IDisplayManager;
+import android.hardware.display.IVirtualDisplayCallback;
+import android.hardware.display.VirtualDisplayConfig;
 import android.hardware.display.WifiDisplayStatus;
+import android.media.projection.IMediaProjection;
+import android.os.IBinder;
+import android.os.RemoteException;
+import android.util.Log;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.view.Surface;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import org.kitedroid.camera.Share;
 import org.kitedroid.screens.ScreenStack;
 
 /** One screen, at its real density in real pixels (T16). Without it there is no window, or one of no size. */
@@ -20,10 +30,83 @@ final class DisplayHandler extends Handler {
     private static final long DEADLINE = 5_000_000;
 
     private final AppHolder app;
+    private final Projections projections;
+    /** The displays that shares of the screen are drawn into, by the app's word for each. */
+    private final Map<IBinder, Virtual> shared = new HashMap<>();
+    private int lastDisplay = Display.DEFAULT_DISPLAY;
 
-    DisplayHandler(AppHolder app) {
+    private static final class Virtual {
+        int id;
+        int width;
+        int height;
+        int density;
+        String name;
+        Share share;
+    }
+
+    DisplayHandler(AppHolder app, Projections projections) {
         super(IDisplayManager.class);
         this.app = app;
+        this.projections = projections;
+    }
+
+    /** Only a share of the screen gets a display of its own. */
+    synchronized int createVirtualDisplay(VirtualDisplayConfig config, IVirtualDisplayCallback callback,
+            IMediaProjection projection, String packageName) {
+        Projection held = projections.of(projection);
+        if (held == null) {
+            throw new SecurityException("only a share of the screen gets a display of its own");
+        }
+        Virtual display = new Virtual();
+        display.share = held.display(() -> stopped(callback));
+        display.id = ++lastDisplay;
+        display.width = config.getWidth();
+        display.height = config.getHeight();
+        display.density = config.getDensityDpi();
+        display.name = config.getName();
+        shared.put(callback.asBinder(), display);
+        display.share.into(config.getSurface(), display.width, display.height);
+        return display.id;
+    }
+
+    synchronized void setVirtualDisplaySurface(IVirtualDisplayCallback callback, Surface surface) {
+        Virtual display = shared.get(callback.asBinder());
+        if (display != null) {
+            display.share.to(surface);
+        }
+    }
+
+    synchronized void resizeVirtualDisplay(IVirtualDisplayCallback callback, int width, int height,
+            int density) {
+        Virtual display = shared.get(callback.asBinder());
+        if (display != null) {
+            display.width = width;
+            display.height = height;
+            display.density = density;
+            display.share.resize(width, height);
+        }
+    }
+
+    synchronized void releaseVirtualDisplay(IVirtualDisplayCallback callback) {
+        Virtual display = shared.remove(callback.asBinder());
+        if (display != null) {
+            display.share.into(null, 0, 0);
+        }
+    }
+
+    private void stopped(IVirtualDisplayCallback callback) {
+        synchronized (this) {
+            shared.remove(callback.asBinder());
+        }
+        try {
+            callback.onStopped();
+        } catch (RemoteException error) {
+            Log.w("kite-droid", "the app did not hear that its display is gone", error);
+        }
+    }
+
+    private synchronized Virtual virtual(int id) {
+        return shared.values().stream().filter(one -> one.id == id).findFirst().orElse(null);
     }
 
     int[] getDisplayIds() {
@@ -36,7 +119,8 @@ final class DisplayHandler extends Handler {
     }
 
     DisplayInfo getDisplayInfo(int id) {
-        if (id != Display.DEFAULT_DISPLAY) {
+        Virtual virtual = id == Display.DEFAULT_DISPLAY ? null : virtual(id);
+        if (id != Display.DEFAULT_DISPLAY && virtual == null) {
             return null;
         }
         int width = WIDTH;
@@ -49,12 +133,17 @@ final class DisplayHandler extends Handler {
             height = now.windowConfiguration.getBounds().height();
             density = now.densityDpi;
         }
+        if (virtual != null) {
+            width = virtual.width;
+            height = virtual.height;
+            density = virtual.density;
+        }
         DisplayInfo info = new DisplayInfo();
-        info.displayId = Display.DEFAULT_DISPLAY;
-        info.type = Display.TYPE_INTERNAL;
+        info.displayId = id;
+        info.type = virtual == null ? Display.TYPE_INTERNAL : Display.TYPE_VIRTUAL;
         info.state = Display.STATE_ON;
-        info.name = "kite-droid screen";
-        info.uniqueId = "kite-droid:0";
+        info.name = virtual == null ? "kite-droid screen" : virtual.name;
+        info.uniqueId = "kite-droid:" + id;
         info.logicalWidth = info.appWidth = width;
         info.logicalHeight = info.appHeight = height;
         info.smallestNominalAppWidth = info.largestNominalAppWidth = width;

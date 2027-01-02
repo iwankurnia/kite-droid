@@ -61,6 +61,7 @@ public final class Registry {
     private DrawingProcesses drawing;
     private SharedFiles files;
     private ServiceRunner runner;
+    private Projections projections;
     private Broadcasts broadcasts;
     private Notifications notifications;
     private MediaSessions media;
@@ -102,6 +103,7 @@ public final class Registry {
         DrawingProcesses drawing = new DrawingProcesses();
         SharedFiles files = new SharedFiles();
         ServiceRunner runner = new ServiceRunner(app);
+        Projections projections = new Projections(runner::screen, own -> made.get().object(own));
         Broadcasts broadcasts = new Broadcasts(app);
         ActivityHandler activity = new ActivityHandler(app, drawing, files, runner, broadcasts);
         Notifications notifications = new Notifications(app, activity.pending);
@@ -124,7 +126,7 @@ public final class Registry {
                 new ContentHandler(),
                 new TaskHandler(app),
                 new ClientHandler(app),
-                new DisplayHandler(app),
+                new DisplayHandler(app, projections),
                 new InputHandler(windows),
                 new LocaleHandler(LocaleList.getDefault()),
                 new UsersHandler(),
@@ -147,6 +149,7 @@ public final class Registry {
         registry.drawing = drawing;
         registry.files = files;
         registry.runner = runner;
+        registry.projections = projections;
         registry.broadcasts = broadcasts;
         registry.notifications = notifications;
         registry.media = media;
@@ -221,6 +224,9 @@ public final class Registry {
     /** And the activity task services move these, and the windows follow them. */
     public void shown(ScreenStack screens) {
         app.hold(screens);
+        if (projections != null) {
+            screens.sharing(projections::consent);
+        }
         if (files != null) {
             screens.elsewhere(files.pickers());
         }

@@ -50,6 +50,11 @@ default=gtk
 org.freedesktop.impl.portal.ScreenCast=wlr
 org.freedesktop.impl.portal.Screenshot=wlr
 """
+# The test's own screen, without the chooser that would want a click.
+SCREENCAST = """[screencast]
+output_name={screen}
+chooser_type=none
+"""
 # A still picture is how a test knows the desktop has finished: nothing may blink. GTK asks the portal for
 # these, and the portal asks GSettings; a settings.ini of GTK's own would not be looked at.
 DESKTOP_SETTINGS = """[org/gnome/desktop/interface]
@@ -165,6 +170,7 @@ class Desk:
             ),
             config / "pipewire/pipewire.conf.d/silent.conf": SILENT_SPEAKER,
             config / "xdg-desktop-portal/portals.conf": PORTALS,
+            config / "xdg-desktop-portal-wlr/config": SCREENCAST.format(screen=SCREEN),
             config / "glib-2.0/settings/keyfile": DESKTOP_SETTINGS,
         }
         for path, content in files.items():

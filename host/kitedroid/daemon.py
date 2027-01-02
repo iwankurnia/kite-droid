@@ -82,6 +82,7 @@ from .desktop_entry import Menu
 from .door import camera, media, opening
 from .door.camera import Camera
 from .door.files import OWN, Chooser, Files, Pick
+from .door.screen import Screen
 from .door.sound import Sound
 from .door.store import Store
 from .door.trash import Wastebasket
@@ -110,6 +111,7 @@ from .messages import (
     Present,
     Ready,
     Saved,
+    ScreenRequest,
     SoundRequest,
     UnknownRequest,
     Unnotify,
@@ -244,8 +246,9 @@ def _pressed(message: dict) -> bool:
 class App:
     """One app's socket, connection and window."""
 
-    # Closed by the person; frozen; has a service for the microphone. Only an installed app's ever change.
-    away = frozen = mic_claim = False
+    # Closed by the person; frozen; has a service for the microphone or the screen. Of an app that
+    # is not installed only the last changes, if ever.
+    away = frozen = mic_claim = screen_claim = False
 
     def __init__(self, path: str, app_id: str, title: str, theme: Theme, gone: Callable) -> None:
         self.theme = theme
@@ -256,6 +259,7 @@ class App:
         self.files: Files | None = None
         self.sound: Sound | None = None
         self.camera: Camera | None = None
+        self.screen: Screen | None = None
         self.desktop: Generic | None = None
         self.permissions: permissions.Permissions | None = None
         self.monitor: Gio.FileMonitor | None = None
@@ -348,6 +352,8 @@ class App:
             self.camera.look()
         if self.sound:
             self.sound.look()
+        if self.screen:
+            self.screen.look()
         if not self.monitor:
             return
         try:
@@ -509,6 +515,9 @@ class App:
         return False
 
     def close_files(self) -> None:
+        if self.screen:
+            self.screen.close()
+            self.screen.portal.close()
         if self.camera:
             self.camera.close()
         if self.sound:
@@ -533,6 +542,86 @@ class App:
     def open_camera(self, library: Path) -> None:
         """The door to the desktop's cameras, for this app alone (docs/camera.md)."""
         self.camera = Camera(library, self.app_id, self.title, self._may_film, self.films)
+
+    def open_screen(self, library: Path) -> None:
+        """The door to sharing the screen, for this app alone (docs/screen.md)."""
+        self.screen = Screen(
+            library,
+            self.app_id,
+            self.title,
+            Portal(self.app_id),
+            self._export,
+            self._may_share,
+            self._ask_screen,
+            self._screen_sign,
+            self.shares,
+        )
+
+    def _export(self, then: Callable[[str, Callable[[], None]], None]) -> None:
+        if self.window:
+            self.window.export(then)
+        else:
+            then("", lambda: None)
+
+    def _may_share(self) -> bool:
+        """A frozen app gets no picture, and one whose window is closed only as for the microphone."""
+        return not (self.frozen or (self.away and not (self.screen_claim and self._may_background())))
+
+    def _ask_screen(self, said: Callable[[bool], None]) -> Callable[[], None]:
+        """Ours, by the app's name, before the desktop's: some of those ask nothing (T27). Never kept."""
+        label = life.clean(self.title, 1)
+        notice: list[life.Notice] = []
+
+        def answer(yes: bool) -> None:
+            notice[0].destroy()
+            said(yes)
+
+        notice.append(
+            life.Notice(
+                self.app_id,
+                f"Let {label} see your screen?",
+                "It sees everything on what you pick next, also other windows and notifications, "
+                "until you or the app stop it.",
+                [("Don\u2019t share", lambda: answer(False)), ("Share screen", lambda: answer(True))],
+                lambda: answer(False),
+                focus="Don\u2019t share",
+                wait=ASK_WAIT_MS,
+            )
+        )
+        return notice[0].destroy
+
+    def _screen_sign(self, stop: Callable[[], None]) -> Callable[[], None]:
+        """A window of ours for as long as the screen is shared: the desktop may have no sign of its own."""
+        label = life.clean(self.title, 1)
+        notice = life.Notice(
+            self.app_id,
+            f"{label} is sharing your screen",
+            "Other windows and notifications can be seen.",
+            [("Stop", stop)],
+            stop,
+        )
+        return notice.destroy
+
+    def shares(self, on: bool) -> None:
+        """The screen has begun or stopped to be shared."""
+
+    def _screen_service(self, on: bool) -> None:
+        """The app has, or has no more, a foreground service for sharing the screen; without it the share is
+        over."""
+        had, self.screen_claim = self.screen_claim, on
+        if had and not on and self.screen:
+            self.screen.stop()
+
+    def _screen_request(self, request: ScreenRequest) -> None:
+        screen = self.screen
+        if not screen:
+            self._reply({"id": request.id, "ok": False, "why": "the screen cannot be shared here"}, None)
+        elif request.do == "start":
+            screen.start(lambda answer, file: self._reply({"id": request.id, **answer}, file))
+        else:
+            # Only with a foreground service for it, as on Android, and then the helper lets pictures through.
+            ok = self.screen_claim and screen.show()
+            self._reply({"id": request.id, "ok": ok, "why": "" if ok else "the screen is not shared"}, None)
 
     def _may_film(self) -> bool:
         try:
@@ -566,6 +655,8 @@ class App:
             self.camera.show(not (self.away or self.frozen))
         if self.sound:
             self.sound.look()
+        if self.screen:
+            self.screen.look()
 
     def films(self, on: bool) -> None:
         """The app has begun or stopped to film, as the desktop's side sees it."""
@@ -656,6 +747,8 @@ class App:
                 self._reply({"id": message.id, **answer}, connection)
             else:
                 self._reply({"id": message.id, "ok": False, "why": "no sound here", "errno": 0}, None)
+        elif isinstance(message, ScreenRequest):
+            self._screen_request(message)
         elif isinstance(message, CameraRequest):
             if self.camera:
                 answer, connection = self.camera.connection()
@@ -670,7 +763,10 @@ class App:
             else:
                 message.close()
                 self._reply({"id": message.id, "ok": False, "why": "no files here"}, None)
-        elif isinstance(message, (ForegroundService, Media, NoScreens, Notify, Unnotify, *PLANS)):
+        elif isinstance(message, ForegroundService):
+            # Such an app has no life of its own, but a share of the screen still needs its service.
+            self._screen_service(message.screen)
+        elif isinstance(message, (Media, NoScreens, Notify, Unnotify, *PLANS)):
             # Only an installed app has a life of its own, notifications, a player and alarms (`Installed`).
             message.close()
         elif isinstance(message, UnknownRequest):
@@ -765,7 +861,7 @@ class Installed(App):
     # Told to leave its screens; ended with its window kept.
     left = resting = False
     # What the app last said of its foreground services.
-    claims = filming = hearing = False
+    claims = filming = hearing = sharing = False
     # Started without a window (at login); `away` until the person opens it.
     background = False
 
@@ -859,6 +955,7 @@ class Installed(App):
                 self.open_sound(helper.sound)
                 self.open_camera(helper.camera)
                 self.camera.show(not background)
+                self.open_screen(helper.camera)
                 self.edits = list(info.get("edits", []))
                 if window:
                     self.window = self._take_over(window, token)
@@ -1091,11 +1188,19 @@ class Installed(App):
 
     def films(self, on: bool) -> None:
         self.filming = on
-        self.helper.keeper.tell("recording", self.app, on or self.hearing)
+        self._tell_recording()
 
     def hears(self, on: bool) -> None:
         self.hearing = on
-        self.helper.keeper.tell("recording", self.app, on or self.filming)
+        self._tell_recording()
+
+    def shares(self, on: bool) -> None:
+        self.sharing = on
+        self._tell_recording()
+
+    def _tell_recording(self) -> None:
+        on = self.filming or self.hearing or self.sharing
+        self.helper.keeper.tell("recording", self.app, on)
 
     def reviewed(self) -> None:
         try:
@@ -1422,6 +1527,7 @@ class Installed(App):
             self.plan_said(message)
         elif isinstance(message, ForegroundService):
             self.claims, self.mic_claim = message.on, message.microphone
+            self._screen_service(message.screen)
             self.senses()
             if self.shown:
                 self.helper.keeper.tell("claims", self.app, message.on)
@@ -1795,7 +1901,9 @@ class Installed(App):
             self._look_at_posted()
         # A service's notification goes with its service; the others stay, as on Android.
         self._no_player()
-        self.claims = self.mic_claim = False
+        self.claims = self.mic_claim = self.screen_claim = False
+        if self.screen:
+            self.screen.stop()
         self.tell_unseen()
         self.helper.notes.cancel_all(self.app, lambda note: note.service)
         self.held_notes.clear()
@@ -2616,6 +2724,7 @@ def main() -> int:
         built = Path(__file__).resolve().parents[2] / "build/bridge"
         app.open_sound(built / "libkd_speaker.so")
         app.open_camera(built / "libkd_view.so")
+        app.open_screen(built / "libkd_view.so")
         apps.add(app)
     print("kite-droidd: listening", flush=True)
     loop.run()

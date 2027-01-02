@@ -88,6 +88,7 @@ public final class ServiceRunner {
     private Runnable emptied = () -> {};
     private boolean claims;
     private boolean hears;
+    private boolean shares;
 
     ServiceRunner(AppHolder app) {
         this.app = app;
@@ -360,13 +361,21 @@ public final class ServiceRunner {
         return hears;
     }
 
+    /** Whether a service that must go on is one for sharing the screen. */
+    public synchronized boolean screen() {
+        return shares;
+    }
+
     private void tellClaims() {
         boolean now = services.values().stream().anyMatch(one -> one.foreground);
         boolean microphone = services.values().stream().anyMatch(
                 one -> one.foreground && (one.type & ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0);
-        if (now != claims || microphone != hears) {
+        boolean screen = services.values().stream().anyMatch(one -> one.foreground
+                && (one.type & ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) != 0);
+        if (now != claims || microphone != hears || screen != shares) {
             claims = now;
             hears = microphone;
+            shares = screen;
             claimed.accept(now);
         }
     }

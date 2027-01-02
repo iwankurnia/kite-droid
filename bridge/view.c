@@ -1,6 +1,6 @@
-// The desktop's side of cameras, in the helper: it films and copies each picture into memory that it shares
-// with the app (docs/camera.md). An app never gets a connection to PipeWire: no permission of PipeWire's
-// makes one safe (T190).
+// The desktop's side of cameras and of a shared screen, in the helper: it takes each picture and copies it
+// into memory that it shares with the app (docs/camera.md, docs/screen.md). An app never gets a connection to
+// PipeWire: no permission of PipeWire's makes one safe (T190).
 //
 // All of it runs on one thread of PipeWire's, also what the helper's main thread calls.
 // Whatever an app says is checked here, and nothing of what it may write is read: its memory is read-only.
@@ -30,6 +30,10 @@
 #define MOST_WAYS 128
 // An app that has all places and returns none for this long has stopped looking: its camera is closed.
 #define LOOKS_AWAY_NS 800000000ll
+// The most pictures a second that a shared screen is asked for.
+#define SCREEN_RATE 30
+// The least time between two pictures of a screen: a desktop need not keep to the rate that it was asked for.
+#define SCREEN_INTERVAL_NS (1000000000ll / SCREEN_RATE)
 
 // One way a camera can film.
 struct way {
@@ -64,6 +68,10 @@ struct stream {
     int64_t place_size, whole;
     unsigned taken;  // a bit for each place that the app has
     int64_t returned_ns;
+    // A screen's picture that came too soon after the last one, and the timer that sends it.
+    struct pw_buffer *held;
+    struct spa_source *later;
+    int64_t sent_ns;
     int over;  // it ended by itself: closed outside of its own callback
 };
 
@@ -72,6 +80,13 @@ struct app {
     int socket, allowed, told, full, tell;
     struct spa_source *source;
     char *id, *name;
+    // A share of the screen has a connection to PipeWire of its own, which the desktop's portal gave for it
+    // alone, and in it the node that the person picked. An app's cameras have neither.
+    int screen, over, pipewire;
+    uint32_t node;
+    struct pw_core *own;
+    struct pw_registry *own_registry;
+    struct spa_hook own_hook, own_registry_hook;
     struct stream *streams[MOST_STREAMS];
     int64_t bytes;
     time_t second;
@@ -137,6 +152,7 @@ static void tell_helper(struct app *app) {
 
 static void tell_cameras(struct app *app) {
     int count = 0;
+    if (app->screen) return;
     for (int i = 0; i < MOST_CAMERAS; i++) {
         const struct camera *c = &cameras[i];
         struct view_told told = {.what = TOLD_CAMERA, .camera = i, .facing = c->facing};
@@ -166,7 +182,13 @@ static void tell_cameras(struct app *app) {
 
 static void close_stream(struct app *app, int at, int error) {
     struct stream *s = app->streams[at];
-    if (s->stream) pw_stream_destroy(s->stream);
+    if (s->later) pw_loop_destroy_source(loop, s->later);
+    s->held = NULL;
+    if (s->stream) {
+        // Destroying it says "unconnected", which is not news here, and would end a whole share of a screen.
+        spa_hook_remove(&s->hook);
+        pw_stream_destroy(s->stream);
+    }
     if (s->memory) munmap(s->memory, (size_t)s->whole);
     app->bytes -= s->whole;
     app->streams[at] = NULL;
@@ -239,15 +261,9 @@ static int64_t copy_picture(const struct stream *s, uint8_t *into, const struct 
     return copy_part(into, line[0], &d[0], offset, from, bytes, h) ? size : 0;
 }
 
-static void on_process(void *data) {
-    struct stream *s = data;
-    struct pw_buffer *b = NULL, *next;
-    // Only the newest counts.
-    while ((next = pw_stream_dequeue_buffer(s->stream))) {
-        if (b) pw_stream_queue_buffer(s->stream, b);
-        b = next;
-    }
-    if (!b) return;
+static int shared_memory(struct stream *s);
+
+static void send_picture(struct stream *s, struct pw_buffer *b) {
     if (s->ready && !s->over) {
         int place = 0;
         while (place < VIEW_PLACES && s->taken & 1u << place) place++;
@@ -264,15 +280,101 @@ static void on_process(void *data) {
     pw_stream_queue_buffer(s->stream, b);
 }
 
+// The time of a screen's picture that was held back has come.
+static void on_later(void *data, uint64_t expirations) {
+    struct stream *s = data;
+    struct pw_buffer *b = s->held;
+    (void)expirations;
+    if (!b) return;
+    s->held = NULL;
+    s->sent_ns = now_ns();
+    send_picture(s, b);
+}
+
+static void on_process(void *data) {
+    struct stream *s = data;
+    struct pw_buffer *b = NULL, *next;
+    // Only the newest counts.
+    while ((next = pw_stream_dequeue_buffer(s->stream))) {
+        if (b) pw_stream_queue_buffer(s->stream, b);
+        b = next;
+    }
+    if (!b) return;
+    if (s->app->screen) {
+        int64_t wait = s->sent_ns + SCREEN_INTERVAL_NS - now_ns();
+        if (s->held) pw_stream_queue_buffer(s->stream, s->held);
+        s->held = NULL;
+        // Too soon: held until its time, never dropped, as it may be the last for long.
+        if (wait > 0) {
+            struct timespec after = {0, (long)wait};
+            s->held = b;
+            pw_loop_update_timer(loop, s->later, &after, NULL, false);
+            return;
+        }
+        s->sent_ns = now_ns();
+    }
+    send_picture(s, b);
+}
+
+static void on_remove_buffer(void *data, struct pw_buffer *b) {
+    struct stream *s = data;
+    if (s->held == b) s->held = NULL;
+}
+
 static void on_state(void *data, enum pw_stream_state old, enum pw_stream_state state, const char *error) {
     struct stream *s = data;
     (void)old;
     if (state == PW_STREAM_STATE_ERROR) {
-        fprintf(stderr, "kite-droidd: %s: no camera: %s\n", s->app->id, error ? error : "?");
+        fprintf(stderr, "kite-droidd: %s: no %s: %s\n", s->app->id, s->app->screen ? "screen" : "camera",
+                error ? error : "?");
         end_later(s, EBUSY);
     } else if (state == PW_STREAM_STATE_UNCONNECTED) {
         end_later(s, ENODEV);
+    } else {
+        return;
     }
+    // What the person picked gives no pictures any more: the share is over.
+    s->app->over |= s->app->screen;
+}
+
+// A screen's size is known only now, and changes when a shared window does: new memory, and word of it.
+static void screen_sized(struct stream *s, const struct spa_video_info_raw *info) {
+    enum view_format format = info->format == SPA_VIDEO_FORMAT_BGRx || info->format == SPA_VIDEO_FORMAT_BGRA
+                                  ? VIEW_BGRX
+                              : info->format == SPA_VIDEO_FORMAT_RGBx || info->format == SPA_VIDEO_FORMAT_RGBA
+                                  ? VIEW_RGBX
+                                  : VIEW_NONE;
+    int64_t at[3];
+    int line[3], file;
+    int width = (int)info->size.width, height = (int)info->size.height;
+    int64_t place = (view_layout(format, width, height, at, line) + 4095) & ~4095ll;
+    s->full_range = 1;
+    if (s->memory && format == s->way.format && width == s->way.width && height == s->way.height) return;
+    if (s->memory) munmap(s->memory, (size_t)s->whole);
+    s->app->bytes -= s->whole;
+    s->memory = NULL;
+    s->whole = 0;
+    s->taken = 0;
+    if (!place || s->app->bytes + place * VIEW_PLACES > MOST_BYTES_OF_APP) {
+        end_later(s, ENOMEM);
+        return;
+    }
+    s->way = (struct way){.format = format, .width = width, .height = height};
+    s->width = width;
+    s->height = height;
+    s->place_size = place;
+    s->whole = place * VIEW_PLACES;
+    s->app->bytes += s->whole;
+    file = shared_memory(s);
+    if (file < 0) {
+        end_later(s, -file);
+        return;
+    }
+    must_say(s->app,
+             &(struct view_told){.what = TOLD_OPEN, .stream = s->number, .width = width, .height = height,
+                                 .format = (int32_t)format, .count = VIEW_PLACES, .size = place},
+             file);
+    close(file);
 }
 
 static void on_param(void *data, uint32_t id, const struct spa_pod *param) {
@@ -284,7 +386,12 @@ static void on_param(void *data, uint32_t id, const struct spa_pod *param) {
     if (id != SPA_PARAM_Format || !param) return;
     s->ready = 0;
     if (spa_format_parse(param, &type, &subtype) < 0 || type != SPA_MEDIA_TYPE_video) return;
-    if (s->way.format == VIEW_MJPG) {
+    if (s->app->screen) {
+        struct spa_video_info_raw info = {0};
+        if (subtype != SPA_MEDIA_SUBTYPE_raw || spa_format_video_raw_parse(param, &info) < 0) return;
+        screen_sized(s, &info);
+        if (!s->memory || s->over) return;
+    } else if (s->way.format == VIEW_MJPG) {
         struct spa_video_info_mjpg info = {0};
         if (subtype != SPA_MEDIA_SUBTYPE_mjpg || spa_format_video_mjpg_parse(param, &info) < 0) return;
         s->width = (int)info.size.width;
@@ -299,7 +406,7 @@ static void on_param(void *data, uint32_t id, const struct spa_pod *param) {
         s->full_range = info.color_range == SPA_VIDEO_COLOR_RANGE_0_255;
         s->bt709 = info.color_matrix == SPA_VIDEO_COLOR_MATRIX_BT709;
     }
-    // The memory was made for this size, and the app was told it.
+    // A camera's memory was made for this size, and the app was told it.
     if (s->width != s->way.width || s->height != s->way.height) {
         end_later(s, EIO);
         return;
@@ -317,6 +424,7 @@ static const struct pw_stream_events stream_events = {
     .state_changed = on_state,
     .param_changed = on_param,
     .process = on_process,
+    .remove_buffer = on_remove_buffer,
 };
 
 // The way to film that costs least and gives the app what it asked for: the smallest pictures that are
@@ -375,6 +483,36 @@ static int connect_stream(struct stream *s, const struct camera *c) {
                              &format, 1);
 }
 
+// Any of the four ways a screen comes in memory, at any size, and only as often as it changes.
+static int connect_screen(struct stream *s) {
+    uint8_t room[1024];
+    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(room, sizeof room);
+    struct spa_rectangle usual = {1920, 1080}, least = {16, 16}, most = {VIEW_WIDEST, VIEW_WIDEST};
+    struct spa_fraction changes = {0, 1}, one = {1, 1}, rate = {SCREEN_RATE, 1}, fastest = {1000, 1};
+    const struct spa_pod *format = spa_pod_builder_add_object(
+        &b, SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat, SPA_FORMAT_mediaType,
+        SPA_POD_Id(SPA_MEDIA_TYPE_video), SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
+        SPA_FORMAT_VIDEO_format,
+        SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_RGBx,
+                               SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBA),
+        SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&usual, &least, &most),
+        SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&changes, &changes, &fastest),
+        SPA_FORMAT_VIDEO_maxFramerate,
+        SPA_POD_CHOICE_RANGE_Fraction(&rate, &one, &rate));
+    s->stream = pw_stream_new(
+        s->app->own, s->app->name,
+        pw_properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE,
+                          "Screen", PW_KEY_APP_NAME, s->app->name, PW_KEY_APP_ID, s->app->id,
+                          PW_KEY_NODE_NAME, s->app->id, PW_KEY_NODE_DESCRIPTION, s->app->name, NULL));
+    if (!s->stream) return -ENOMEM;
+    pw_stream_add_listener(s->stream, &s->hook, &stream_events, s);
+    // The node's number is the one the portal gave, in the connection it gave.
+    return pw_stream_connect(s->stream, PW_DIRECTION_INPUT, s->app->node,
+                             PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS |
+                                 PW_STREAM_FLAG_DONT_RECONNECT | PW_STREAM_FLAG_NO_CONVERT,
+                             &format, 1);
+}
+
 static int find(const struct app *app, uint32_t number) {
     for (int i = 0; i < MOST_STREAMS; i++) {
         if (app->streams[i] && app->streams[i]->number == number) return i;
@@ -412,6 +550,35 @@ static int open_stream(struct app *app, const struct view_asked *asked) {
     app->second = t.tv_sec;
     if (++app->opens > OPENS_A_SECOND) return -EAGAIN;
     if (!app->allowed) return -EACCES;
+    if (app->screen) {
+        // One picture of the screen at a time. Which screen is the person's pick, not the app's.
+        if (!asked->stream || app->streams[0]) return -EMFILE;
+        if (!app->own || app->over) return -ENODEV;
+        s = calloc(1, sizeof *s);
+        if (!s) return -ENOMEM;
+        s->app = app;
+        s->number = asked->stream;
+        s->returned_ns = now_ns();
+        app->streams[0] = s;
+        res = connect_screen(s);
+        if (res < 0) {
+            if (s->stream) pw_stream_destroy(s->stream);
+            app->streams[0] = NULL;
+            free(s);
+            return res;
+        }
+        s->later = pw_loop_add_timer(loop, on_later, s);
+        if (!s->later) {
+            spa_hook_remove(&s->hook);
+            pw_stream_destroy(s->stream);
+            app->streams[0] = NULL;
+            free(s);
+            return -ENOMEM;
+        }
+        // TOLD_OPEN follows when the size is known.
+        tell_helper(app);
+        return 0;
+    }
     while (free_at < MOST_STREAMS && app->streams[free_at]) free_at++;
     if (free_at == MOST_STREAMS) return -EMFILE;
     if (!asked->stream || find(app, asked->stream) >= 0 || asked->width < 1 || asked->height < 1 ||
@@ -671,7 +838,9 @@ static const struct pw_core_events core_events = {
 // PipeWire has ended, or no app is left that could ask: nothing of it stays connected.
 static void disconnect(void) {
     if (!core) return;
-    for (struct app *app = apps; app; app = app->next) close_all(app, ENODEV);
+    for (struct app *app = apps; app; app = app->next) {
+        if (!app->screen) close_all(app, ENODEV);
+    }
     for (int i = 0; i < MOST_CAMERAS; i++) {
         if (cameras[i].global) forget_camera(&cameras[i]);
     }
@@ -696,6 +865,58 @@ static void connect_core(void) {
     ask_for_the_end();
 }
 
+// --- shared screens ---
+
+static void on_share_error(void *data, uint32_t id, int seq, int res, const char *message) {
+    struct app *app = data;
+    (void)seq;
+    (void)message;
+    if (id == PW_ID_CORE && res == -EPIPE) {
+        app->over = 1;
+        pw_loop_signal_event(loop, sweeper);
+    }
+}
+
+static void on_share_global_gone(void *data, uint32_t id) {
+    struct app *app = data;
+    // T38: the desktop or the person ended the share at the other end.
+    if (id == app->node) {
+        app->over = 1;
+        pw_loop_signal_event(loop, sweeper);
+    }
+}
+
+static const struct pw_core_events share_core_events = {
+    PW_VERSION_CORE_EVENTS,
+    .error = on_share_error,
+};
+
+static const struct pw_registry_events share_registry_events = {
+    PW_VERSION_REGISTRY_EVENTS,
+    .global_remove = on_share_global_gone,
+};
+
+// `app->pipewire` is the portal's socket, which is PipeWire's from here on.
+static int join_share(struct app *app) {
+    app->own = pw_context_connect_fd(context, app->pipewire, NULL, 0);
+    app->pipewire = -1;
+    if (!app->own) return 0;
+    pw_core_add_listener(app->own, &app->own_hook, &share_core_events, app);
+    app->own_registry = pw_core_get_registry(app->own, PW_VERSION_REGISTRY, 0);
+    pw_registry_add_listener(app->own_registry, &app->own_registry_hook, &share_registry_events, app);
+    return 1;
+}
+
+static void leave_share(struct app *app) {
+    if (app->pipewire >= 0) close(app->pipewire);
+    if (!app->own) return;
+    spa_hook_remove(&app->own_registry_hook);
+    pw_proxy_destroy((struct pw_proxy *)app->own_registry);
+    spa_hook_remove(&app->own_hook);
+    pw_core_disconnect(app->own);
+    app->own = NULL;
+}
+
 // --- apps ---
 
 static void end_app(struct app *app) {
@@ -703,12 +924,16 @@ static void end_app(struct app *app) {
     while (*at && *at != app) at = &(*at)->next;
     if (*at) *at = app->next;
     close_all(app, EPIPE);
+    leave_share(app);
     pw_loop_destroy_source(loop, app->source);  // and the socket
+    // The helper's main loop learns that a share is over, whoever ended it.
+    tell_helper(app);
     if (app->tell >= 0) close(app->tell);
     free(app->id);
     free(app->name);
     free(app);
-    if (!apps) disconnect();
+    for (app = apps; app && app->screen; app = app->next) {}
+    if (!app) disconnect();
 }
 
 // What could not be done where it was noticed.
@@ -724,7 +949,7 @@ static void on_sweep(void *data, uint64_t count) {
         for (int i = 0; i < MOST_STREAMS; i++) {
             if (app->streams[i] && app->streams[i]->over) close_stream(app, i, app->streams[i]->over);
         }
-        if (app->full) {
+        if (app->full || app->over) {
             end_app(app);
             if (!apps) return;
         }
@@ -732,6 +957,7 @@ static void on_sweep(void *data, uint64_t count) {
 }
 
 static void look(struct app *app) {
+    if (app->screen) return;
     connect_core();
     if (listed || !core) tell_cameras(app);
 }
@@ -812,7 +1038,20 @@ static int do_begin(struct spa_loop *on, bool async, uint32_t seq, const void *d
         pw_loop_add_io(loop, app->socket, SPA_IO_IN | SPA_IO_HUP | SPA_IO_ERR, true, on_app, app);
     if (!app->source) abort();
     ((struct errand *)user)->handle = app->handle;
+    if (app->screen && !join_share(app)) {
+        app->over = 1;
+        pw_loop_signal_event(loop, sweeper);
+    }
     look(app);
+    return 0;
+}
+
+static int do_there(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
+                    void *user) {
+    struct errand *errand = user;
+    struct app *app = app_of(errand->handle);
+    (void)on, (void)async, (void)seq, (void)data, (void)size;
+    errand->count = app && !app->over && !app->full;
     return 0;
 }
 
@@ -853,23 +1092,48 @@ static void send_out(spa_invoke_func_t what, struct errand *errand) {
 // A socket on which one app asks for cameras: its end, which goes to the app, or a negative errno. `tell` is
 // an eventfd that hears when the app begins and stops to film; it stays the caller's. `*handle` is the app
 // for the functions below. It may not film before kd_view_allow.
-EXPORT int kd_view_for(const char *id, const char *name, int tell, unsigned *handle) {
+static int begin(const char *id, const char *name, int tell, int pipewire, uint32_t node, unsigned *handle) {
     struct errand errand = {0};
     struct app *app;
     int ends[2], ready;
     pthread_mutex_lock(&once);
     ready = started();
     pthread_mutex_unlock(&once);
-    if (!ready) return -ENOSYS;
-    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends)) return -errno;
+    if (!ready || socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends)) {
+        ready = ready ? -errno : -ENOSYS;
+        if (pipewire >= 0) close(pipewire);
+        return ready;
+    }
     app = calloc(1, sizeof *app);
     if (!app || !(app->id = strdup(id)) || !(app->name = strdup(name))) abort();
     app->socket = ends[0];
+    app->screen = pipewire >= 0;
+    app->pipewire = pipewire;
+    app->node = node;
     app->tell = tell < 0 ? -1 : fcntl(tell, F_DUPFD_CLOEXEC, 0);
     errand.app = app;
     send_out(do_begin, &errand);
     *handle = errand.handle;
     return ends[1];
+}
+
+EXPORT int kd_view_for(const char *id, const char *name, int tell, unsigned *handle) {
+    return begin(id, name, tell, -1, 0, handle);
+}
+
+// As kd_view_for, for one share of the screen: `pipewire` is the socket that the desktop's portal gave, which
+// is ours from here on, and `node` what the person picked. The share is over when the socket hangs up.
+EXPORT int kd_view_screen(const char *id, const char *name, int tell, int pipewire, uint32_t node,
+                          unsigned *handle) {
+    if (pipewire < 0) return -EBADF;
+    return begin(id, name, tell, pipewire, node, handle);
+}
+
+// Is what kd_view_for or kd_view_screen began still there?
+EXPORT int kd_view_there(unsigned handle) {
+    struct errand errand = {.handle = handle};
+    if (thread) send_out(do_there, &errand);
+    return errand.count;
 }
 
 // May the app film from now on? Where it may not, its cameras are closed when this returns.

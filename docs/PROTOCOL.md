@@ -159,10 +159,10 @@ holds (`KD_INSTALL`, `KD_ALLOWED`, `KD_AGAIN`, `KD_SHARED`); that is for `checkS
 |---|---|---|
 | `camera` | | a socket on which the app hears of the cameras, opens them and gets memory to read their pictures from ([camera.md](camera.md)); no connection to PipeWire. At most four times in an app's life |
 | `sound` | | also records: `ASK_RECORD` on the sound socket ([sound.md](sound.md)); no request of its own |
-| `screen` | | to be built as `camera`, with `key`, `w` and `h`; always asks |
-| `end` | `key` | stop sharing |
+| `screen` | `what`: `start` | always asks, ours and then the desktop's ([screen.md](screen.md)). With a yes, a socket as `camera` gives, on which there is one stream; the socket shuts when the share is over, whoever ended it. One share at a time |
+| `screen` | `what`: `show` | `ok` if the app has a foreground service of the screen's kind: pictures may be asked for from then on |
 
-Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; M6.4) and `withdrawn` with `what` (a setting's name, such as `camera` or
+Events to the app: `withdrawn` with `what` (a setting's name, such as `camera` or
 `pictures`). After `withdrawn`, the desktop side gives the app two seconds and then ends its box, because the app may still hold an open camera or folder.
 
 ## Life of an app (M7)
@@ -183,7 +183,7 @@ Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; 
 | from the app | event `unschedule`: `token` (empty: all), `jobs` | cancel |
 | from the app | event `job_done`: `token`, `again` | `jobFinished`, or `onStopJob`'s answer |
 | to the app | events `alarm`, `job`, `job_stop`: `token` | ring it, start it, stop it. The app is started without a window if need be |
-| from the app | event `service`: `on` | a foreground service runs, or none any more: a claim, good for a limited time ([life.md](life.md)) |
+| from the app | event `service`: `on`, `microphone`, `screen` (whether one of the services is of that kind) | a foreground service runs, or none any more: a claim, good for a limited time ([life.md](life.md)) |
 | from the app | event `ready` | started without a window, the app is there |
 | from the app | event `empty` | the last screen has closed and the app stays for a service: its window goes |
 | to the app | event `battery`: `level`, `charging` | what UPower says, where there is a battery |
