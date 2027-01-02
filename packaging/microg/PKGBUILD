@@ -1,0 +1,16 @@
+pkgname=kite-droid-microg
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='microG for kite-droid'
+arch=('any')
+url='https://github.com/iwankurnia/kite-droid'
+license=('Apache-2.0')
+depends=('kite-droid')
+options=('!strip' '!debug')
+source=("kite-droid-microg-$pkgver.tar.xz")
+sha256sums=('@SUM@')
+
+package() {
+    install -d "$pkgdir/usr/lib/kite-droid/microg"
+    install -m 644 "$srcdir/kite-droid-microg-$pkgver/microg/"* "$pkgdir/usr/lib/kite-droid/microg/"
+}

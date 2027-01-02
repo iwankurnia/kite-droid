@@ -179,8 +179,10 @@ added. Who holds the key of such an authority can then read the app's traffic.
 
 ## Ubuntu and AppArmor
 
-Ubuntu lets only programs with an AppArmor profile make user spaces. Our package brings its own copy of `bwrap` at
-`/usr/lib/kite-droid/bwrap` with the profile `packaging/apparmor/kite-droid`, and leaves the system's `bwrap` as it is. `kite-droid doctor` says when the
+Ubuntu lets only programs with an AppArmor profile make user spaces. On Ubuntu the `.deb` copies the
+system's `bwrap` to `/usr/lib/kite-droid/bwrap` when it is installed, and again when bubblewrap is updated (a dpkg
+trigger), puts the profile `packaging/apparmor/kite-droid` beside it, and leaves the system's `bwrap` as it is. Removing
+the package takes both away. The archive does not do this: Ubuntu users take the `.deb`. `kite-droid doctor` says when the
 profile is missing. The profile gives that one program the right that every program has on Debian, Fedora and Arch, and with it
 anybody who can start it.
 

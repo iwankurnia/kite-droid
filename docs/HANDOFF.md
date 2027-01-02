@@ -187,3 +187,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M9.3; also mended from M9.2: `debugfs` was not found for a person whose PATH lacks `/usr/sbin`.
 - **2027-01-02** M9.4: licence check and NOTICE; found that a package's graphics library fits one Android build only.
 - **2027-01-02** M9: the addresses of libhwui built into the graphics library are gone; they are looked up during preparation.
+- **2027-01-02** M10.2: `tools/kd package` makes the archive, `.deb`, RPM and Arch package (0.1.0) with FFmpeg's source beside them; `--microg` adds `kite-droid-microg` (recipe only until M11.3); `--test` installs, uses and removes them on four systems. D2 and D16 decided, M9.4 done. T240 to T242.

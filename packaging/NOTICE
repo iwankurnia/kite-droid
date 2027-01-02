@@ -33,15 +33,41 @@ to the royalty-free patent licences at https://datatracker.ietf.org/ipr/1524/, /
     https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz
     sha256 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
 
-The full licence texts are beside the library, in build/bridge/licenses/.
+The full licence texts are in the packages' licenses/ folder.
 
 
 The source of the LGPL part
 ---------------------------
 
-The source of FFmpeg as used is the archive above. How it is built and linked is
-tools/container/build-media.sh and bridge/Makefile in kite-droid's repository, whose own source is all there:
-with them the library can be built again with a changed FFmpeg.
+Every release carries, as files beside the packages: the exact FFmpeg source archive that the library was
+built from (ffmpeg-7.1.tar.xz, the sha256 above), and kite-droid-VERSION-ffmpeg-build.tar.xz with our build
+files and changes. FFmpeg's own source is not changed; tools/container/build-media.sh and bridge/Makefile
+say how it is built and linked, and with them the library can be built again with a changed FFmpeg.
+
+
+Patents
+-------
+
+The H.264, HEVC (H.265) and AAC formats, which the decoders and encoders in libkd_media.so handle, are covered
+by patents in some countries. The licences above give no right under those patents. Where that matters to you,
+look at your own position before you use or pass on these parts. kite-droid ships them on the owner's
+decision of 2027-01-02 (docs/DECISIONS.md, D16).
+
+
+D8's notice
+-----------
+
+kite-droid.jar was made by D8 (BSD-3-Clause), which may put small helper classes of its own into it. D8's
+notice is in the packages: licenses/d8-LICENSE.
+
+
+What was read out of Android's files
+------------------------------------
+
+Two libraries of ours are built with lists of names taken from Android: the names of libmediandk.so's
+functions, and the shapes (names, arguments, results) of native methods of Android's classes.
+platform/files.tsv lists the names, sizes and licences of Google's files that are kept. These are lists of
+names without Google's content, and are shipped. (The owner's answers of 2027-01-02, not legal advice.)
 
 
 Used from the system, not shipped
@@ -53,22 +79,5 @@ their own licences. The programs and libraries built for the computer's side hol
 GCC and the GNU C library put into every program (GCC Runtime Library Exception; LGPL with its linking
 exception).
 
-The Java classes are compiled against android-all (Apache-2.0) and turned into dex by D8 (BSD-3-Clause);
-neither is in a package.
-
-
-Open questions for the owner (not decided, and not legal advice)
-----------------------------------------------------------------
-
-1. LGPL 2.1, section 6: is naming the upstream archive and our build files enough, or must each release carry
-   the FFmpeg archive itself, or a written offer for it? (Carrying the archive beside each release is the
-   safest.)
-2. Two libraries of ours are built with something read out of Android's files: the names of libmediandk.so's
-   functions, and the shapes of native methods of Android's classes. Is that "made from Android's files"?
-   Their content is ours; these parts of Android are Apache-2.0.
-3. platform/files.tsv lists the names, sizes and licences of Google's files. May that list be shipped? (We
-   take it to be fact, not Google's content.)
-4. D8 may add small helper classes of its own (BSD-3-Clause) to kite-droid.jar. Must its notice be shipped
-   too?
-5. Which H.264, HEVC and AAC decoders and encoders may be shipped, given their patents (docs/DECISIONS.md,
-   D16)?
+The Java classes are compiled against android-all (Apache-2.0) and turned into dex by D8; neither is in a
+package.

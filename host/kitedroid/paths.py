@@ -12,6 +12,16 @@ SYSTEM_PARTS = Path("/usr/lib") / NAME
 APP_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.]{0,254}")
 
 
+def _installed() -> Path:
+    """The folder our code is installed in, where it is: an archive may be put anywhere. A copy of the
+    repository has no jar there, and keeps the packages' place."""
+    beside = Path(__file__).resolve().parents[2]
+    return beside if (beside / "kite-droid.jar").is_file() else SYSTEM_PARTS
+
+
+INSTALLED = _installed()
+
+
 class Problem(Exception):
     """Something the person can act on. The message says what was attempted and what to do."""
 
@@ -44,7 +54,7 @@ class Paths:
     state: Path
     # None where the session has no runtime folder.
     runtime: Path | None
-    system_parts: Path = SYSTEM_PARTS
+    system_parts: Path = INSTALLED
 
     @property
     def apps(self) -> Path:

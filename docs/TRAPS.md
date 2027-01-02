@@ -275,3 +275,10 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T212 `debugfs rdump` writes outside its target** when a folder in the image holds an entry named like `../x`. Images are only ever unpacked inside bubblewrap, and the tree is checked afterwards (`images.py`).
 - **T213 A module's `etc` is not only configuration:** without `com.android.virt/etc`'s flag files every package check ends in `ExceptionInInitializerError`, although nothing starts a virtual machine. Leave files out by name, and run an install after.
 - **T214 The unpacked tree holds absolute links** (`/system/...`), which point at the desktop's own folders outside the box: never follow a link when walking it (`library.sync_tree`). Android's folders also carry modes for its own users (0750, 0751); they are set to 0755.
+
+## Packages
+
+- **T240 `tools/licences.py` decides what a package holds:** a folder that it does not name is left out without a word, and the package then fails at its first import. `tests/unit/test_package.py` fails for any file under `host/` or `platform/` that it does not name.
+- **T241 The box's options reach bubblewrap through `--args`**, a descriptor, not the command line: a stand-in that changes them has to rewrite that descriptor (`tests/package/test_install.py`).
+- **T242 `makepkg` writes the folder it builds in into the package** (`.BUILDINFO`): build in the same folder every time, or the same sources give other bytes.
+

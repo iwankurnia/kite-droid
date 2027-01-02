@@ -1,0 +1,18 @@
+post_install() {
+    python3 -m compileall -q /usr/lib/kite-droid/host /usr/lib/kite-droid/platform >/dev/null || true
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_upgrade() {
+    find /usr/lib/kite-droid -name __pycache__ -type d -exec rm -rf {} +
+}
+
+pre_remove() {
+    pre_upgrade
+    echo "kite-droid: your apps, their data and the fetched Android stay in each person's own folders:"
+    echo "  ~/.local/share/kite-droid, ~/.config/kite-droid and ~/.local/state/kite-droid."
+    echo "  Delete them to free the room (Android alone is about 1.2 GB; kite-droid remove-android)."
+}

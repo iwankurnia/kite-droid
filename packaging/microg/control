@@ -1,0 +1,11 @@
+Package: kite-droid-microg
+Version: @VERSION@
+Architecture: all
+Maintainer: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: kite-droid
+Section: utils
+Priority: optional
+Homepage: https://github.com/iwankurnia/kite-droid
+Description: microG for kite-droid
+ The official release files of microG, unmodified, for apps that need Google's libraries.

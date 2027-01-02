@@ -1,0 +1,13 @@
+#compdef kite-droid
+local -a commands
+commands=(run stop logs install remove list info setup remove-android doctor settings)
+if (( CURRENT == 2 )); then
+    compadd -- $commands
+    return
+fi
+case $words[2] in
+    run | stop | logs | remove | info | settings)
+        compadd -- ${XDG_DATA_HOME:-$HOME/.local/share}/kite-droid/apps/*(N/:t)
+        ;;
+    *) _files ;;
+esac

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+lib=/usr/lib/kite-droid
+profile=/etc/apparmor.d/kite-droid
+
+# What was made at installing goes; it is not in the package's own list.
+find "$lib" -name __pycache__ -type d -exec rm -rf {} +
+if [ -e "$profile" ]; then
+    if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null; then
+        apparmor_parser -R "$profile" || true
+    fi
+    rm -f "$profile"
+fi
+rm -f "$lib/bwrap"
+if [ "$1" = remove ]; then
+    echo "kite-droid: your apps, their data and the fetched Android stay in each person's own folders:"
+    echo "  ~/.local/share/kite-droid, ~/.config/kite-droid and ~/.local/state/kite-droid."
+    echo "  Delete them to free the room (Android alone is about 1.2 GB; \`kite-droid remove-android\`)."
+fi

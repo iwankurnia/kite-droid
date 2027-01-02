@@ -7,7 +7,7 @@ when it starts to be expensive to change.
 |---|---|---|---|---|
 | D0 | Goal | Decided | Android 17, a translator and never an emulator, as light as possible, several apps in windows, standalone on any Linux, KiteOS integration later | |
 | D1 | Where Android's own files come from | **Decided 2027-01-01** | Google's own ready-made build, `aosp_cf_x86_64_only_phone`, number 17174557 (see below), for development and for users. **Each user's computer fetches it from Google itself**; no package of ours holds any of it. Nothing is compiled and nothing rented. The weak points are in the comparison below; building it ourselves stays the way back | |
-| D2 | Licence | Proposed | MIT, like KiteOS. Apache-2.0 would match Android and adds a patent grant | first public push |
+| D2 | Licence | **Decided 2027-01-02** | MIT, like KiteOS (`LICENSE`, in every package). Apache-2.0 would have matched Android and added a patent grant | first public push |
 | D3 | Public or private repository | Decided 2026-12-30 | Public: `github.com/iwankurnia/kite-droid`. Nothing personal goes into it, pictures and logs included | |
 | D4 | Who owns the window | **Decided by test (M2.1, 2026-12-31)** | The desktop side, with GTK 4, one process for all apps. From Python, GTK shows another process's graphics buffers 60 times a second at 1080p, none lost, for 4 to 7 % of one core on Wayland and X11 (MEASUREMENTS.md). A Wayland client inside the app would save a step, but hands the app the display socket and needs a second solution for X11 | M2.2 |
 | D5 | Languages | Proposed | Java in the runtime, C for the two native parts, Python on the desktop side. Python parses what an untrusted app sends without memory faults, and the proof's helper needed 16 to 20 MB. M2.1: a bare Python window showing pictures has 51 to 75 MB of its own, most of it GTK's and the chip driver's. Look at it again if M8 shows it matters | M2.2 |
@@ -21,7 +21,7 @@ when it starts to be expensive to change.
 | D13 | Lower memory | Decided | Planned as its own milestone (M8), measured before and after each step | |
 | D14 | How light is light enough | **Proposed, needs the owner** | Six real apps in 600 MB together, 100 MB each (948 and 158 in the proof). M8.1 shows whether that is realistic | M8.2 |
 | D15 | One shared parent process | Open | Saves memory, but all apps then share one memory layout, as on a phone. Decided on the figures of M8.3 | M8.4 |
-| D16 | Which H.264, HEVC and AAC decoders may be shipped | **Proposed, needs the owner** | FFmpeg 7.1 (LGPL-2.1) and dav1d 1.5.0 (BSD-2) decode on the processor; VA-API on the chip. Whether shipping these decoders is acceptable, and which ones, is the owner's call before a release | M5.3 |
+| D16 | Which H.264, HEVC and AAC decoders may be shipped | **Decided 2027-01-02** | The H.264, HEVC and AAC decoders and encoders we have now are shipped, in FFmpeg 7.1 under LGPL-2.1 (dav1d 1.5.0, BSD-2, beside it), with FFmpeg's source beside every release. The patent question was put to the owner; `packaging/NOTICE` says that these formats are covered by patents in some countries | M5.3 |
 
 ## D1: the ways to get Android, compared (30 December 2026)
 

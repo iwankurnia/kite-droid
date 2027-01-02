@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+lib=/usr/lib/kite-droid
+profile=/etc/apparmor.d/kite-droid
+
+# Ubuntu lets only programs with an AppArmor profile make user spaces (docs/security.md). It gets a copy of
+# the system's bwrap, which this script makes anew when bubblewrap is updated.
+needs_own_bwrap() {
+    [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && return 0
+    # shellcheck disable=SC1091
+    (. /etc/os-release && case "$ID ${ID_LIKE:-}" in *ubuntu*) exit 0 ;; *) exit 1 ;; esac)
+}
+
+if needs_own_bwrap && [ -d /etc/apparmor.d ]; then
+    install -m 755 /usr/bin/bwrap "$lib/bwrap"
+    install -m 644 "$lib/apparmor/kite-droid" "$profile"
+    if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser >/dev/null; then
+        apparmor_parser -r -T -W "$profile" ||
+            echo "kite-droid: AppArmor did not take $profile; \`kite-droid doctor\` says what to do" >&2
+    fi
+fi
+if [ "$1" = configure ]; then
+    python3 -m compileall -q "$lib/host" "$lib/platform" >/dev/null || true
+fi

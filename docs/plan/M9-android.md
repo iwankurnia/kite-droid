@@ -93,7 +93,7 @@ Proof: -
 **Done when** a made-up server that has lost the first build gives the second; one that has lost all gives the plain message; `newer_build.py` has been run once against the real server.
 
 ## M9.4 Licences and keeping up
-Status: open (built; waits for: the owner has read NOTICE)
+Status: done (the owner answered the questions of NOTICE, 2027-01-02)
 Needs: M9.3
 Model: Sonnet
 Proof: -
