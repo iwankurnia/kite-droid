@@ -1,6 +1,7 @@
 // The broker of M11.1: passes binder calls between apps. An experiment, not the product.
 //
-//   broker FD:UID:PID... [-- CALLER>OWNER:PART...]      (KD_OPEN=1 leaves the checks of files out)
+//   broker FD:UID:PID... [-- CALLER>OWNER:PART...]      (KD_OPEN=files,rules,... leaves
+// those checks out, so that a test can show what each of them keeps away)
 //
 // Each FD is the first socket of one app, made before the app was started: who is at the other end is known
 // by that and by nothing the app says. After "--" stands who may ask for whose part. An object is a pair of
@@ -15,13 +16,16 @@
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "wire.h"
 
-enum { MOST_APPS = 16, MOST_THREADS = 64, MOST_HANDLES = 4096, MOST_WAITING = 2 << 20, MOST_COPIED = 8 << 20 };
+enum { MOST_APPS = 16, MOST_THREADS = 64, MOST_HANDLES = 4096, MOST_WAITING = 2 << 20 };
+enum { MOST_COPIED = 8 << 20 };
+enum { MOST_THINGS = 4096, MOST_FILES_WAITING = 256 };  // for each app
 
 struct thing;  // an object of an app
 struct app;
@@ -73,14 +77,20 @@ struct app {
     uint32_t handle_count;
     struct waiting *first, **last;
     uint64_t bytes_waiting;
+    int files_waiting, thing_count;
 };
 
 static struct app apps[MOST_APPS];
 static struct thing *things;
-static int app_count, poller, unchecked;
+static int app_count, poller;
 static char **rules;
 static struct { struct thing *thing; uint32_t part, stability; } offered[64];
 static int offered_count;
+
+static int left_out(const char *check) {
+    const char *all = getenv("KD_OPEN");
+    return all && strstr(all, check);
+}
 
 static void send_to(struct thread *thread, struct message *head, const void *rest, uint32_t length,
                     const int *files, int count) {
@@ -124,6 +134,10 @@ static void put_last(struct app *app, struct waiting *one) {
     *app->last = one;
     app->last = &one->next;
     app->bytes_waiting += sizeof *one + one->length;
+    app->files_waiting += one->file_count;
+    if (app->bytes_waiting > 2 * MOST_WAITING && !left_out("limits")) {
+        shutdown(app->fd, SHUT_RDWR);  // it never listens: its end is dealt with like any other
+    }
 }
 
 static void note(struct app *app, struct message head) {
@@ -138,7 +152,9 @@ static void release(struct thing *thing) {
         return;
     }
     if (thing->owner) {
-        note(thing->owner, (struct message){.kind = FORGOTTEN, .object = thing->object, .serial = thing->serial});
+        thing->owner->thing_count--;
+        note(thing->owner, (struct message){.kind = FORGOTTEN, .object = thing->object,
+                                            .serial = thing->serial});
     }
     for (struct thing **at = &things; *at; at = &(*at)->next) {
         if (*at == thing) {
@@ -201,12 +217,18 @@ static void pump(struct app *app) {
             app->last = at;
         }
         app->bytes_waiting -= sizeof *one + one->length;
+        app->files_waiting -= one->file_count;
         give(thread, one, others);
     }
 }
 
 static struct thing *known(struct app *app, uint32_t handle) {
-    return handle && handle <= app->handle_count ? app->handles[handle - 1].thing : NULL;
+    struct thing *thing = handle && handle <= app->handle_count ? app->handles[handle - 1].thing : NULL;
+    if (!thing && left_out("handles")) {
+        for (thing = things; thing && --handle; thing = thing->next) {
+        }
+    }
+    return thing;
 }
 
 // The handle under which an app knows a thing; 0: it has too many.
@@ -244,6 +266,10 @@ static struct thing *thing_of(struct app *app, const struct object *object, uint
         thing = thing->next;
     }
     if (!thing) {
+        if (app->thing_count == MOST_THINGS) {
+            return NULL;
+        }
+        app->thing_count++;
         thing = calloc(1, sizeof *thing);
         *thing = (struct thing){.owner = app, .object = object->value, .next = things};
         things = thing;
@@ -258,7 +284,7 @@ static struct thing *thing_of(struct app *app, const struct object *object, uint
 static int checked_file(int fd) {
     struct stat status;
     int flags = fcntl(fd, F_GETFL);
-    if (unchecked) {
+    if (left_out("files")) {
         return fd;
     }
     if (flags < 0 || flags & O_PATH || fstat(fd, &status) < 0) {
@@ -316,7 +342,9 @@ static int translate(struct app *from, struct app *to, char *data, uint32_t size
         switch (object.type) {
             case OWN:
             case OWN_WEAK:
-                thing = thing_of(from, &object, serials[i]);
+                if (!(thing = thing_of(from, &object, serials[i]))) {
+                    return 0;
+                }
                 break;
             case HANDLE:
             case HANDLE_WEAK:
@@ -367,7 +395,7 @@ static int may_find(struct app *caller, struct app *owner, uint32_t part) {
             return 1;
         }
     }
-    return caller == owner;
+    return caller == owner || left_out("rules");
 }
 
 static void ask_broker(struct thread *thread, struct message *head, const char *data, const uint64_t *places,
@@ -382,8 +410,9 @@ static void ask_broker(struct thread *thread, struct message *head, const char *
         places[0] == 4 && offered_count < 64) {
         struct object object;
         memcpy(&object, data + 4, sizeof object);
-        if (object.type == OWN) {
-            offered[offered_count].thing = thing_of(thread->app, &object, serials[0]);
+        struct thing *thing = object.type == OWN ? thing_of(thread->app, &object, serials[0]) : NULL;
+        if (thing) {
+            offered[offered_count].thing = thing;
             offered[offered_count].thing->held++;
             offered[offered_count].part = part;
             memcpy(&offered[offered_count++].stability, data + 4 + sizeof object, 4);
@@ -394,7 +423,8 @@ static void ask_broker(struct thread *thread, struct message *head, const char *
             // Not there and not allowed look the same.
             if (offered[i].part == part && thing->owner && thing->owner != thread->app &&
                 may_find(thread->app, thing->owner, part)) {
-                found.object = (struct object){.type = HANDLE, .flags = 0x13, .value = handle_for(thread->app, thing)};
+                found.object = (struct object){.type = HANDLE, .flags = 0x13};
+                found.object.value = handle_for(thread->app, thing);
                 found.stability = offered[i].stability;
                 answer.size = sizeof found.object + 4;
                 answer.objects = 1;
@@ -410,7 +440,7 @@ static void ask_broker(struct thread *thread, struct message *head, const char *
 // run there, or what it holds locked stays locked.
 static struct thread *waiting_for(struct thread *thread, struct app *app) {
     int deep = 0;
-    for (struct call *call = thread->given; call && call->from && deep < 64; call = call->from->given, deep++) {
+    for (struct call *call = thread->given; call && call->from && deep++ < 64; call = call->from->given) {
         if (call->from->app == app) {
             return call->from;
         }
@@ -428,6 +458,9 @@ static struct waiting *parcel_for(struct app *from, struct app *to, struct messa
     const uint64_t *places = (const uint64_t *)(rest + filled_up(head->size));
     one->head = (struct message){.size = head->size, .objects = head->objects, .code = head->code,
                                  .call_flags = head->call_flags, .uid = from->uid, .pid = from->pid};
+    if (left_out("identity")) {
+        one->head.uid = head->uid;  // what the app says of itself
+    }
     if (!translate(from, to, rest, head->size, places, serials, head->objects, files, file_count)) {
         memcpy(one->files, files, sizeof(int) * file_count);
         one->file_count = file_count;
@@ -467,7 +500,9 @@ static void pass_call(struct thread *thread, struct message *head, char *rest, i
         return;
     }
     struct app *app = to->owner;
-    struct waiting *one = app->bytes_waiting > MOST_WAITING ? (close_all(files, file_count), NULL)
+    int full = (app->bytes_waiting > MOST_WAITING ||
+                app->files_waiting + file_count > MOST_FILES_WAITING) && !left_out("limits");
+    struct waiting *one = full ? (close_all(files, file_count), NULL)
                           : parcel_for(thread->app, app, head, rest, files, file_count);
     if (!one) {
         fail(caller, REFUSED);
@@ -518,7 +553,8 @@ static void pass_answer(struct thread *thread, struct message *head, char *rest,
 static void forget_calls_from(struct thread *gone) {
     for (int i = 0; i < app_count; i++) {
         for (int j = 0; j < MOST_THREADS; j++) {
-            for (struct call *call = apps[i].threads[j] ? apps[i].threads[j]->given : NULL; call; call = call->below) {
+            struct thread *other = apps[i].threads[j];
+            for (struct call *call = other ? other->given : NULL; call; call = call->below) {
                 call->from = call->from == gone ? NULL : call->from;
             }
         }
@@ -555,8 +591,15 @@ static void end_app(struct app *app) {
             end_thread(app->threads[i]);
         }
     }
-    for (struct thing *thing = things; thing; thing = thing->next) {
+    for (struct thing **at = &things; *at;) {
+        struct thing *thing = *at;
         thing->owner = thing->owner == app ? NULL : thing->owner;
+        if (!thing->owner && !thing->held) {
+            *at = thing->next;  // named once, in a call that was refused
+            free(thing);
+        } else {
+            at = &thing->next;
+        }
     }
     for (struct waiting *one = app->first, *next; one; one = next) {
         next = one->next;
@@ -604,7 +647,8 @@ static int hear(struct thread *thread);
 static void let_go(struct app *app, uint32_t handle, uint32_t given) {
     // A one-way call on another thread's socket may still name it.
     for (int i = 0; i < MOST_THREADS; i++) {
-        while (app->threads[i] && hear(app->threads[i]) > 0) {
+        // No more than a socket holds: an app that never stops talking must not keep the broker here.
+        for (int left = 1024; left && app->threads[i] && hear(app->threads[i]) > 0; left--) {
         }
     }
     struct thing *thing = known(app, handle);
@@ -614,7 +658,7 @@ static void let_go(struct app *app, uint32_t handle, uint32_t given) {
     }
 }
 
-static struct { uint32_t handle, given; struct app *app; } late[256];
+static struct { uint32_t handle, given; struct app *app; } late[4096];
 static int late_count;
 
 // One message of an app's thread. 1: there was one; 0: none waits; -1: the thread is gone.
@@ -623,7 +667,8 @@ static int hear(struct thread *thread) {
     struct message head;
     char room[CMSG_SPACE(sizeof(int) * (MOST_FILES + 1))];
     struct iovec parts[] = {{&head, sizeof head}, {buffer, INLINE + MOST_OBJECTS * 12}};
-    struct msghdr packet = {.msg_iov = parts, .msg_iovlen = 2, .msg_control = room, .msg_controllen = sizeof room};
+    struct msghdr packet = {.msg_iov = parts, .msg_iovlen = 2, .msg_control = room,
+                            .msg_controllen = sizeof room};
     ssize_t got = recvmsg(thread->fd, &packet, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
     if (got < 0 && (errno == EAGAIN || errno == EINTR)) {
         return 0;
@@ -672,7 +717,7 @@ static int hear(struct thread *thread) {
             break;
         default:
             close_all(files + first, count - first);
-            if (head.kind == LET_GO && late_count < 256) {
+            if (head.kind == LET_GO && late_count < 4096) {
                 late[late_count].handle = head.handle;
                 late[late_count].given = head.serial;
                 late[late_count++].app = app;
@@ -708,7 +753,8 @@ static void hear_app(struct app *app) {
     struct message head;
     char room[CMSG_SPACE(sizeof(int))];
     struct iovec part = {&head, sizeof head};
-    struct msghdr packet = {.msg_iov = &part, .msg_iovlen = 1, .msg_control = room, .msg_controllen = sizeof room};
+    struct msghdr packet = {.msg_iov = &part, .msg_iovlen = 1, .msg_control = room,
+                            .msg_controllen = sizeof room};
     ssize_t got = recvmsg(app->fd, &packet, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
     if (got < 0 && errno == EAGAIN) {
         return;
@@ -735,7 +781,10 @@ static void hear_app(struct app *app) {
 }
 
 int main(int count, char **words) {
-    unchecked = getenv("KD_OPEN") != NULL;
+    struct rlimit files;
+    getrlimit(RLIMIT_NOFILE, &files);
+    files.rlim_cur = left_out("limits") ? 1024 : files.rlim_max;
+    setrlimit(RLIMIT_NOFILE, &files);
     poller = epoll_create1(EPOLL_CLOEXEC);
     for (int i = 1; i < count; i++) {
         struct app *app = &apps[app_count];

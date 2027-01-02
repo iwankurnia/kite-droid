@@ -12,7 +12,8 @@
 
 #include "wire.h"
 
-enum { SEQPACKET = 5, CLOEXEC = 02000000, NOSIGNAL = 0x4000, INTERRUPTED = 4, FILES_COME_CLOEXEC = 0x40000000 };
+enum { SEQPACKET = 5, CLOEXEC = 02000000, NOSIGNAL = 0x4000, INTERRUPTED = 4 };
+enum { FILES_COME_CLOEXEC = 0x40000000 };
 enum { STATUS_CODE = 8 };
 
 #define BC_FREE_BUFFER IOC(IOC_WRITE, 'c', 3, 8)
@@ -37,7 +38,8 @@ enum { STATUS_CODE = 8 };
 
 struct part { void *at; size_t length; };
 struct packet {
-    void *name; uint32_t name_length; struct part *parts; size_t count; void *beside; size_t beside_length; int flags;
+    void *name; uint32_t name_length; struct part *parts; size_t count;
+    void *beside; size_t beside_length; int flags;
 };
 struct beside { size_t length; int level, type; int files[MOST_FILES + 2]; };
 long sendmsg(int fd, const struct packet *packet, int flags);
@@ -183,7 +185,8 @@ static uint32_t lend(struct thread *thread, const struct object *object) {  // w
     return free_one->serial;
 }
 
-static int send_parcel(struct thread *thread, struct message head, const struct binder_transaction_data *call) {
+static int send_parcel(struct thread *thread, struct message head,
+                       const struct binder_transaction_data *call) {
     const char *data = (const char *)call->buffer;
     const uint64_t *places = (const uint64_t *)call->offsets;
     uint32_t serials[MOST_OBJECTS];
@@ -258,7 +261,8 @@ static void free_parcel(struct thread *thread, uint64_t data) {
     }
     if (parcel->done_with) {
         int idle = thread->looper && !thread->waiting && !thread->deep;
-        tell(thread, (struct message){.kind = DONE, .code = 1, .flags = idle ? IDLE : 0, .object = parcel->done_with});
+        tell(thread, (struct message){.kind = DONE, .code = 1, .flags = idle ? IDLE : 0,
+                                      .object = parcel->done_with});
         thread->told_idle = idle;
     }
     free(parcel);
@@ -355,7 +359,8 @@ static void take_commands(struct thread *thread, struct binder_write_read *excha
                 int idle = thread->looper && !thread->deep && !thread->waiting;
                 if (!send_parcel(thread, (struct message){.kind = ANSWER, .flags = idle ? IDLE : 0}, &data)) {
                     int32_t why = -74;  // BAD_MESSAGE: the caller must not wait for ever
-                    data = (struct binder_transaction_data){.flags = STATUS_CODE, .data_size = 4, .buffer = (uint64_t)&why};
+                    data = (struct binder_transaction_data){.flags = STATUS_CODE, .data_size = 4,
+                                                            .buffer = (uint64_t)&why};
                     send_parcel(thread, (struct message){.kind = ANSWER, .flags = idle ? IDLE : 0}, &data);
                 }
                 thread->told_idle = idle;
