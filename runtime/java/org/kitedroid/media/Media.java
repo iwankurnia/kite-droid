@@ -1,6 +1,7 @@
 package org.kitedroid.media;
 
 import android.media.AudioTrack;
+import android.media.AudioRecord;
 import android.media.SoundPool;
 import android.media.audiofx.AudioEffect;
 import java.io.FileDescriptor;
@@ -31,6 +32,7 @@ public final class Media {
     public static void install() {
         Replace.install(AudioTrack.class);
         Replace.install(SoundPool.class);
+        Replace.install(AudioRecord.class);
         Replace.install(AudioEffect.class);
         Replace.install(android.media.AudioSystem.class);
         Replace.install(android.media.MediaCodec.class);

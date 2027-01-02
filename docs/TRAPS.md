@@ -255,3 +255,7 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T205 Camera apps crash without `CamcorderProfile`'s native methods**, also those that only take photos. An empty list is taken well.
 - **T206 A native method of another shape in the image than in the jar is called with the wrong arguments** (T73): `Camera.setHasPreviewCallback` has three
   booleans in the image and two in the jar. `tools/native_calls.py` takes our class's shape where the name is the same: write the image's.
+- **T207 Vorbis codec data is two headers to Android and three to us.** An app gives csd-0 (identification) and csd-1 (setup); our extractor adds a
+  comment header in the middle. Lace the first and the last, the middle one empty; FFmpeg otherwise says "Third header is not the setup header".
+- **T208 `pw-cat --playback --target=<a source>` plays to the speaker instead.** To speak into a made-up microphone start it with `--target=0` and link its
+  ports into the node's `input_` ports with `pw-link` (`tests/desk/test_sound_door.py`).

@@ -17,7 +17,7 @@ import pytest
 
 pytest.importorskip("gi", reason="the desktop is in its own container: tools/kd test")
 
-from desk import RENDER_NODE, Desk, in_container
+from desk import RENDER_NODE, Desk, in_container, wait_for
 
 pytestmark = pytest.mark.skipif(
     not (in_container() and shutil.which("sway")),
@@ -61,6 +61,8 @@ def bridge() -> ctypes.CDLL:
     lib.kd_sound_write.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_int]
     lib.kd_sound_start.argtypes = [ctypes.c_void_p]
     lib.kd_sound_stop.argtypes = [ctypes.c_void_p]
+    lib.kd_sound_flush.argtypes = [ctypes.c_void_p]
+    lib.kd_sound_pause.argtypes = [ctypes.c_void_p]
     lib.kd_sound_close.argtypes = [ctypes.c_void_p]
     lib.kd_sound_heard.restype = ctypes.c_long
     lib.kd_sound_heard.argtypes = [ctypes.c_void_p]
@@ -288,3 +290,35 @@ def test_an_app_plays_a_tone_through_aaudio_and_opensl(tmp_path: Path, mode: str
         assert f"{mode} " in said, said
         assert abs(frequency - TONE) < 5, f"{mode}: heard {frequency:.1f} Hz\napp log:\n{said}"
         assert gap < 5, f"{mode}: {gap:.1f} ms of silence in the middle"
+
+
+@pytest.mark.parametrize(
+    "mode, answer", [("record", "on"), ("record-aaudio", "on"), ("record-film", "on"), ("record", "off")]
+)
+def test_an_app_records_the_made_up_microphone(tmp_path: Path, mode: str, answer: str) -> None:
+    from test_launch import Home
+    from test_sound_door import microphone
+
+    if not APP_APK.exists():
+        pytest.skip("needs tools/kd build")
+    with Desk(gpu=RENDER_NODE.exists()) as desk:
+        os.environ["XDG_RUNTIME_DIR"] = str(desk.folder / "run")
+        microphone(desk)
+        home = Home(tmp_path, desk)
+        home.install(APP_APK)
+        own = home.library.folder(SOUND_APP) / "data/user"
+        own.mkdir(parents=True, exist_ok=True)
+        (own / "mode").write_text(mode)
+        home.start_helper()
+        desk.run(["kite-droid", "settings", "microphone", answer, "--app", SOUND_APP])
+        home.open_entry(SOUND_APP)
+        log = home.data.parent / "state/kite-droid/logs" / f"{SOUND_APP}.log"
+        said = wait_for(
+            lambda: log.exists() and re.search(r"heard (\d+) (\d+)", log.read_text(errors="replace")),
+            "what the app heard",
+        )
+        crossings, loud = int(said[1]), int(said[2])
+        if answer == "on":
+            assert abs(crossings - TONE) < 10 and loud > 5000, log.read_text()[-3000:]
+        else:
+            assert loud == 0, log.read_text()[-3000:]

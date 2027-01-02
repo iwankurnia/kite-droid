@@ -49,15 +49,29 @@ app -> AudioTrack / SoundPool / AAudio / OpenSL ES        |
   desktop has actually played (`kd_audio_heard`), not how many were written.
 - **AAudio and OpenSL ES are ours by name.** `libkd_aaudio.so` and `libkd_opensl.so` carry the sonames `libaaudio.so` and
   `libOpenSLES.so` and are preloaded with the other `libkd_*` libraries, so an app's native code finds them before
-  Android's own, which would look for a sound service that is not there. Input (microphone) is not there yet (M6).
+  Android's own, which would look for a sound service that is not there.
 - **Effects are accepted and remembered** (T31): refusing `DynamicsProcessing` makes VLC give up its whole sound output.
 - **Focus is granted** (T33), and the greatest volume is 15, never 0.
 - **The desktop's volume control shows the app's name and icon**: the stream's `application.name`, `media.name` and
   `node.description` are the app's label, and `application.icon-name` is `kite-droid-<app>` (the icon the desktop's menu
   uses).
 
+## Recording (M6.3)
+
+`AudioRecord`, AAudio input and `MediaRecorder`'s sound (camera films too) record through the same socket and the same kind of memory, turned round: the
+helper writes the ring, the app reads it (`ASK_RECORD`; `media/Recording.java`, `Microphone.java`, `aaudio.c`, `bridge/speaker.c`).
+
+- **The helper decides what is heard**, never the app: the microphone after the person's yes, else silence at the pace of sound. The app cannot tell.
+- **Only the source the desktop has chosen**, named in full to PipeWire with fallback and moving switched off. Where the choice is a speaker or its
+  monitor there is nothing to record from, and it is silence. A chosen source that is unplugged gives way to the one the desktop uses.
+- **An app that is not seen hears nothing**, unless a foreground service of the microphone kind runs and the person lets it run in the background
+  (a recorder, a call). A frozen or ended app never ([life.md](life.md)).
+- A desktop's microphone sign shows the app's name while PipeWire records for it, and goes when the app stops or pauses.
+- A call (`VOICE_COMMUNICATION`) is marked as one, so a desktop with echo cancelling can put it in the way. We choose no other source for it.
+- A recording that reads late loses the newest sound, after half a second.
+
 ## What is not there yet
 
-- No microphone or recording (M6); AAudio input streams fail with `AAUDIO_ERROR_NO_SERVICE`.
+- OpenSL ES's recorder (`CreateAudioRecorder` answers "not supported"); nothing tested here has needed it.
 - No decoders: apps hand us PCM; compressed formats wait for M5.3.
 - Effects do nothing; volume is the desktop's own mixer, not Android's stream volumes.

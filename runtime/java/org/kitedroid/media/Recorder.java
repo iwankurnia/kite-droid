@@ -18,7 +18,7 @@ import org.kitedroid.camera.OldCamera;
 /**
  * MediaRecorder's native methods: the encoder and the muxer of M5.6 behind Android's recording API
  * (docs/media.md). Sound is Opus or AAC, pictures are H.264 or HEVC on the graphics chip from a surface.
- * The microphone itself is M6.3: until then sound is recorded as silence.
+ * Sound comes from the {@link Microphone}.
  */
 public final class Recorder {
     /** MediaRecorder.VideoSource.CAMERA */
@@ -78,6 +78,10 @@ public final class Recorder {
     private Thread worker;
     private long fedSamples;
     private long startNs;
+
+    private static final int FOR_TALKING = 7;  // MediaRecorder.AudioSource.VOICE_COMMUNICATION
+    private Microphone microphone;
+    private ByteBuffer heard;
 
     private Recorder() {}
 
@@ -150,6 +154,10 @@ public final class Recorder {
                 Thread.currentThread().interrupt();
             }
         }
+        if (microphone != null) {
+            microphone.close();
+            microphone = null;
+        }
         if (audioEnc != null) {
             audioEnc.close();
             audioEnc = null;
@@ -208,8 +216,13 @@ public final class Recorder {
         }
     }
 
-    private void feedSilence() {
+    /** What the microphone hears, or silence where there is no sound at all. */
+    private void feedSound() {
         if (audioEnc == null) {
+            return;
+        }
+        if (microphone != null) {
+            feedMicrophone();
             return;
         }
         long now = System.nanoTime();
@@ -226,11 +239,23 @@ public final class Recorder {
         }
     }
 
+    private void feedMicrophone() {
+        int chunk = sampleRate / 50;  // 20 ms
+        int got;
+        do {
+            got = microphone.read(heard, chunk, false);
+            if (got > 0) {
+                audioEnc.send(heard, got * channels * 2, fedSamples * 1_000_000L / sampleRate, false);
+                fedSamples += got;
+            }
+        } while (got == chunk);
+    }
+
     private void loop() {
         while (running) {
             try {
                 if (!paused) {
-                    feedSilence();
+                    feedSound();
                 }
                 writeReady();
                 Thread.sleep(10);
@@ -243,6 +268,7 @@ public final class Recorder {
         // Send what is left and write the last packets.
         try {
             if (audioEnc != null) {
+                feedSound();
                 audioEnc.end();
             }
             if (videoEnc != null) {
@@ -397,6 +423,14 @@ public final class Recorder {
         r.fedSamples = 0;
         if (r.audioEnc != null) {
             r.audioEnc.start();
+            if (r.microphone == null) {
+                r.microphone = Microphone.open(r.sampleRate, r.channels, 2, r.sampleRate / 2,
+                        r.audioSource == FOR_TALKING);
+                r.heard = ByteBuffer.allocateDirect(r.sampleRate / 50 * r.channels * 2);
+            }
+            if (r.microphone != null) {
+                r.microphone.start();
+            }
         }
         if (r.videoEnc != null) {
             r.videoEnc.start();
@@ -427,6 +461,10 @@ public final class Recorder {
             }
         }
         r.started = false;
+        if (r.microphone != null) {
+            r.microphone.close();
+            r.microphone = null;
+        }
         if (r.mux != 0) {
             if (Muxer.nativeMuxStop(r.mux) != 0) {
                 throw new IllegalStateException("the muxer would not stop: " + Muxer.nativeMuxProblem());
@@ -435,11 +473,20 @@ public final class Recorder {
     }
 
     public static void pause(Object self) {
-        of(self).paused = true;
+        Recorder r = of(self);
+        r.paused = true;
+        if (r.microphone != null) {
+            r.microphone.stop();
+        }
     }
 
     public static void resume(Object self) {
-        of(self).paused = false;
+        Recorder r = of(self);
+        // Starting drops what was heard meanwhile.
+        if (r.microphone != null) {
+            r.microphone.start();
+        }
+        r.paused = false;
     }
 
     public static void native_reset(Object self) {

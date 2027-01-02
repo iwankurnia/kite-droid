@@ -176,7 +176,8 @@ public final class Main {
         Presenter.join(link, start.windows(), start.screens());
         Life.join(link, start.screens());
         States.join(link, start.app(), start.screens(), start.services());
-        start.services().whenClaims(on -> link.send(Message.event("service").with("on", on)));
+        start.services().whenClaims(on -> link.send(
+                Message.event("service").with("on", on).with("microphone", start.services().microphone())));
         link.on("battery", about -> start.broadcasts().fromSystem(
                 Broadcasts.battery(about.optInt("level", 100), about.optBoolean("charging", true)), true));
         link.on("network", about -> {

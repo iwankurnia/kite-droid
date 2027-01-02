@@ -19,6 +19,12 @@ long kd_audio_heard(void *stream);
 long kd_audio_written(void *stream);
 int kd_audio_gaps(void *stream);
 void kd_audio_close(void *stream);
+// A recording, from the microphone if the person allows it, else silence. `frames` is the room the desktop
+// has ahead of the app; `talk` says that it is for talking to someone.
+void *kd_audio_record_open(int connection, int rate, int channels, int format, int frames, int talk,
+                           char *why, size_t size);
+// Frames read, or -1. With `wait`, waits for them while the recording runs. Start, pause and close as above.
+long kd_audio_read(void *stream, void *data, long frames, int wait);
 // Why the last open failed, in this process.
 const char *kd_audio_problem(void);
 // The app's PipeWire connection, a descriptor the door gave (Media.connection() in Java). -1 until it comes.

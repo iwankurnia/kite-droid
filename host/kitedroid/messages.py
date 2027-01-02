@@ -312,9 +312,11 @@ class Saved(Message):
 
 @dataclass
 class ForegroundService(Message):
-    """The app says that a service of its must go on, or none any more: a claim (life_rules.py)."""
+    """The app says that a service of its must go on, or none any more: a claim (life_rules.py). `microphone`
+    says that one of them is for the microphone."""
 
     on: bool
+    microphone: bool = False
 
 
 @dataclass
@@ -625,7 +627,10 @@ def _service(about: dict, files: list[int]) -> ForegroundService:
     on = about.get("on")
     if type(on) is not bool:
         raise BadMessage("on is not true or false")
-    return ForegroundService(on)
+    microphone = about.get("microphone", False)
+    if type(microphone) is not bool:
+        raise BadMessage("microphone is not true or false")
+    return ForegroundService(on, microphone)
 
 
 def _empty(about: dict, files: list[int]) -> NoScreens:

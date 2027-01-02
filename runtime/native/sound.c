@@ -21,6 +21,8 @@ struct desktop {
     long (*written)(void *);
     int (*gaps)(void *);
     void (*close)(void *);
+    void *(*record)(int, int, int, int, int, int, char *, size_t);
+    long (*read)(void *, void *, long, int);
 };
 
 static struct desktop desktop;
@@ -41,9 +43,11 @@ static int find(void) {
     desktop.written = kd_bridge_find("libkd_sound.so", "kd_sound_written");
     desktop.gaps = kd_bridge_find("libkd_sound.so", "kd_sound_gaps");
     desktop.close = kd_bridge_find("libkd_sound.so", "kd_sound_close");
+    desktop.record = kd_bridge_find("libkd_sound.so", "kd_sound_record_open");
+    desktop.read = kd_bridge_find("libkd_sound.so", "kd_sound_read");
     if (!desktop.open || !desktop.write || !desktop.start || !desktop.pause || !desktop.stop ||
         !desktop.flush || !desktop.volume || !desktop.heard || !desktop.written || !desktop.gaps ||
-        !desktop.close) {
+        !desktop.close || !desktop.record || !desktop.read) {
         snprintf(problem, sizeof problem, "%s", kd_bridge_problem());
         return 0;
     }
@@ -95,6 +99,32 @@ KD_EXPORT void *kd_audio_open(int connection, const char *name, const char *icon
     s->channels = channels;
     s->bytes = channels * (format == 4 || format == 22 ? 4 : format == 3 ? 1 : format == 21 ? 3 : 2);
     return s;
+}
+
+KD_EXPORT void *kd_audio_record_open(int connection, int rate, int channels, int format, int frames, int talk,
+                                     char *why, size_t size) {
+    struct stream *s;
+    void *sound;
+    if (!find()) {
+        snprintf(why, size, "%s", problem[0] ? problem : "no sound library");
+        return NULL;
+    }
+    sound = desktop.record(connection, rate, channels, format, frames, talk, why, size);
+    if (!sound) return NULL;
+    s = calloc(1, sizeof *s);
+    if (!s) {
+        desktop.close(sound);
+        snprintf(why, size, "no memory");
+        return NULL;
+    }
+    s->sound = sound;
+    s->channels = channels;
+    s->bytes = channels * (format == 4 || format == 22 ? 4 : format == 3 ? 1 : format == 21 ? 3 : 2);
+    return s;
+}
+
+KD_EXPORT long kd_audio_read(void *stream, void *data, long frames, int wait) {
+    return desktop.read(((struct stream *)stream)->sound, data, frames, wait);
 }
 
 KD_EXPORT long kd_audio_write(void *stream, const void *data, long frames, int wait) {
@@ -220,4 +250,45 @@ KD_EXPORT void Java_org_kitedroid_media_Track_nativeConnection(kd_jni env, jclas
     if (text && mark) kd_audio_identity(text, mark);
     if (mark) KD_JNI(env, JNI_RELEASE_STRING_UTF_CHARS, void, jstring, const char *)(env, icon, mark);
     if (text) KD_JNI(env, JNI_RELEASE_STRING_UTF_CHARS, void, jstring, const char *)(env, name, text);
+}
+
+// The native methods of org.kitedroid.media.Microphone: a recording, as a long, its pointer.
+
+KD_EXPORT jlong Java_org_kitedroid_media_Microphone_nativeOpen(kd_jni env, jclass self, jint connection,
+                                                              jint rate, jint channels, jint format,
+                                                              jint frames, jboolean talk) {
+    char why[256];
+    void *stream;
+    (void)env;
+    (void)self;
+    why[0] = 0;
+    stream = kd_audio_record_open(connection, rate, channels, format, frames, talk, why, sizeof why);
+    if (!stream) snprintf(problem, sizeof problem, "%s", why[0] ? why : "no microphone");
+    return (jlong)(intptr_t)stream;
+}
+
+KD_EXPORT jint Java_org_kitedroid_media_Microphone_nativeRead(kd_jni env, jclass self, jlong stream,
+                                                             jobject buffer, jint frames, jboolean wait) {
+    void *data = KD_JNI(env, JNI_GET_DIRECT_BUFFER_ADDRESS, void *, jobject)(env, buffer);
+    (void)self;
+    if (!stream || !data) return -1;
+    return (jint)kd_audio_read((void *)(intptr_t)stream, data, frames, wait);
+}
+
+KD_EXPORT void Java_org_kitedroid_media_Microphone_nativeRun(kd_jni env, jclass self, jlong stream,
+                                                            jboolean run) {
+    (void)env;
+    (void)self;
+    if (!stream) return;
+    if (run) {
+        kd_audio_start((void *)(intptr_t)stream);
+    } else {
+        kd_audio_pause((void *)(intptr_t)stream);
+    }
+}
+
+KD_EXPORT void Java_org_kitedroid_media_Microphone_nativeClose(kd_jni env, jclass self, jlong stream) {
+    (void)env;
+    (void)self;
+    if (stream) kd_audio_close((void *)(intptr_t)stream);
 }

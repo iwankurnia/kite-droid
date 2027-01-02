@@ -31,6 +31,7 @@ struct sound {
     int64_t base;  // where the app's own count began, at the last flush
     int64_t frozen, last;
     int users, closing;
+    int record;
 };
 
 static pthread_mutex_t asking = PTHREAD_MUTEX_INITIALIZER;
@@ -76,16 +77,11 @@ static int opened(int connection, const struct sound_asked *asked) {
     }
 }
 
-// A stream on the app's connection. `frames` is the room the app has to write ahead. Returns NULL and why if
-// the desktop's side would not take it. What the volume control shows is that side's to say.
-EXPORT struct sound *kd_sound_open(int connection, const char *name, const char *icon, int rate,
-                                   int channels, int format, int frames, char *why, size_t size) {
-    struct sound_asked asked = {
-        .what = ASK_OPEN, .rate = rate, .channels = channels, .format = format, .frames = frames};
+// A stream on the app's connection. Returns NULL and why if the desktop's side would not take it.
+static struct sound *stream_of(int connection, struct sound_asked asked, char *why, size_t size) {
     struct sound *s = calloc(1, sizeof *s);
+    int rate = asked.rate, channels = asked.channels, format = asked.format, frames = asked.frames;
     int file;
-    (void)name;
-    (void)icon;
     if (!s) {
         snprintf(why, size, "no memory");
         return NULL;
@@ -100,6 +96,7 @@ EXPORT struct sound *kd_sound_open(int connection, const char *name, const char 
         s->rate = rate;
         s->frames = frames;
         s->bytes = sound_bytes(channels, format);
+        s->record = asked.what == ASK_RECORD;
         s->size = SOUND_RING + (size_t)frames * (size_t)s->bytes;
         s->shared = mmap(NULL, s->size, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
         close(file);
@@ -113,6 +110,26 @@ EXPORT struct sound *kd_sound_open(int connection, const char *name, const char 
     snprintf(why, size, "no sound: %s", strerror(-file));
     free(s);
     return NULL;
+}
+
+// `frames` is the room the app has to write ahead. The desktop's side says what its volume control shows.
+EXPORT struct sound *kd_sound_open(int connection, const char *name, const char *icon, int rate,
+                                   int channels, int format, int frames, char *why, size_t size) {
+    (void)name;
+    (void)icon;
+    return stream_of(connection,
+                     (struct sound_asked){.what = ASK_OPEN, .rate = rate, .channels = channels,
+                                          .format = format, .frames = frames},
+                     why, size);
+}
+
+// A recording: `frames` is the room the desktop's side has ahead of the app.
+EXPORT struct sound *kd_sound_record_open(int connection, int rate, int channels, int format, int frames,
+                                          int talk, char *why, size_t size) {
+    return stream_of(connection,
+                     (struct sound_asked){.what = ASK_RECORD, .rate = rate, .channels = channels,
+                                          .format = format, .frames = frames, .talk = talk},
+                     why, size);
 }
 
 static int64_t gone(const struct sound *s) {
@@ -147,6 +164,8 @@ static void wake(struct sound *s) { syscall(SYS_futex, &s->shared->room, FUTEX_W
 
 EXPORT void kd_sound_start(struct sound *s) {
     if (GET(s->shared->on) && !GET(s->shared->ending)) return;
+    // What was recorded before this is old.
+    if (s->record) PUT(s->shared->taken, GET(s->shared->recorded));
     PUT(s->shared->ending, 0);
     PUT(s->shared->mark_ns, 0);
     s->frozen = s->last;
@@ -201,6 +220,40 @@ EXPORT long kd_sound_write(struct sound *s, const void *data, long frames, int w
             if (GET(shared->on) && GET(shared->asleep)) ask(s, ASK_PLAY);
         }
         if (done == frames || !wait || !GET(shared->on)) break;
+        {
+            struct timespec most = {.tv_nsec = 100000000};
+            PUT(shared->waiting, 1);
+            syscall(SYS_futex, &shared->room, FUTEX_WAIT, seen, &most, NULL, 0);
+            PUT(shared->waiting, 0);
+        }
+    }
+    __atomic_sub_fetch(&s->users, 1, __ATOMIC_SEQ_CST);
+    return done;
+}
+
+// Reads recorded frames, waiting for them when `wait` is set. Returns the frames read, or -1.
+EXPORT long kd_sound_read(struct sound *s, void *data, long frames, int wait) {
+    struct sound_shared *shared = s->shared;
+    uint8_t *into = data;
+    long done = 0;
+    __atomic_add_fetch(&s->users, 1, __ATOMIC_SEQ_CST);
+    while (done < frames) {
+        uint32_t seen = GET(shared->room);
+        int64_t taken = GET(shared->taken), have = GET(shared->recorded) - taken;
+        int64_t k = have < frames - done ? have : frames - done;
+        if (GET(shared->dead) || GET(s->closing)) {
+            if (!done) done = -1;
+            break;
+        }
+        if (k > 0 && have <= s->frames) {
+            int64_t at = taken % s->frames, m = s->frames - at < k ? s->frames - at : k;
+            memcpy(into + done * s->bytes, s->ring + at * s->bytes, (size_t)(m * s->bytes));
+            memcpy(into + (done + m) * s->bytes, s->ring, (size_t)((k - m) * s->bytes));
+            PUT(shared->taken, taken + k);
+            done += k;
+            continue;
+        }
+        if (!wait || !GET(shared->on)) break;
         {
             struct timespec most = {.tv_nsec = 100000000};
             PUT(shared->waiting, 1);

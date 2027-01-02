@@ -301,7 +301,7 @@ def running_app(**parts) -> daemon.Installed:
     app.shown, app.closing, app.failed, app.timers = True, False, False, {}
     app.helper, app.connection, app.answering = mock.Mock(), mock.Mock(), mock.Mock()
     app.window, app.after, app.stoppers = None, [], []
-    app.files = app.desktop = app.permissions = app.camera = None
+    app.files = app.desktop = app.permissions = app.camera = app.sound = None
     app.notices, app.sharing, app.monitor = [], None, None
     app.posted = {}
     app.player = app.media_posted = app.media_picture = None
@@ -445,3 +445,21 @@ def test_only_an_app_that_ends_by_a_fault_is_said_to_have_stopped(code, printed,
     app._take_output, app._tell = mock.Mock(), mock.Mock()
     app._exited()
     assert app._tell.called == told and app.helper.forget.called != told
+
+
+@pytest.mark.parametrize(
+    "away, frozen, service, background, hears",
+    [
+        (False, False, False, False, True),
+        (True, False, False, True, False),
+        (True, False, True, False, False),
+        (True, False, True, True, True),
+        (True, True, True, True, False),
+    ],
+    ids=["seen", "unseen, no service", "unseen, no yes", "a recorder at work", "frozen"],
+)
+def test_who_hears_the_microphone_unseen(monkeypatch, away, frozen, service, background, hears):
+    monkeypatch.setattr(daemon.permissions, "allows", lambda *_: True)
+    monkeypatch.setattr(daemon.settings, "load", lambda _: {"background": background})
+    app = running_app(away=away, frozen=frozen, mic_claim=service, kept=None, asked=())
+    assert app._may_hear() is hears

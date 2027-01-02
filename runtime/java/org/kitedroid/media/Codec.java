@@ -265,17 +265,15 @@ public final class Codec {
             return csd.get(0);
         }
         if (mime.equals("audio/vorbis")) {
+            // csd-0 is the identification header and the last one the setup header; a comment header between
+            // them is not read. T207: the decoder wants the three laced as Ogg does, the middle one empty.
             byte[] a = csd.get(0);
-            byte[] b = csd.size() > 1 ? csd.get(1) : new byte[0];
-            byte[] all = new byte[11 + a.length + b.length];
+            byte[] b = csd.get(csd.size() - 1);
+            byte[] all = new byte[3 + a.length + b.length];
             all[0] = 2;
             all[1] = (byte) a.length;
-            all[2] = (byte) (a.length >> 8);
             System.arraycopy(a, 0, all, 3, a.length);
-            all[3 + a.length] = 1;
-            all[4 + a.length] = (byte) b.length;
-            all[5 + a.length] = (byte) (b.length >> 8);
-            System.arraycopy(b, 0, all, 6 + a.length, b.length);
+            System.arraycopy(b, 0, all, 3 + a.length, b.length);
             return all;
         }
         if (mime.equals("audio/flac")) {

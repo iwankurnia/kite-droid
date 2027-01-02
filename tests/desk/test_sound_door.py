@@ -4,6 +4,7 @@ to PipeWire. Here a hostile app writes what it likes into both while somebody el
 import ctypes
 import errno
 import fcntl
+import itertools
 import json
 import mmap
 import os
@@ -13,18 +14,29 @@ import struct
 import subprocess
 import threading
 import time
+import wave
 
 import pytest
 
 pytest.importorskip("gi", reason="the desktop is in its own container: tools/kd test")
 
 from desk import Desk, wait_for
-from test_sound import PCM_16, bridge, connected, pytestmark, record, samples_of, tone  # noqa: F401
+from test_sound import (  # noqa: F401
+    PCM_16,
+    SPEAKER,
+    Sound,
+    bridge,
+    connected,
+    pytestmark,
+    record,
+    samples_of,
+    tone,
+)
 
-OPEN, PLAY, PAUSE, CLOSE = 1, 2, 3, 4
+OPEN, PLAY, PAUSE, CLOSE, RECORD = 1, 2, 3, 4, 5
 RATE = 48000
 # In the shared memory: bridge/sound_shared.h.
-WRITTEN, SKIP, ON, PLAYED, ASLEEP = 0, 8, 16, 64, 104
+WRITTEN, SKIP, ON, TAKEN, PLAYED, ASLEEP, RECORDED = 0, 8, 16, 40, 64, 104, 112
 RING = 4096
 
 
@@ -36,7 +48,7 @@ class Hostile:
         self.socket.settimeout(5)
 
     def say(self, what: int, stream: int, *about: int) -> None:
-        self.socket.send(struct.pack("<II4i", what, stream, *(about or (0, 0, 0, 0))))
+        self.socket.send(struct.pack("<II5i", what, stream, *(*(about or (0, 0, 0, 0)), 0)))
 
     def open(self, stream: int, rate=RATE, channels=2, form=PCM_16, frames=4800) -> tuple[int, int | None]:
         self.say(OPEN, stream, rate, channels, form, frames)
@@ -253,3 +265,168 @@ def test_sound_comes_back_when_pipewire_was_restarted(desk):
     again = Player("Again")
     wait_for(lambda: "Again" in streams(desk), "a stream in the new one")
     again.close()
+
+
+# --- recording (M6.3) ---
+
+MIC = (
+    "{ factory.name=support.null-audio-sink node.name=mic media.class=Audio/Source/Virtual"
+    " object.linger=true audio.position=[FL FR] }"
+)
+
+
+def choose(desk: Desk, name: str) -> None:
+    desk.run(
+        ["pw-metadata", "0", "default.configured.audio.source", json.dumps({"name": name}), "Spa:String:JSON"]
+    )
+
+
+def microphone(desk: Desk) -> None:
+    """A made-up microphone, chosen, that hears a 440 Hz tone."""
+    desk.run(["pw-cli", "create-node", "adapter", MIC])
+    wait_for(lambda: b'"mic"' in desk.run(["pw-dump"]), "the made-up microphone")
+    choose(desk, "mic")
+    film = desk.folder / "tone.wav"
+    with wave.open(str(film), "wb") as made:
+        made.setparams((2, 2, RATE, 0, "NONE", ""))
+        made.writeframes(tone(RATE, RATE * 60))
+    # Played nowhere by itself, then led into the microphone: pw-cat cannot aim at a source.
+    desk.start(["pw-cat", "--playback", "--target=0", str(film)], name="speaking")
+    wait_for(lambda: b"pw-cat:output_FR" in desk.run(["pw-link", "-o"]), "the speaking")
+    for side in ("FL", "FR"):
+        desk.run(["pw-link", f"pw-cat:output_{side}", f"mic:input_{side}"])
+
+
+class Recorder:
+    """An app that records, through the app's side of the bridge."""
+
+    def __init__(self, may: list[bool]):
+        self.may = may
+        self.sound = Sound(SPEAKER, "org.kitedroid.ears", "Ears", may=lambda: self.may[0])
+        answer, file = self.sound.connection()
+        assert file is not None, answer
+        self.lib = bridge()
+        self.lib.kd_sound_record_open.restype = ctypes.c_void_p
+        self.lib.kd_sound_record_open.argtypes = [ctypes.c_int] * 6 + [ctypes.c_char_p, ctypes.c_size_t]
+        self.lib.kd_sound_read.restype = ctypes.c_long
+        self.lib.kd_sound_read.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_int]
+        self.lib.kd_sound_pause.argtypes = [ctypes.c_void_p]
+        why = ctypes.create_string_buffer(256)
+        self.stream = self.lib.kd_sound_record_open(file, RATE, 1, PCM_16, RATE, 0, why, len(why))
+        assert self.stream, why.value.decode()
+        self.lib.kd_sound_start(self.stream)
+
+    def second(self) -> tuple[float, int]:
+        """The pitch and the loudest sample of half a second recorded from now on."""
+        frames = RATE // 2
+        into = ctypes.create_string_buffer(RATE * 2)
+        # What lay in the ring is thrown away.
+        self.lib.kd_sound_read(self.stream, into, RATE, 0)
+        self.lib.kd_sound_read(self.stream, into, RATE // 5, 1)
+        began = time.monotonic()
+        assert self.lib.kd_sound_read(self.stream, into, frames, 1) == frames
+        assert 0.3 < time.monotonic() - began < 1.5, "recording does not run at the pace of the sound"
+        heard = struct.unpack(f"<{frames}h", into.raw[: frames * 2])
+        crossings = sum(1 for a, b in itertools.pairwise(heard) if a <= 0 < b)
+        return crossings * 2.0, max(map(abs, heard))
+
+    def captures(self, desk: Desk) -> list[str]:
+        found = [one.get("info", {}) for one in json.loads(desk.run(["pw-dump"]))]
+        return [
+            one["props"]["node.name"]
+            for one in found
+            if one.get("props", {}).get("media.class") == "Stream/Input/Audio"
+        ]
+
+    def close(self) -> None:
+        self.lib.kd_sound_close(self.stream)
+        self.sound.close()
+
+
+def test_a_recording_hears_the_chosen_microphone(desk):
+    microphone(desk)
+    app = Recorder([True])
+    wait_for(lambda: app.second()[1] > 1000, "the microphone")
+    pitch, loud = app.second()
+    assert abs(pitch - 440) < 5 and loud > 5000, (pitch, loud)
+    # The desktop's sign shows the app by its name.
+    assert app.captures(desk) == ["Ears"]
+    app.lib.kd_sound_pause(app.stream)
+    wait_for(lambda: not app.captures(desk), "the sign to go")
+    app.close()
+
+
+def test_without_the_persons_yes_a_recording_is_silence(desk):
+    microphone(desk)
+    may = [False]
+    app = Recorder(may)
+    assert app.second() == (0.0, 0) and not app.captures(desk)
+    may[0] = True
+    app.sound.look()
+    wait_for(lambda: app.second()[1] > 1000, "the microphone after the yes")
+    may[0] = False
+    app.sound.look()
+    wait_for(lambda: not app.captures(desk), "the microphone to close")
+    assert app.second() == (0.0, 0)
+    app.close()
+
+
+def test_a_speakers_monitor_is_never_recorded(desk):
+    microphone(desk)
+    call = Player()  # what a monitor would give away
+    app = Recorder([True])
+    wait_for(lambda: app.second()[1] > 1000, "the microphone")
+    for chosen in ("silent-speaker.monitor", "silent-speaker"):
+        choose(desk, chosen)
+        wait_for(lambda: not app.captures(desk), f"nothing to record from {chosen}")
+        assert app.second() == (0.0, 0), chosen
+    # Nor does a microphone that is gone leave the speaker in its place.
+    choose(desk, "mic")
+    wait_for(lambda: app.captures(desk), "the microphone again")
+    found = json.loads(desk.run(["pw-dump"]))
+    ids = [one["id"] for one in found if one.get("info", {}).get("props", {}).get("node.name") == "mic"]
+    desk.run(["pw-cli", "destroy", str(ids[0])])
+    wait_for(lambda: not app.captures(desk), "the microphone to go")
+    assert app.second() == (0.0, 0)
+    app.close()
+    call.close()
+
+
+def test_a_hostile_recording_harms_nobody(desk):
+    hostile = Hostile()
+    for number, about in enumerate(
+        [
+            (0, 1, PCM_16, 100),
+            (RATE, 99, PCM_16, 100),
+            (RATE, 1, 7, 100),
+            (RATE, 1, PCM_16, -1),
+            (RATE, 8, PCM_16, 2**30),
+        ],
+        1,
+    ):
+        hostile.say(RECORD, number, *about)
+        said, files, _, _ = socket.recv_fds(hostile.socket, 64, 1)
+        assert struct.unpack("<Ii", said)[1] == errno.EINVAL and not files, about
+    hostile.say(RECORD, 9, RATE, 1, PCM_16, RATE)
+    said, files, _, _ = socket.recv_fds(hostile.socket, 64, 1)
+    memory = mmap.mmap(files[0], RING + RATE * 2)
+    with pytest.raises(PermissionError):
+        os.ftruncate(files[0], 0)
+    hostile.say(PLAY, 9)
+    chance = random.Random(6)
+    for _ in range(200):
+        struct.pack_into("<q", memory, TAKEN, chance.choice([2**63 - 1, -(2**63), -1, RATE + 1]))
+        struct.pack_into("<q", memory, RECORDED, chance.choice([2**63 - 1, -(2**63), 5]))
+        struct.pack_into("<i", memory, ON, 1)
+        time.sleep(0.005)
+    for number in range(10, 100):
+        hostile.say(RECORD, number, RATE, 1, PCM_16, 100)
+    problems = set()
+    for _ in range(90):
+        said, files, _, _ = socket.recv_fds(hostile.socket, 64, 1)
+        problems.add(struct.unpack("<Ii", said)[1])
+        for file in files:
+            os.close(file)
+    assert problems <= {0, errno.EAGAIN, errno.EMFILE} and problems - {0}, problems
+    # The helper is still there, for another app.
+    Recorder([False]).close()
