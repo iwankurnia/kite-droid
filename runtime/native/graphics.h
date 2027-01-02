@@ -74,10 +74,10 @@ enum {
 
 // android_pixel_format_t
 enum { RGBA_8888 = 1, RGBX_8888 = 2, RGB_565 = 4, BGRA_8888 = 5, RGBA_FP16 = 22, BLOB = 33,
-       RGBA_1010102 = 43 };
+       IMPLEMENTATION_DEFINED = 34, YUV_420_888 = 35, RGBA_1010102 = 43 };
 
 // AHardwareBuffer_UsageFlags. The processor's are two fields of four bits, for reading and for writing.
-enum { USED_BY_PROCESSOR = 0xff, USED_AS_TEXTURE = 0x100, USED_AS_TARGET = 0x200 };
+enum { USED_BY_PROCESSOR = 0xff, USED_AS_TEXTURE = 0x100, USED_AS_TARGET = 0x200, USED_BY_ENCODER = 0x10000 };
 
 // A window takes pictures only from whoever is connected to it. Decoders write plain rows, which the chip's
 // copier and the processor both understand; the chip's own layouts can have parts that neither knows.
@@ -116,7 +116,7 @@ static inline uint64_t kd_whole(const uint32_t half[2]) {
 }
 
 // The handle as ours, or NULL if it is somebody else's.
-struct kd_buffer *kd_buffer_of(const struct native_handle *handle);
+KD_EXPORT struct kd_buffer *kd_buffer_of(const struct native_handle *handle);
 
 // The memory from the processor's side, or NULL. Never read the chip's own memory this way: T21.
 KD_EXPORT void *kd_buffer_map(struct kd_buffer *buffer);
@@ -233,6 +233,8 @@ typedef void kd_show(void *receiver, struct kd_picture *picture);
 
 // `show` is called for every picture, on a thread of the window's own. NULL if there is no memory.
 struct kd_window *kd_window_open(int width, int height, kd_show *show, void *receiver);
+// The same, where pictures have another end than the screen: `usage` says which, to whoever draws them.
+struct kd_window *kd_window_open_as(int width, int height, uint64_t usage, kd_show *show, void *receiver);
 struct window *kd_window_native(struct kd_window *window);
 // The size of the pictures from the next one on.
 void kd_window_resize(struct kd_window *window, int width, int height);

@@ -17,7 +17,8 @@ OPUS_SHA=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
 
 if [ -f "$PREFIX/lib/libavcodec.a" ] && [ -f "$PREFIX/lib/libavformat.a" ] \
     && [ -f "$PREFIX/lib/libdav1d.a" ] && [ -f "$PREFIX/lib/libopus.a" ] \
-    && [ -f "$PREFIX/licenses/ffmpeg-COPYING.LGPLv2.1" ]; then
+    && [ -f "$PREFIX/licenses/ffmpeg-COPYING.LGPLv2.1" ] \
+    && cmp -s "$0" "$PREFIX/licenses/build-media.sh"; then
     echo "media: FFmpeg, dav1d and libopus are already built in build/media"
     exit 0
 fi
@@ -70,7 +71,7 @@ PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" ./configure \
     --enable-avcodec --enable-avformat --enable-avutil --enable-swscale --enable-swresample \
     --enable-static --disable-shared --enable-pic --disable-x86asm \
     --enable-vaapi \
-    --enable-hwaccel=h264_vaapi,hevc_vaapi,vp8_vaapi,vp9_vaapi,av1_vaapi,mpeg2_vaapi \
+    --enable-hwaccel=h264_vaapi,hevc_vaapi,vp8_vaapi,vp9_vaapi,av1_vaapi,mpeg2_vaapi,mjpeg_vaapi \
     --enable-libdav1d --enable-libopus \
     --enable-decoder=h264,hevc,vp8,vp9,libdav1d,mpeg4,h263,mpeg2video,mjpeg \
     --enable-decoder=aac,mp3,mp3float,flac,vorbis,opus,libopus,alac,ac3,eac3,amrnb,amrwb \

@@ -156,9 +156,9 @@ holds (`KD_INSTALL`, `KD_ALLOWED`, `KD_AGAIN`, `KD_SHARED`); that is for `checkS
 
 | Request | Fields | Answer |
 |---|---|---|
-| `camera` | | `cameras:n` and a PipeWire connection that sees cameras only |
-| `microphone` | | a PipeWire connection that may record from the chosen source only |
-| `screen` | | `key`, `node`, `w`, `h` and a PipeWire connection; always asks |
+| `camera` | | a socket on which the app hears of the cameras, opens them and gets memory to read their pictures from ([camera.md](camera.md)); no connection to PipeWire. At most four times in an app's life |
+| `microphone` | | to be built as `camera`: no PipeWire connection (T190) |
+| `screen` | | to be built as `camera`, with `key`, `w` and `h`; always asks |
 | `end` | `key` | stop sharing |
 
 Events to the app: `ended` with `key` (the sharing stopped, whoever stopped it; M6.4) and `withdrawn` with `what` (a setting's name, such as `camera` or

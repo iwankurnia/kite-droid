@@ -62,9 +62,7 @@ struct encoder {
     int frame_size;
     int64_t next_pts;
     int64_t next_us;
-    // Picture: the chip's NV12 surface and the window buffers it has been told about.
-    VASurfaceID nv12;
-    int aw, ah;
+    // Picture: the window buffers that the chip has been told about.
     struct { int64_t id; VASurfaceID s; } seen[16];
     int seen_count, seen_turn;
     // The codec data (avcC's insides, AudioSpecificConfig, OpusHead) and the packets.
@@ -323,16 +321,6 @@ static int open_video(struct encoder *e, const char *mime, const int64_t *opts, 
             e->extra_size = e->c->extradata_size;
         }
     }
-    e->aw = (e->width + 15) & ~15;
-    e->ah = (e->height + 15) & ~15;
-    kd_chip_lock();
-    VAStatus s = vaCreateSurfaces(display, VA_RT_FORMAT_YUV420, (unsigned)e->aw, (unsigned)e->ah, &e->nv12,
-                                  1, NULL, 0);
-    kd_chip_unlock();
-    if (s != VA_STATUS_SUCCESS) {
-        snprintf(why, size, "the chip would not make a surface (%d)", s);
-        return 0;
-    }
     e->pkt = av_packet_alloc();
     return e->pkt != NULL;
 }
@@ -368,14 +356,6 @@ EXPORT void *kd_media_enc_open(const char *mime, const int64_t *opts, char *why,
 EXPORT void kd_media_enc_close(void *handle) {
     struct encoder *e = handle;
     if (!e) return;
-    if (e->nv12 != VA_INVALID_ID && e->nv12 != 0) {
-        VADisplay display = kd_chip_display();
-        if (display) {
-            kd_chip_lock();
-            vaDestroySurfaces(display, &e->nv12, 1);
-            kd_chip_unlock();
-        }
-    }
     for (int i = 0; i < e->seen_count; i++) {
         VADisplay display = kd_chip_display();
         if (display && e->seen[i].s != VA_INVALID_ID) {
@@ -613,21 +593,24 @@ EXPORT int kd_media_enc_surface(void *handle, const int64_t *b, int64_t pts_us) 
         fail(e, "the window's buffer would not become a surface");
         return -5;
     }
-    // The buffer is the app's picture (full range RGB); the chip's copier makes it NV12 for the encoder.
-    int r = kd_chip_vpp(src, (int)b[3], (int)b[4], e->nv12, e->width, e->height, 1, SWS_CS_ITU709);
-    if (r != 0) {
-        fail(e, "the chip's copier would not make the picture");
-        return -5;
-    }
     if (!e->frame) e->frame = av_frame_alloc();
     AVFrame *f = e->frame;
     if (!f) return -12;
     av_frame_unref(f);
-    f->format = AV_PIX_FMT_VAAPI;
-    f->width = e->width;
-    f->height = e->height;
-    f->data[3] = (uint8_t *)(uintptr_t)e->nv12;
-    f->hw_frames_ctx = av_buffer_ref(e->c->hw_frames_ctx);
+    // T201: the surface has to be the encoder's own, counted one; FFmpeg would try to copy any other.
+    int r = av_hwframe_get_buffer(e->c->hw_frames_ctx, f, 0);
+    if (r < 0) {
+        fail(e, "the chip has no surface for the picture");
+        return -5;
+    }
+    // The buffer is the app's picture (full range RGB); the chip's copier makes it NV12 for the encoder.
+    r = kd_chip_vpp(src, (int)b[3], (int)b[4], (VASurfaceID)(uintptr_t)f->data[3], e->width, e->height, 1,
+                    SWS_CS_ITU709);
+    if (r != 0) {
+        av_frame_unref(f);
+        fail(e, "the chip's copier would not make the picture");
+        return -5;
+    }
     r = send_video_frame(e, f, pts_us);
     av_frame_unref(f);
     return r;

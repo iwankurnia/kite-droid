@@ -111,6 +111,8 @@ class Home:
         """What a menu does with a click."""
         lines = self.menu.entry(app).read_text().splitlines()
         command = shlex.split(next(line for line in lines if line.startswith("Exec="))[5:])
+        # A menu puts the files there that it opens, and here there are none.
+        command = [word for word in command if word not in ("%u", "%U", "%f", "%F")]
         done = subprocess.run(
             command,
             env=self.desk.programs.environment,
@@ -299,7 +301,7 @@ def running_app(**parts) -> daemon.Installed:
     app.shown, app.closing, app.failed, app.timers = True, False, False, {}
     app.helper, app.connection, app.answering = mock.Mock(), mock.Mock(), mock.Mock()
     app.window, app.after, app.stoppers = None, [], []
-    app.files = app.desktop = app.permissions = None
+    app.files = app.desktop = app.permissions = app.camera = None
     app.notices, app.sharing, app.monitor = [], None, None
     app.posted = {}
     app.player = app.media_posted = app.media_picture = None

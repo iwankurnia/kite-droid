@@ -27,6 +27,19 @@ int kd_chip_show(void *frame, const int64_t *b);
 VASurfaceID kd_chip_buffer_surface(const int64_t *b);
 int kd_chip_vpp(VASurfaceID src, int sw, int sh, VASurfaceID dst, int dw, int dh, int full_range,
                 int colorspace);
+
+// What the copier is to draw: a part of the picture, mirrored first and then turned clockwise by so many
+// degrees, filling `width` x `height` of a window's buffer (as kd_media_show takes it) or of a surface.
+struct kd_draw {
+    int x, y, across, down;
+    int turn, mirrored;
+    int width, height;
+    const int64_t *buffer;  // NULL: `surface`
+    VASurfaceID surface;
+    int yuv;
+};
+int kd_chip_draw(const AVFrame *f, const struct kd_draw *how);
+
 // 1 if the chip has an encoder (VA-API EncSliceLP or EncSlice) for this mime, else 0.
 int kd_chip_can_encode(const char *mime);
 // The chip's display and device, made once; NULL without one.

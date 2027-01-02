@@ -117,14 +117,19 @@ static void show_what_is_there(void *receiver, void *reader) {
 }
 
 KD_EXPORT struct kd_window *kd_window_open(int width, int height, kd_show *show, void *receiver) {
+    return kd_window_open_as(width, height, 0, show, receiver);
+}
+
+KD_EXPORT struct kd_window *kd_window_open_as(int width, int height, uint64_t usage, kd_show *show,
+                                              void *receiver) {
     struct kd_window *window = ready() ? calloc(1, sizeof *window) : NULL;
     if (window == NULL) return NULL;
     window->show = show;
     window->receiver = receiver;
     // Usage 0: whoever draws says what the buffer is for. A canvas then gets plain memory, which is fast for
     // the processor, and the driver gets the chip's (buffers.c).
-    if (media.new_reader(width > 0 ? width : 1, height > 0 ? height : 1, FORMAT_RGBA_8888, 0, SHOWN_AT_MOST,
-                         &window->reader) != 0) {
+    if (media.new_reader(width > 0 ? width : 1, height > 0 ? height : 1, FORMAT_RGBA_8888, usage,
+                         SHOWN_AT_MOST, &window->reader) != 0) {
         kd_warn("no window of %d x %d", width, height);
         free(window);
         return NULL;

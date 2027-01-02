@@ -77,7 +77,8 @@ from . import (
 from .backends.generic import Generic
 from .connection import READ_LAST, Connection, Descriptor
 from .desktop_entry import Menu
-from .door import media, opening
+from .door import camera, media, opening
+from .door.camera import Camera
 from .door.files import OWN, Chooser, Files, Pick
 from .door.sound import Sound
 from .door.store import Store
@@ -89,6 +90,7 @@ from .life_rules import Change, State, Wake, Why
 from .messages import (
     Alarm,
     BadMessage,
+    CameraRequest,
     ChildRequest,
     ClipRequest,
     FileRequest,
@@ -243,6 +245,7 @@ class App:
         self.drag: Drag | None = None
         self.files: Files | None = None
         self.sound: Sound | None = None
+        self.camera: Camera | None = None
         self.desktop: Generic | None = None
         self.permissions: permissions.Permissions | None = None
         self.monitor: Gio.FileMonitor | None = None
@@ -329,6 +332,8 @@ class App:
     def review(self) -> None:
         """Looks whether something that the app had has been taken back, by whatever changed its settings."""
         self.reviewed()
+        if self.camera:
+            self.camera.look()
         if not self.monitor:
             return
         try:
@@ -452,6 +457,9 @@ class App:
         now = permissions.held(self.kept, self.asked)
         if kind in now:
             self.had[kind] = now[kind]
+        if kind == "camera" and self.camera:
+            # Before the app hears the answer: it opens a camera at once.
+            self.camera.look()
         if kind not in media.KINDS:
             return
         label = life.clean(self.title, 1)
@@ -485,6 +493,8 @@ class App:
         return False
 
     def close_files(self) -> None:
+        if self.camera:
+            self.camera.close()
         if self.monitor:
             self.monitor.cancel()
             self.monitor = None
@@ -501,6 +511,20 @@ class App:
     def open_sound(self, library: Path) -> None:
         """The door to the desktop's sound, for this app alone (docs/sound.md)."""
         self.sound = Sound(library, self.app_id, self.title)
+
+    def open_camera(self, library: Path) -> None:
+        """The door to the desktop's cameras, for this app alone (docs/camera.md)."""
+        self.camera = Camera(library, self.app_id, self.title, self._may_film, self.films)
+
+    def _may_film(self) -> bool:
+        try:
+            return permissions.allows(self.kept, self.asked, "camera")
+        except Problem:
+            # Settings that cannot be read allow nothing.
+            return False
+
+    def films(self, on: bool) -> None:
+        """The app has begun or stopped to film, as the desktop's side sees it."""
 
     def _name_window(self, then: Callable[[str, Callable[[], None]], None]) -> None:
         if self.window:
@@ -579,6 +603,12 @@ class App:
                 self._reply({"id": message.id, **answer}, connection)
             else:
                 self._reply({"id": message.id, "ok": False, "why": "no sound here", "errno": 0}, None)
+        elif isinstance(message, CameraRequest):
+            if self.camera:
+                answer, connection = self.camera.connection()
+                self._reply({"id": message.id, **answer}, connection)
+            else:
+                self._reply({"id": message.id, "ok": False, "why": "no cameras here", "errno": 0}, None)
         elif isinstance(message, ClipRequest):
             self._clip(message)
         elif isinstance(message, OutwardRequest):
@@ -774,6 +804,8 @@ class Installed(App):
                 asked = permissions.asked_by(info)
                 self.open_files(library.folder(app), info["label"], asked, helper.outgoing)
                 self.open_sound(helper.sound)
+                self.open_camera(helper.camera)
+                self.camera.show(not background)
                 self.edits = list(info.get("edits", []))
                 if window:
                     self.window = self._take_over(window, token)
@@ -1004,6 +1036,9 @@ class Installed(App):
             self.outward.pressed()
         self.push({"ev": "clicked", **words})
 
+    def films(self, on: bool) -> None:
+        self.helper.keeper.tell("recording", self.app, on)
+
     def reviewed(self) -> None:
         try:
             word = settings.decided(self.kept, autostart.NAME)
@@ -1040,6 +1075,7 @@ class Installed(App):
             more.setdefault("settings", {})["KD_SHARED"] = kinds
         # What Android's side is told it holds (services/Grants.java). The desktop's doors ask for themselves.
         said = more.setdefault("settings", {})
+        said["KD_CAMERA"] = ",".join(camera.kinds())
         said["KD_INSTALL"] = ",".join(permissions.INSTALLED)
         said["KD_ALLOWED"] = ",".join(name for name in permissions.DEVICES if name in self.had)
         said["KD_AGAIN"] = ",".join(
@@ -1434,6 +1470,7 @@ class Installed(App):
         if self.running:
             self.answering.quiet()
             self.frozen = True
+            self.camera.show(False)
             self.running.freeze()
             for child in self.children.running if self.children else []:
                 child.running.freeze()
@@ -1442,6 +1479,7 @@ class Installed(App):
         if not self.frozen:
             return
         self.frozen = False
+        self.camera.show(not self.away)
         self.running.thaw()
         for child in self.children.running if self.children else []:
             child.running.thaw()
@@ -1463,6 +1501,7 @@ class Installed(App):
             self.helper.wake_resting(self, token)
             return
         closed, self.away = self.away, False
+        self.camera.show(not self.frozen)
         self.tell_unseen()
         self.window.activate(token)
         if closed and self.shown:
@@ -1501,6 +1540,7 @@ class Installed(App):
     def put_away(self) -> None:
         """The person closed the window: the app keeps what it has and rests (docs/life.md)."""
         self.away = True
+        self.camera.show(False)
         self.outward.forget_press()
         self.answering.quiet()
         if self.files:
@@ -1800,11 +1840,13 @@ class Helper:
         log_folder: Path,
         settings_file: Path,
         sound: Path,
+        camera: Path,
     ) -> None:
         self.folder, self.library, self.find_parts, self.loop = folder, library, find_parts, loop
         self.change, self.drawing, self.logs = change, drawing, log_folder
         # The desktop's side of sound, which the door loads and the app plays through.
         self.sound = sound
+        self.camera = camera
         # Made for the first app with a network.
         self.settings_file = settings_file
         self.monitor: connectivity.Monitor | None = None
@@ -2447,9 +2489,19 @@ def serve(change: Callable = lambda words: words, parts: Parts | None = None) ->
 
     library = Library(where.apps)
     drawing = _desktop(where.android / "native")
-    sound = where.android / "bridge/libkd_speaker.so"
+    sound, camera = (where.android / f"bridge/libkd_{name}.so" for name in ("speaker", "view"))
     helper = Helper(
-        folder, library, find_parts, listening, loop, change, drawing, where.logs, where.settings, sound
+        folder,
+        library,
+        find_parts,
+        listening,
+        loop,
+        change,
+        drawing,
+        where.logs,
+        where.settings,
+        sound,
+        camera,
     )
     for number in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, lambda: helper.stop_all(loop.quit) or False)
@@ -2489,8 +2541,10 @@ def main() -> int:
         folder = Path(socket_path).parent / app_id
         folder.mkdir(exist_ok=True, mode=0o700)
         app.open_files(folder, title)
-        # For development: the build's own sound library, if there is one.
-        app.open_sound(Path(__file__).resolve().parents[2] / "build/bridge/libkd_speaker.so")
+        # For development: the build's own libraries, if there are any.
+        built = Path(__file__).resolve().parents[2] / "build/bridge"
+        app.open_sound(built / "libkd_speaker.so")
+        app.open_camera(built / "libkd_view.so")
         apps.add(app)
     print("kite-droidd: listening", flush=True)
     loop.run()

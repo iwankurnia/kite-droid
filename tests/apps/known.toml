@@ -122,8 +122,8 @@ words = ["Enter the Dungeon"]
 # Installing unpacks it; this test starts the file itself until M3.4.
 fails = "its native library is compressed in the package, and only an installed app has it unpacked"
 
-# The two below say `for`: they are fetched for that test alone, as what they show needs the person's
-# folders, and the tests of first screens leave them out.
+# Those below say `for`: they are fetched for that test alone, as what they show needs the person's folders or
+# a camera, and the tests of first screens leave them out.
 [[app]]
 name = "Fossify Gallery"
 id = "org.fossify.gallery"
@@ -143,3 +143,23 @@ size = 11115855
 sha256 = "bdc2adc4e75399838eebda71b53906902ab7db2df8674d9f8700bb85b17c7b92"
 signer = "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
 for = "tests/desk/test_media_store.py"
+
+[[app]]
+name = "Open Camera"
+id = "net.sourceforge.opencamera"
+version = "1.57.1"
+version_code = 98
+size = 5195258
+sha256 = "79bbd9019ffd54be883841447e46ceea916e4e4ece982add5ddb81b4fb34cb56"
+signer = "438991c968e8d308ca34078d37511c90c502d596baf9f0d0c5fbd1c9bf67df6d"
+for = "tests/desk/test_camera.py"
+
+[[app]]
+name = "Binary Eye"
+id = "de.markusfisch.android.binaryeye"
+version = "1.77.4"
+version_code = 189
+size = 7603865
+sha256 = "70869c78dc91580790b2e838a6efd8e13a24b0fbdc0378905757f0f71d787d9f"
+signer = "9ecdbf0677dd50609c76c2ba05dbe362232327b10a1c37cd58722993d9fe5d57"
+for = "tests/desk/test_camera.py"

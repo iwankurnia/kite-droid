@@ -58,6 +58,7 @@ static VAProfile profile_of(const char *mime) {
         {"video/x-vnd.on2.vp9", VAProfileVP9Profile0},
         {"video/av01", VAProfileAV1Profile0},
         {"video/mpeg2", VAProfileMPEG2Main},
+        {"video/mjpeg", VAProfileJPEGBaseline},
     };
     for (size_t i = 0; i < sizeof t / sizeof *t; i++)
         if (!strcasecmp(t[i].mime, mime)) return t[i].p;
@@ -75,6 +76,7 @@ static const char *mime_of_profile(VAProfile p) {
         p == VAProfileVP9Profile3)
         return "video/x-vnd.on2.vp9";
     if (p == VAProfileAV1Profile0 || p == VAProfileAV1Profile1) return "video/av01";
+    if (p == VAProfileJPEGBaseline) return "video/mjpeg";
     if (p == VAProfileMPEG2Simple || p == VAProfileMPEG2Main) return "video/mpeg2";
     return NULL;
 }
@@ -134,77 +136,30 @@ EXPORT int kd_media_limits(const char *mime, int64_t *out) {
     return out[0] != 0 || out[1] != 0;
 }
 
-// The decoded surface into the window's buffer, on the chip: the buffer's memory is made a surface of its
-// own and the copier writes the picture there, changing the colours and the size as it goes. The caller holds
-// the chip's lock.
-int kd_chip_show(void *frame, const int64_t *b) {
-    AVFrame *f = frame;
-    if (vctx == VA_INVALID_ID) return -1;
-    int64_t id = b[0] | (int64_t)((uint64_t)b[1] << 32);
-    VASurfaceID dst = VA_INVALID_ID;
-    for (int i = 0; i < 48; i++)
-        if (seen[i].id == id && id) dst = seen[i].s;
-    if (dst == VA_INVALID_ID) {
-        if (b[6] != DRM_FORMAT_XBGR8888 && b[6] != DRM_FORMAT_ABGR8888) return -2;
-        VADRMPRIMESurfaceDescriptor p = {0};
-        p.fourcc = b[6] == DRM_FORMAT_XBGR8888 ? VA_FOURCC_RGBX : VA_FOURCC_RGBA;
-        p.width = (uint32_t)b[3];
-        p.height = (uint32_t)b[4];
-        p.num_objects = 1;
-        p.num_layers = 1;
-        p.objects[0].fd = (int)b[2];
-        p.objects[0].size = (uint32_t)(b[7] | (int64_t)((uint64_t)b[8] << 32));
-        p.objects[0].drm_format_modifier = (uint64_t)(b[9] | (int64_t)((uint64_t)b[10] << 32));
-        p.layers[0].drm_format = (uint32_t)b[6];
-        p.layers[0].num_planes = 1;
-        p.layers[0].pitch[0] = (uint32_t)b[5];
-        p.layers[0].offset[0] = 0;
-        VASurfaceAttrib a[2] = {
-            {VASurfaceAttribMemoryType, VA_SURFACE_ATTRIB_SETTABLE,
-             {VAGenericValueTypeInteger, {.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME_2}}},
-            {VASurfaceAttribExternalBufferDescriptor, VA_SURFACE_ATTRIB_SETTABLE,
-             {VAGenericValueTypePointer, {.p = &p}}},
-        };
-        VAStatus e = vaCreateSurfaces(va, VA_RT_FORMAT_RGB32, (unsigned)b[3], (unsigned)b[4], &dst, 1, a, 2);
-        if (e != VA_STATUS_SUCCESS) return -3;
-        int i = turn++ % 48;
-        if (seen[i].id) vaDestroySurfaces(va, &seen[i].s, 1);
-        seen[i].id = id;
-        seen[i].s = dst;
-    }
-    VARectangle from = {f->crop_left, f->crop_top, f->width - f->crop_left - f->crop_right,
-                        f->height - f->crop_top - f->crop_bottom};
-    VARectangle to = {0, 0, (int16_t)b[3], (int16_t)b[4]};
-    int c = kd_space(f);
-    VAProcPipelineParameterBuffer q = {0};
-    q.surface = (VASurfaceID)(uintptr_t)f->data[3];
-    q.surface_region = &from;
-    q.output_region = &to;
-    q.surface_color_standard = c == SWS_CS_BT2020   ? VAProcColorStandardBT2020
-                               : c == SWS_CS_ITU709 ? VAProcColorStandardBT709
-                                                    : VAProcColorStandardBT601;
-    q.output_color_standard = VAProcColorStandardSRGB;
-    q.output_background_color = 0xff000000;
-    q.input_color_properties.color_range = f->color_range == AVCOL_RANGE_JPEG ? VA_SOURCE_RANGE_FULL
-                                                                              : VA_SOURCE_RANGE_REDUCED;
-    q.output_color_properties.color_range = VA_SOURCE_RANGE_FULL;
+// Runs the copier once. The caller holds the chip's lock.
+static VAStatus run_copier(VAProcPipelineParameterBuffer *q, VASurfaceID into) {
     VABufferID bid = VA_INVALID_ID;
-    VAStatus e = vaCreateBuffer(va, vctx, VAProcPipelineParameterBufferType, sizeof q, 1, &q, &bid);
-    if (e == VA_STATUS_SUCCESS) e = vaBeginPicture(va, vctx, dst);
+    VAStatus e = vaCreateBuffer(va, vctx, VAProcPipelineParameterBufferType, sizeof *q, 1, q, &bid);
+    if (e == VA_STATUS_SUCCESS) e = vaBeginPicture(va, vctx, into);
     if (e == VA_STATUS_SUCCESS) {
         e = vaRenderPicture(va, vctx, &bid, 1);
         VAStatus g = vaEndPicture(va, vctx);
         if (e == VA_STATUS_SUCCESS) e = g;
     }
-    if (e == VA_STATUS_SUCCESS) e = vaSyncSurface(va, dst);
+    if (e == VA_STATUS_SUCCESS) e = vaSyncSurface(va, into);
     if (bid != VA_INVALID_ID) vaDestroyBuffer(va, bid);
-    return e == VA_STATUS_SUCCESS ? 0 : -4;
+    return e;
 }
 
-// A VA surface over a window buffer's memory (DRM prime), without a copy. The caller keeps it and destroys
-// it with vaDestroySurfaces. VA_INVALID_ID if it cannot be made.
-VASurfaceID kd_chip_buffer_surface(const int64_t *b) {
-    if (!graphics()) return VA_INVALID_ID;
+static VAProcColorStandardType standard(int space) {
+    return space == SWS_CS_BT2020   ? VAProcColorStandardBT2020
+           : space == SWS_CS_ITU709 ? VAProcColorStandardBT709
+                                    : VAProcColorStandardBT601;
+}
+
+// A surface over a window buffer's memory (DRM prime), without a copy. VA_INVALID_ID if it cannot be made.
+// The caller holds the chip's lock, or is alone with it.
+static VASurfaceID over_buffer(const int64_t *b) {
     if (b[6] != DRM_FORMAT_XBGR8888 && b[6] != DRM_FORMAT_ABGR8888) return VA_INVALID_ID;
     VADRMPRIMESurfaceDescriptor p = {0};
     p.fourcc = b[6] == DRM_FORMAT_XBGR8888 ? VA_FOURCC_RGBX : VA_FOURCC_RGBA;
@@ -230,6 +185,50 @@ VASurfaceID kd_chip_buffer_surface(const int64_t *b) {
     return e == VA_STATUS_SUCCESS ? dst : VA_INVALID_ID;
 }
 
+// The same, remembered: a window has few buffers, and they come round. The caller holds the chip's lock.
+static VASurfaceID window_surface(const int64_t *b) {
+    int64_t id = b[0] | (int64_t)((uint64_t)b[1] << 32);
+    for (int i = 0; i < 48; i++)
+        if (seen[i].id == id && id) return seen[i].s;
+    VASurfaceID made = over_buffer(b);
+    if (made == VA_INVALID_ID) return made;
+    int i = turn++ % 48;
+    if (seen[i].id) vaDestroySurfaces(va, &seen[i].s, 1);
+    seen[i].id = id;
+    seen[i].s = made;
+    return made;
+}
+
+// The decoded surface into the window's buffer, on the chip: the buffer's memory is made a surface of its
+// own and the copier writes the picture there, changing the colours and the size as it goes. The caller holds
+// the chip's lock.
+int kd_chip_show(void *frame, const int64_t *b) {
+    AVFrame *f = frame;
+    if (vctx == VA_INVALID_ID) return -1;
+    if (b[6] != DRM_FORMAT_XBGR8888 && b[6] != DRM_FORMAT_ABGR8888) return -2;
+    VASurfaceID dst = window_surface(b);
+    if (dst == VA_INVALID_ID) return -3;
+    VARectangle from = {f->crop_left, f->crop_top, f->width - f->crop_left - f->crop_right,
+                        f->height - f->crop_top - f->crop_bottom};
+    VARectangle to = {0, 0, (int16_t)b[3], (int16_t)b[4]};
+    VAProcPipelineParameterBuffer q = {0};
+    q.surface = (VASurfaceID)(uintptr_t)f->data[3];
+    q.surface_region = &from;
+    q.output_region = &to;
+    q.surface_color_standard = standard(kd_space(f));
+    q.output_color_standard = VAProcColorStandardSRGB;
+    q.output_background_color = 0xff000000;
+    q.input_color_properties.color_range = f->color_range == AVCOL_RANGE_JPEG ? VA_SOURCE_RANGE_FULL
+                                                                              : VA_SOURCE_RANGE_REDUCED;
+    q.output_color_properties.color_range = VA_SOURCE_RANGE_FULL;
+    return run_copier(&q, dst) == VA_STATUS_SUCCESS ? 0 : -4;
+}
+
+// The same for others: they keep it and destroy it with vaDestroySurfaces.
+VASurfaceID kd_chip_buffer_surface(const int64_t *b) {
+    return graphics() ? over_buffer(b) : VA_INVALID_ID;
+}
+
 // The copier from one surface to another: colours and size as it goes. 0 if done.
 int kd_chip_vpp(VASurfaceID src, int sw, int sh, VASurfaceID dst, int dw, int dh, int full_range,
                 int colorspace) {
@@ -240,25 +239,57 @@ int kd_chip_vpp(VASurfaceID src, int sw, int sh, VASurfaceID dst, int dw, int dh
     q.surface = src;
     q.surface_region = &from;
     q.output_region = &to;
-    q.surface_color_standard = colorspace == SWS_CS_BT2020   ? VAProcColorStandardBT2020
-                               : colorspace == SWS_CS_ITU709 ? VAProcColorStandardBT709
-                                                             : VAProcColorStandardBT601;
+    q.surface_color_standard = standard(colorspace);
     q.output_color_standard = VAProcColorStandardBT709;
     q.input_color_properties.color_range = full_range ? VA_SOURCE_RANGE_FULL : VA_SOURCE_RANGE_REDUCED;
     q.output_color_properties.color_range = VA_SOURCE_RANGE_REDUCED;
-    VABufferID bid = VA_INVALID_ID;
     pthread_mutex_lock(&vm);
-    VAStatus e = vaCreateBuffer(va, vctx, VAProcPipelineParameterBufferType, sizeof q, 1, &q, &bid);
-    if (e == VA_STATUS_SUCCESS) e = vaBeginPicture(va, vctx, dst);
-    if (e == VA_STATUS_SUCCESS) {
-        e = vaRenderPicture(va, vctx, &bid, 1);
-        VAStatus g = vaEndPicture(va, vctx);
-        if (e == VA_STATUS_SUCCESS) e = g;
-    }
-    if (e == VA_STATUS_SUCCESS) e = vaSyncSurface(va, dst);
-    if (bid != VA_INVALID_ID) vaDestroyBuffer(va, bid);
+    VAStatus e = run_copier(&q, dst);
     pthread_mutex_unlock(&vm);
     return e == VA_STATUS_SUCCESS ? 0 : -4;
+}
+
+// Can the copier turn and mirror a picture? Not every chip's can. The caller holds the chip's lock.
+static int can_turn(unsigned rotation, int mirrored) {
+    VAProcPipelineCaps caps = {0};
+    if (!rotation && !mirrored) return 1;
+    if (vaQueryVideoProcPipelineCaps(va, vctx, NULL, 0, &caps)) return 0;
+    return (caps.rotation_flags & 1u << rotation) &&
+           (!mirrored || (caps.mirror_flags & VA_MIRROR_HORIZONTAL));
+}
+
+// Part of a surface into another surface or a window's buffer (docs/camera.md). 0 if done.
+int kd_chip_draw(const AVFrame *f, const struct kd_draw *how) {
+    if (!graphics() || vctx == VA_INVALID_ID) return -1;
+    // The chip turns first and mirrors then; a camera's picture is mirrored first.
+    int degrees = how->mirrored ? (360 - how->turn) % 360 : how->turn;
+    unsigned rotation = degrees == 90    ? VA_ROTATION_90
+                        : degrees == 180 ? VA_ROTATION_180
+                        : degrees == 270 ? VA_ROTATION_270
+                                         : VA_ROTATION_NONE;
+    VARectangle from = {(int16_t)how->x, (int16_t)how->y, (uint16_t)how->across, (uint16_t)how->down};
+    VARectangle to = {0, 0, (uint16_t)how->width, (uint16_t)how->height};
+    VAProcPipelineParameterBuffer q = {0};
+    q.surface = (VASurfaceID)(uintptr_t)f->data[3];
+    q.surface_region = &from;
+    q.output_region = &to;
+    q.rotation_state = rotation;
+    q.mirror_state = how->mirrored ? VA_MIRROR_HORIZONTAL : VA_MIRROR_NONE;
+    q.surface_color_standard = standard(kd_space(f));
+    // Android's word for a camera's YUV is JFIF: the older colours, in the full range.
+    q.output_color_standard = how->yuv ? VAProcColorStandardBT601 : VAProcColorStandardSRGB;
+    q.output_background_color = 0xff000000;
+    q.input_color_properties.color_range = f->color_range == AVCOL_RANGE_JPEG ? VA_SOURCE_RANGE_FULL
+                                                                              : VA_SOURCE_RANGE_REDUCED;
+    q.output_color_properties.color_range = VA_SOURCE_RANGE_FULL;
+    pthread_mutex_lock(&vm);
+    VASurfaceID dst = how->buffer ? window_surface(how->buffer) : how->surface;
+    int done = dst == VA_INVALID_ID                     ? -3
+               : !can_turn(rotation, how->mirrored)     ? -2
+               : run_copier(&q, dst) == VA_STATUS_SUCCESS ? 0
+                                                          : -4;
+    pthread_mutex_unlock(&vm);
+    return done;
 }
 
 // 1 if the chip has an encoder (VA-API EncSliceLP or EncSlice) for this mime, else 0.

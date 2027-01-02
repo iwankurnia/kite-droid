@@ -140,7 +140,8 @@ public final class Registry {
                 new WindowManagerHandler(() -> (IWindowSession) made.get().standIn(IWindowSession.class)),
                 new WindowHandler(windows),
                 new InputMethodHandler(windows),
-                new AudioHandler()));
+                new AudioHandler(),
+                new CameraHandler(app, own -> made.get().object(own))));
         registry.windows = windows;
         registry.connectivity = connectivity;
         registry.drawing = drawing;

@@ -184,8 +184,15 @@ class PermitRequest(Message):
 
 
 @dataclass
+class CameraRequest(Message):
+    """The app wants the socket on which it asks for cameras (docs/camera.md)."""
+
+    id: int
+
+
+@dataclass
 class SoundRequest(Message):
-    """The app wants a PipeWire connection to play through (docs/sound.md)."""
+    """The app wants the socket on which it asks for streams (docs/sound.md)."""
 
     id: int
 
@@ -827,6 +834,8 @@ def parse(line: bytes, waiting: deque[int]) -> Message | None:
             return Hello(number, _whole(about, "version", 1, NUMBER))
         if do == "child":
             return ChildRequest(number)
+        if do == "camera":
+            return CameraRequest(number)
         if do == "sound":
             return SoundRequest(number)
         if do in OUTWARD:

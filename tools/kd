@@ -636,6 +636,7 @@ WINDOW_TESTS = (
     "sound",
     "codecs",
     "film",
+    "camera",
 )
 IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 # Apps' lives wait on the clock for the most part, so they have two containers of their own.

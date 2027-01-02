@@ -14,6 +14,22 @@ import java.util.List;
 public final class Features {
     private Features() {}
 
+    /** Said by the helper, which looks at the computer (host/kitedroid/door/camera.py), by commas. */
+    private static List<String> cameras(String said) {
+        List<String> names = new ArrayList<>();
+        for (String one : said == null ? new String[0] : said.split(",")) {
+            switch (one) {
+                case "front" -> names.add(PackageManager.FEATURE_CAMERA_FRONT);
+                case "external" -> names.add(PackageManager.FEATURE_CAMERA_EXTERNAL);
+                default -> { }
+            }
+        }
+        if (!names.isEmpty()) {
+            names.add(PackageManager.FEATURE_CAMERA_ANY);
+        }
+        return names;
+    }
+
     /** The web view's package, in the box where there is one (host/kitedroid/box.py). */
     public static final String WEB_VIEW = "/product/app/webview/webview.apk";
 
@@ -30,7 +46,8 @@ public final class Features {
                 PackageManager.FEATURE_SCREEN_LANDSCAPE,
                 PackageManager.FEATURE_RAM_NORMAL,
                 wireless ? PackageManager.FEATURE_WIFI : PackageManager.FEATURE_ETHERNET));
-        // Camera and microphone follow with the door, which knows whether there are any.
+        // The microphone follows with its door.
+        names.addAll(cameras(System.getenv("KD_CAMERA")));
         if (new File(WEB_VIEW).isFile()) {
             names.add(PackageManager.FEATURE_WEBVIEW);
         }

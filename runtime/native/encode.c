@@ -249,7 +249,7 @@ KD_EXPORT jobject Java_org_kitedroid_media_Encoder_nativeInputSurface(kd_jni env
     (void)self;
     if (!e || e->audio || !android_find()) return NULL;
     if (!e->window) {
-        e->window = kd_window_open(width, height, show, e);
+        e->window = kd_window_open_as(width, height, USED_BY_ENCODER, show, e);
         if (!e->window) return NULL;
     }
     return android.to_surface(env, kd_window_native(e->window));

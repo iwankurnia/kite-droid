@@ -139,6 +139,7 @@ int sigaction(int signal, const struct sigaction *wanted, struct sigaction *befo
 
 // pthread.h and time.h, for the test programs. A pthread_t is a long.
 int pthread_create(long *thread, const void *attributes, void *(*start)(void *), void *argument);
+int pthread_detach(long thread);
 int pthread_join(long thread, void **result);
 long pthread_self(void);
 int pthread_kill(long thread, int signal);

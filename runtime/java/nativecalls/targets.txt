@@ -3,7 +3,8 @@
 # One pair per line: the Android class, then our Java class that answers its native methods. For every native
 # method of the Android class, tools/native_calls.py makes a C function that calls the static method of the
 # same name and shape in our class (the Android object or class first), or answers 0/nothing where our class
-# has no such method. The table is made at build time and handed to RegisterNatives by Replace.java.
+# has no such method. With `+=` instead, Android keeps those that ours does not have. The table is made at
+# build time and handed to RegisterNatives by Replace.java.
 #
 android.media.AudioTrack = org.kitedroid.media.Track
 android.media.SoundPool = org.kitedroid.media.Pool
@@ -16,3 +17,8 @@ android.media.MediaPlayer = org.kitedroid.media.Player
 android.media.MediaMetadataRetriever = org.kitedroid.media.Metadata
 android.media.MediaMuxer = org.kitedroid.media.Muxer
 android.media.MediaRecorder = org.kitedroid.media.Recorder
+android.media.ImageReader = org.kitedroid.media.ImageReaders
+android.media.ImageReader$SurfaceImage = org.kitedroid.media.ReaderImages
+android.hardware.Camera = org.kitedroid.camera.OldCamera
+android.hardware.camera2.impl.CameraDeviceImpl = org.kitedroid.camera.NoQueue
+android.media.CamcorderProfile = org.kitedroid.camera.FilmQualities

@@ -64,7 +64,9 @@ Where it goes, small test app after unused file pages were let go (the first col
 | the same on the processor | 74 to 87 % of one core |
 | picture against sound | MediaPlayer 3 ms, VLC 5 ms, Gallery 2 ms (up to the silent speaker) |
 | VLC playing, graphics chip | 12 to 17 % of one core, 414 MB |
-| camera preview, 720p at 30 | about 50 % of one core; half of it is resizing on the processor |
+| camera preview, 720p at 30, in the proof | about 50 % of one core; half of it is resizing on the processor |
+| the same since M6.2, on the chip (2027-01-02) | 13 to 15 % of one core at half its highest clock: app 7.7 %, helper 6.6 %, of which the helper's is the window. At the lowest clock the same work is 17 to 19 %, at 70 % about 10 %. 16 % beside other tests; the test's alarm is at 20 % |
+| of that, one picture into the window | 1.3 ms of processor time: 0.8 ms mapping the chip's memory, 0.2 ms the copy, 0.3 ms the chip's copier |
 | screen sharing | 43 to 46 % of one core, the same reason |
 
 ## Apps that opened with a correct first screen

@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import org.kitedroid.Hidden;
+import org.kitedroid.camera.OldCamera;
 
 /**
  * MediaRecorder's native methods: the encoder and the muxer of M5.6 behind Android's recording API
@@ -20,6 +21,8 @@ import org.kitedroid.Hidden;
  * The microphone itself is M6.3: until then sound is recorded as silence.
  */
 public final class Recorder {
+    /** MediaRecorder.VideoSource.CAMERA */
+    private static final int FROM_CAMERA = 1;
     private static final String LIBRARY = System.getenv("KD_NATIVE") + "/libkd_encode.so";
 
     static {
@@ -63,6 +66,9 @@ public final class Recorder {
     private long mux;
     private Encoder audioEnc;
     private Encoder videoEnc;
+    /** The old interface's camera, whose pictures are to be recorded, or null. */
+    @SuppressWarnings("deprecation")
+    private Camera camera;
     private int audioTrack = -1;
     private int videoTrack = -1;
     private boolean prepared;
@@ -125,7 +131,15 @@ public final class Recorder {
         }
     }
 
+    /** The camera's pictures go into the film, or no longer. */
+    private void film(boolean on) {
+        if (camera != null && videoSource == FROM_CAMERA && videoEnc != null) {
+            OldCamera.record(camera, on ? videoEnc.inputSurface() : null, width, height);
+        }
+    }
+
     private void closeAll() {
+        film(false);
         running = false;
         Thread t = worker;
         worker = null;
@@ -393,6 +407,7 @@ public final class Recorder {
         r.worker = new Thread(r::loop, "media recorder");
         r.worker.setDaemon(true);
         r.worker.start();
+        r.film(true);
     }
 
     public static void stop(Object self) {
@@ -400,6 +415,7 @@ public final class Recorder {
         if (!r.started) {
             throw new IllegalStateException("the recorder is not recording");
         }
+        r.film(false);
         r.running = false;
         Thread t = r.worker;
         r.worker = null;
@@ -463,7 +479,9 @@ public final class Recorder {
     }
 
     @SuppressWarnings("deprecation")
-    public static void setCamera(Object self, Camera camera) {}
+    public static void setCamera(Object self, Camera camera) {
+        of(self).camera = camera;
+    }
 
     public static Surface getSurface(Object self) {
         Recorder r = of(self);

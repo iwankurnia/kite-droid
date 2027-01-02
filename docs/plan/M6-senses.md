@@ -28,7 +28,7 @@ The question for pictures, videos and music is there already (M4.4: `permissions
 **Done when** desk tests: no, yes, remembered, taken back while stopped, taken back while running, closed during the question.
 
 ## M6.2 Camera
-Status: open
+Status: done
 Needs: M6.1, M2.7, M5.3
 Model: Opus
 Proof: Cam.java, OldCam.java, kite_view.c, kite_remote.c, scripts/door.py (`do_camera`)

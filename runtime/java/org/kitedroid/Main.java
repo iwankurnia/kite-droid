@@ -25,6 +25,7 @@ import java.util.concurrent.TimeoutException;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.kitedroid.camera.Cameras;
 import org.kitedroid.link.Link;
 import org.kitedroid.media.Media;
 import org.kitedroid.link.Message;
@@ -185,6 +186,7 @@ public final class Main {
         start.drawingProcesses().join(link);
         start.files().join(link);
         Media.join(link);
+        Cameras.join(link);
         link.on("open", about -> {
             Intent intent = start.files().opened(about);
             if (intent != null) {

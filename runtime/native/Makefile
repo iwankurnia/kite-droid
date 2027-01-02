@@ -27,7 +27,7 @@ all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_binder.so $(BUILD)/libkd_memory.so $
 	$(BUILD)/libkd_redirect.so $(BUILD)/libGLES_kitedroid.so $(BUILD)/libkd_audio.so \
 	$(BUILD)/libkd_aaudio.so $(BUILD)/libkd_opensl.so $(BUILD)/libkd_codec.so \
 	$(BUILD)/libkd_media_jni.so $(BUILD)/libkd_extractor.so $(BUILD)/libkd_ndk_media.so \
-	$(BUILD)/libkd_encode.so
+	$(BUILD)/libkd_encode.so $(BUILD)/libkd_camera.so $(BUILD)/libkd_image_reader.so
 
 $(BUILD)/libkd_binder.so: binder_protocol.h
 
@@ -116,6 +116,21 @@ $(BUILD)/libkd_encode.so: encode.c bridge.h graphics.h $(BUILD)/libkd_bridge.so 
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES):$(BUILD) encode.c $(BUILD)/libkd_bridge.so \
 		$(BUILD)/libkd_graphics.so $(LIBC) $(BIONIC)/libdl.so -o $@
+
+# Cameras: the desktop's libkd_media.so through the bridge, and the surfaces that pictures go to
+# (docs/camera.md).
+$(BUILD)/libkd_camera.so: camera.c bridge.h graphics.h $(BUILD)/libkd_bridge.so \
+		$(BUILD)/libkd_graphics.so include/bionic.h include/jni.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
+		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES):$(BUILD) camera.c $(BUILD)/libkd_bridge.so \
+		$(BUILD)/libkd_graphics.so $(ANDROID_LIBRARIES)/liblog.so $(LIBC) $(BIONIC)/libdl.so -o $@
+
+# android.media.ImageReader, on the NDK's own (docs/camera.md).
+$(BUILD)/libkd_image_reader.so: image_reader.c graphics.h include/bionic.h include/jni.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) -Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) $< \
+		$(ANDROID_LIBRARIES)/liblog.so $(LIBC) $(BIONIC)/libdl.so -o $@
 
 # The NDK's media interfaces for apps in C and C++ (docs/media.md, M5.5). AMediaFormat, AMediaExtractor and
 # AMediaCodec are ours (ndk_media.c); AImageReader and the rest of libmediandk are Android's own, handed on

@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 import org.kitedroid.Hidden;
+import org.kitedroid.camera.Cameras;
 import org.kitedroid.files.SharedFiles;
 import org.kitedroid.media.Media;
 import org.kitedroid.screens.ScreenStack;
@@ -148,6 +149,7 @@ public final class AppStart {
         Registry registry = stages.get("stand-in services", () -> Registry.install(features));
         // Before anything of Android's asks for sound (docs/sound.md).
         stages.run("sound", Media::install);
+        stages.run("cameras", Cameras::install);
         // Before anything draws (T12).
         stages.run("shared settings block",
                 () -> ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create()));

@@ -273,6 +273,22 @@ KD_EXPORT int kd_redirect_library(const char *library, const struct kd_replaceme
     return 0;
 }
 
+static int no_maker_tags(void) { return 0; }
+
+// Every CameraMetadata that Android makes, two for each of a camera's pictures, asks a phone's camera service
+// for the maker's own settings, and complains that there is no such service (docs/camera.md).
+KD_EXPORT int Java_org_kitedroid_nativecalls_Replace_cameraTags(void *env, void *self) {
+    static const struct kd_replacement table[] = {
+        {"_ZN7android24VendorTagDescriptorCache24initializeVendorTagCacheEv", no_maker_tags},
+        {"_ZN7android24VendorTagDescriptorCache26updateGlobalVendorTagCacheEv", no_maker_tags},
+    };
+    (void)env, (void)self;
+    char reason[256];
+    int problem = kd_redirect_library("libcamera_client.so", table, 2, reason, sizeof reason);
+    if (problem) dprintf(2, "kite-droid: libcamera_client.so stays as it is: %s\n", reason);
+    return problem;
+}
+
 // Android's jni.h: JNINativeInterface's RegisterNatives is at index 215 (four reserved entries come first),
 // ExceptionClear at 17.
 struct native_method {

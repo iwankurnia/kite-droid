@@ -47,7 +47,7 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | connectivity | active network, its abilities, `requestNetwork`, `listenForNetwork` with a callback | from the desktop's connection | "no network" although there is one |
 | audio | focus 1, greatest volume 15, current volume, ringer mode | M5 | T33 |
 | media metrics | `get*SessionId` | any new text | T32 |
-| camera | the list of cameras, their characteristics, sessions | M6.2 | |
+| camera | the list of cameras with a listener, characteristics, `connectDevice`, ready-made requests, sessions (`CameraHandler.java`, `CameraDeviceHandler.java`). Torch and extensions are refused | M6.2, [camera.md](camera.md) | no camera; every `CameraMetadata` logs two errors (T202) |
 | thermal | registering listeners: true | | WebView stops |
 | WebView update | which package provides web pages | the image's own | no web pages |
 | autofill | the `ResultReceiver` gets an answer | 0 | the first text field waits five seconds |
@@ -58,4 +58,4 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 Only what is true on this computer: touch screen (if there is one, but many apps refuse to start without `android.hardware.touchscreen.multitouch` or `faketouch`; claim `faketouch` always), both screen orientations, Wi-Fi or Ethernet, normal memory,
 web view, camera and microphone if the door offers them. Never telephony, NFC, fingerprint, location, Bluetooth, sensors, Play services or a hardware key store.
 
-`start/Features.java` is this list. Web view is claimed from M3.7 on, when web pages work; camera and microphone when there is a door.
+`start/Features.java` is this list. Web view is claimed from M3.7 on, when web pages work; a camera when the computer has one at the app's start (`KD_CAMERA`), the microphone when there is a door.

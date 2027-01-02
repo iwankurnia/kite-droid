@@ -166,6 +166,8 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 - **What is not there:** VP8, VP9 and AV1 encoding (this chip has no encode entry point for them), `MediaDrm`,
   `MediaDataSource`, crypto and input surfaces from the app (an app's own `Surface` given to `MediaRecorder`), and
   `AMediaMuxer`/`AMediaCodec` encoders in the NDK (they answer `AMEDIA_ERROR_UNSUPPORTED`).
+- **From a window on the chip to a film** is checked since M6.2 (`tests/desk/test_camera.py`): until then every picture drawn by the chip was refused (T201).
+- **JPEG is unpacked on the chip** for cameras only (`mjpeg_vaapi`, `bridge/media/camera.c`); no app is offered such a decoder.
 - **Checked:** the recordings (Opus in OGG/WebM/MP4, AAC in MP4, H.264 in MP4 and 3GP) read back and decode with
   `ffprobe`/`ffmpeg` 5.1; VLC playback was not run. This chip's VA driver (iHD 25.2.3) offers only CQP for H.264
   encode, so the encoder asks VA-API and sets `rc_mode`/`qp` when bitrate control is not there.

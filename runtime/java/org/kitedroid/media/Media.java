@@ -40,6 +40,13 @@ public final class Media {
         Replace.install(android.media.MediaMetadataRetriever.class);
         Replace.install(android.media.MediaMuxer.class);
         Replace.install(android.media.MediaRecorder.class);
+        Replace.install(android.media.ImageReader.class);
+        Replace.install(Hidden.type("android.media.ImageReader$SurfaceImage").get());
+    }
+
+    /** Whether films can be recorded here: only the graphics chip encodes them. */
+    public static boolean encodesFilms() {
+        return CodecFacts.chipEncode().contains("video/avc");
     }
 
     /** The desktop's side, for the connection to play through. */

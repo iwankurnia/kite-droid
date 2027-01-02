@@ -115,3 +115,14 @@ int kd_media_mux_start(void *mux, char *why, int size);
 // the track's next sample. 0 if done.
 int kd_media_mux_write(void *mux, int t, const void *data, int size, int64_t pts_us, int key);
 int kd_media_mux_stop(void *mux, char *why, int size);
+
+// A camera's pictures, as the helper shares them (M6.2). Android's side: runtime/native/camera.c. What each
+// does is said at camera.c; `how` is the part of the picture, its turn and whether it is mirrored.
+void *kd_camera_connect(int fd);
+void kd_camera_close(void *connection);
+int kd_camera_ask(void *connection, int what, int stream, int camera, int width, int height, int rate);
+int kd_camera_next(void *connection, int64_t *into);
+int kd_camera_draw(void *picture, const int *how, const int64_t *b);
+int kd_camera_copy(void *picture, const int *how, void *into, int width, int height, int kind);
+int64_t kd_camera_drawn(void *connection, int chip);
+void kd_camera_free(void *picture);

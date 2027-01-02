@@ -243,3 +243,15 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T191 `listAudioPorts` must give a generation that is not 0.** Android takes 0 for "never asked" and asks again at once, for
   ever: one thread of every app with a web page then used a whole processor. An answer of "nothing" from a replaced native method is
   not always harmless.
+- **T200 A `pw_stream` must be destroyed on the loop's own thread.** From another thread, also with the loop locked, a picture that waits there is
+  delivered to what is gone, and the helper ends. Send it there with `pw_loop_invoke`, itself called with the thread loop's lock held.
+- **T201 FFmpeg's `av_frame_ref` copies a frame that has no `buf[0]`.** For a surface of our own on the chip that fails with a bare "Invalid argument".
+  Give an encoder surfaces from its own pool (`av_hwframe_get_buffer` with the encoder's `hw_frames_ctx`).
+- **T202 Each `CameraMetadata` asks the phone's camera service for the maker's settings** and logs two errors when there is none: twice for each
+  picture. `Replace.cameraService` takes the question away.
+- **T203 Intel's driver hands out a JPEG's surface wrongly.** In three planes the two of colour are swapped, as NV12 it is nonsense, and both are called a
+  success. Let the chip's copier make an ordinary NV12 surface of it first (`read_back` in `bridge/media/camera.c`).
+- **T204 `CaptureResultExtras`' constructor leaves `multiResConcurrentReadersStartInfo` null**, and `CameraDeviceImpl` counts its entries.
+- **T205 Camera apps crash without `CamcorderProfile`'s native methods**, also those that only take photos. An empty list is taken well.
+- **T206 A native method of another shape in the image than in the jar is called with the wrong arguments** (T73): `Camera.setHasPreviewCallback` has three
+  booleans in the image and two in the jar. `tools/native_calls.py` takes our class's shape where the name is the same: write the image's.

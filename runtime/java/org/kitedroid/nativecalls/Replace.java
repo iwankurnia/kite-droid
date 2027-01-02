@@ -25,5 +25,14 @@ public final class Replace {
         }
     }
 
+    /** Android's camera settings no longer look for a phone's camera service. At the same moment. */
+    public static void cameraService() {
+        if (cameraTags() != 0) {
+            throw new IllegalStateException("cannot replace the look for the makers' camera settings");
+        }
+    }
+
+    private static native int cameraTags();
+
     private static native int replace(Class<?> target);
 }

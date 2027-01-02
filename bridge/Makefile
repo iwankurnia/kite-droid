@@ -8,8 +8,8 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden
 LDFLAGS := -Wl,-z,defs
 
 .PHONY: all
-all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_sound.so $(BUILD)/libkd_speaker.so \
-	$(BUILD)/kd_host
+all: $(BUILD)/libkd_hello.so $(BUILD)/libkd_sound.so $(BUILD)/libkd_speaker.so $(BUILD)/libkd_view.so \
+	$(BUILD)/kd_host $(BUILD)/test/camera
 
 $(BUILD)/libkd_hello.so: hello.c Makefile
 	@mkdir -p $(@D)
@@ -27,6 +27,15 @@ PIPEWIRE := $(shell pkg-config --cflags --libs libpipewire-0.3)
 $(BUILD)/libkd_speaker.so: speaker.c sound_shared.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(PIPEWIRE) -o $@
+
+$(BUILD)/libkd_view.so: view.c view_shared.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(PIPEWIRE) -o $@
+
+# The camera of the tests: pictures from a file, for the tests' own PipeWire alone.
+$(BUILD)/test/camera: ../tests/desk/camera.c view_shared.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -I. $< $(PIPEWIRE) -o $@
 
 # -rdynamic: the desktop's libraries must find our pthread_create; -fvisibility=hidden keeps the rest inside.
 $(BUILD)/kd_host: host.c shared.h Makefile
@@ -46,7 +55,8 @@ MEDIA_LIBS := $(MEDIA)/lib/libavformat.a $(MEDIA)/lib/libavcodec.a $(MEDIA)/lib/
 media: $(BUILD)/libkd_media.so
 
 $(BUILD)/libkd_media.so: media/media.h media/internal.h media/decode.c media/chip.c media/frames.c \
-		media/demux.c media/encode.c Makefile
+		media/demux.c media/encode.c media/camera.c view_shared.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(MEDIA_CFLAGS) $(LDFLAGS) -shared -s -Wl,-soname,$(@F) -Wl,-Bsymbolic \
-		media/decode.c media/chip.c media/frames.c media/demux.c media/encode.c $(MEDIA_LIBS) -o $@
+		media/decode.c media/chip.c media/frames.c media/demux.c media/encode.c \
+		media/camera.c $(MEDIA_LIBS) -o $@

@@ -315,12 +315,13 @@ class TestCommandTest(unittest.TestCase):
             f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media", "alarm")
         )
         permission = "tests/desk/test_permission.py"
+        camera = "tests/desk/test_camera.py"
         sound = "tests/desk/test_sound.py"
         codecs = "tests/desk/test_codecs.py"
         film = "tests/desk/test_film.py"
         # Dealt out in turn to four containers, and between them all of them.
         queues = (
-            (7, (windows, crash, media, permission)),
+            (7, (windows, crash, media, permission, camera)),
             (8, (surfaces, web, opening, sound)),
             (9, (text, start, clips, codecs)),
             (10, (launch, documents, cares, film)),
@@ -348,6 +349,7 @@ class TestCommandTest(unittest.TestCase):
             sound,
             codecs,
             film,
+            camera,
             life,
             *unseen.split(),
         )

@@ -96,6 +96,7 @@ static const struct {
     {RGBA_1010102, 4, FOURCC('A', 'B', '3', '0')},
     {0x38, 1, FOURCC('R', '8', ' ', ' ')},  // R_8
     {BLOB, 1, 0},                           // bytes, for the processor alone
+    {YUV_420_888, 1, 0},                    // the same: the chip's copier writes what it is to have as RGB
 };
 
 static int format_index(int format) {
@@ -147,6 +148,13 @@ static int make_plain(struct kd_buffer *buffer, int bytes) {
     if (buffer->format == RGB_565) buffer->offsets[0] = 4 * buffer->stride * buffer->height;
     uint64_t size =
         (uint64_t)buffer->offsets[0] + (uint64_t)buffer->pitches[0] * (uint64_t)buffer->height;
+    if (buffer->format == YUV_420_888) {  // NV12: the brightness, then the colours in pairs
+        buffer->planes = 2;
+        buffer->pitches[1] = buffer->pitches[0];
+        buffer->offsets[1] = buffer->pitches[0] * ((buffer->height + 1) & ~1);
+        size = (uint64_t)buffer->offsets[1] +
+               (uint64_t)buffer->pitches[1] * (uint64_t)((buffer->height + 1) / 2);
+    }
     halves(buffer->size, size);
     buffer->fd = memfd_create("kitedroid-picture", MFD_CLOEXEC | MFD_ALLOW_SEALING);
     return buffer->fd >= 0 && ftruncate(buffer->fd, (long)size) == 0 &&
@@ -202,6 +210,8 @@ static int allocate(uint32_t width, uint32_t height, int format, uint32_t layers
     // Android asks for nothing at all where it means one pixel (GraphicBufferAllocator.cpp does the same).
     if (width == 0 || height == 0) width = height = 1;
     if (format == 3) format = RGBX_8888;  // RGB without a fourth byte: no chip draws that
+    // "Whatever the camera and the chip like best": our camera writes RGB for the chip.
+    if (format == IMPLEMENTATION_DEFINED) format = RGBX_8888;
     // The desktop takes no 16 bits a pixel. What only the chip touches can have 32 without anybody noticing.
     int narrow = format == RGB_565 && (usage & USED_AS_TARGET) && !(usage & USED_BY_PROCESSOR) && has_chip();
     int kind = format_index(narrow ? RGBX_8888 : format);
@@ -255,6 +265,10 @@ KD_EXPORT void kd_buffer_describe(const struct kd_buffer *buffer, int64_t *b) {
     b[9] = buffer->modifier[0];
     b[10] = buffer->modifier[1];
     b[11] = buffer->plain;
+    if (buffer->format == YUV_420_888) {
+        b[5] = buffer->pitches[0];
+        b[6] = FOURCC('N', 'V', '1', '2');
+    }
 }
 
 KD_EXPORT void *kd_buffer_map(struct kd_buffer *buffer) {
@@ -514,6 +528,60 @@ METHOD(struct lock_result, mapper_lock_17,
     return result;
 }
 
+// android_ycbcr (system/core, libsystem/include/system/graphics.h)
+struct yuv_planes {
+    void *brightness, *blue, *red;
+    size_t row, colour_row, colour_pixel;
+    uint32_t reserved[8];
+};
+
+static int lock_yuv(const struct native_handle *handle, struct yuv_planes *into) {
+    void *at;
+    struct kd_buffer *buffer = kd_buffer_of(handle);
+    // Not a fault: Android asks this first of a picture of a kind it does not know.
+    if (buffer == NULL || buffer->format != YUV_420_888) return BAD_VALUE;
+    if (lock_buffer(handle, &at, -1) != OK) return BAD_VALUE;
+    char *colours = (char *)at + buffer->offsets[1];
+    *into = (struct yuv_planes){.brightness = at, .blue = colours, .red = colours + 1,
+                                .row = (size_t)buffer->pitches[0], .colour_row = (size_t)buffer->pitches[1],
+                                .colour_pixel = 2};
+    return OK;
+}
+
+METHOD(int, mapper_lock_yuv, MAPPER "9lockYCbCrEPK13native_handlejRKNS_4RectEP13android_ycbcr",
+       UNUSED void *self, const struct native_handle *handle, UNUSED uint32_t usage, UNUSED const void *area,
+       struct yuv_planes *into) {
+    return lock_yuv(handle, into);
+}
+
+METHOD(int, mapper_lock_yuv_async, MAPPER "14lockAsyncYCbCrEPK13native_handlejRKNS_4RectEP13android_ycbcri",
+       UNUSED void *self, const struct native_handle *handle, UNUSED uint32_t usage, UNUSED const void *area,
+       struct yuv_planes *into, int fence) {
+    kd_fence_wait(fence);
+    return lock_yuv(handle, into);
+}
+
+struct lock_yuv_result {
+    union {
+        struct yuv_planes value;
+        int error;
+    } either;
+    unsigned is_error;
+};
+
+METHOD(struct lock_yuv_result, mapper_lock_yuv_17,
+       MAPPER "9lockYCbCrEPK13native_handlelRKNS_4RectEONS_4base14unique_fd_implINS7_13DefaultCloserEEE",
+       UNUSED void *self, const struct native_handle *handle, UNUSED int64_t usage, UNUSED const void *area,
+       const int *fence) {
+    struct lock_yuv_result result = {.is_error = 0};
+    wait_until_passed(*fence);
+    if (lock_yuv(handle, &result.either.value) != OK) {
+        result.either.error = UNSUPPORTED;
+        result.is_error = 1;
+    }
+    return result;
+}
+
 // `fence` is a unique_fd that the caller holds: -1 says that the processor has finished already.
 METHOD(int, mapper_unlock, MAPPER "6unlockEPK13native_handlePNS_4base14unique_fd_implINS4_13DefaultCloserEEE",
        UNUSED void *self, const struct native_handle *handle, int *fence) {
@@ -526,7 +594,7 @@ METHOD(int, mapper_unlock, MAPPER "6unlockEPK13native_handlePNS_4base14unique_fd
 
 METHOD(int, mapper_supported, MAPPER "11isSupportedEjjijmPb", UNUSED void *self, UNUSED uint32_t width,
        UNUSED uint32_t height, int format, uint32_t layers, UNUSED uint64_t usage, _Bool *supported) {
-    *supported = format_index(format) >= 0 && layers <= 1;
+    *supported = (format_index(format) >= 0 || format == IMPLEMENTATION_DEFINED) && layers <= 1;
     return OK;
 }
 

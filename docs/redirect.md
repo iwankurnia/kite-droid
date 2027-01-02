@@ -19,6 +19,8 @@ Everything is checked before the first byte is written, so a refusal changes not
 
 The reason names the function: `kd_short: it is only 3 bytes long, the jump needs 5`.
 
+In use: `Replace.cameraService` silences the look for a phone maker's camera settings in `libcamera_client.so` (T202).
+
 Code pages are never writable and runnable together: the table is mapped read-write, filled, then made read-execute; a function's page is made read-write for the 5 bytes and at once read-execute again. **The caller guarantees there is one thread**: nothing here locks. Call it before the app's own code runs.
 
 Facts found while writing it:
