@@ -168,7 +168,11 @@ def left(android: Path) -> list[str]:
 
 def files_of(android: Path) -> set[str]:
     tree = (android / "current").resolve()
-    return {p.relative_to(tree).as_posix() for p in tree.rglob("*") if p.is_file() and not p.is_symlink()}
+    return {
+        p.relative_to(tree).as_posix()
+        for p in tree.rglob("*")
+        if p.is_file() and not p.is_symlink() and p.name != "build"
+    }
 
 
 def test_only_the_listed_files_are_kept(tmp_path, serve):
@@ -444,3 +448,20 @@ def test_a_copy_of_an_older_build_is_taken_as_that(tmp_path, serve):
         (copy / f"{name}.img").write_bytes(data)
     builds = [dataclasses.replace(about, parts=newer), about]
     assert first(tmp_path / "android", builds, [], given=copy)
+
+
+def test_an_older_android_is_noticed(tmp_path, serve, monkeypatch):
+    content = made_up(tmp_path / "w")
+    about = dataclasses.replace(serve(content).about(content), build="5")
+    android = tmp_path / "android"
+    assert not images.older(tmp_path / "ours", android)
+    assert install(android, about)
+    monkeypatch.setattr(images, "listed", lambda: KEPT)
+    monkeypatch.setattr(fetch, "builds", lambda: [about])
+    assert not images.older(tmp_path / "ours", android)
+    for named, older in (("6", True), ("4", False)):
+        parts = dict(about.parts, system=dataclasses.replace(about.parts["system"], sha256="1" * 64))
+        monkeypatch.setattr(
+            fetch, "builds", lambda p=parts, n=named: [dataclasses.replace(about, parts=p, build=n)]
+        )
+        assert images.older(tmp_path / "ours", android) == older

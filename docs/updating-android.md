@@ -10,6 +10,11 @@ builds, so moving to a newer one is routine, not an emergency, if the steps belo
 - `platform/pins.toml`, `android-dev.*`: the Android that our tests run on. Keep it the same as the first build above.
 - `platform/files.toml`: the files we keep. It is one list for every named build, so each must pass with it.
 
+**A fault to mend before a second build is named:** `libkd_graphics.so` is built with the places of three functions in one
+build's `libhwui.so` (`tools/symbols.py`), and nothing checks them when it runs. A package built for one build would
+jump into the wrong place in another whose library differs. Tests do not show it, as they build the library anew. Until
+the places are read on the user's computer, or checked, name a second build only if all three are the same in it.
+
 ## Noticing
 
 Every Monday `.github/workflows/android-build.yml` asks for the first byte of each pinned build and fails when one is gone
@@ -17,6 +22,8 @@ Every Monday `.github/workflows/android-build.yml` asks for the first byte of ea
 with 404 or 410. Only that leads setup to the next build; a wrong checksum or size stops it.
 
 ## Moving to a newer build
+
+`tools/api_diff.py OLD.jar NEW.jar` says first what differs, in what we use, between two jars of Android's classes.
 
 1. `python3 tools/newer_build.py` (`--build N` for a particular one). It fetches about 1.1 GB of images and 33 MB of lists
    into a copy of the repository under `build/newer/N`, pins them there and runs `kd fetch`, `kd build` and `kd test`. The
@@ -30,8 +37,8 @@ with 404 or 410. Only that leads setup to the next build; a wrong checksum or si
 ## How security fixes reach users
 
 They come in Google's newer builds. A user gets one when a kite-droid release names it and they run `kite-droid setup`,
-which asks before fetching. Nothing is fetched unasked, **and nothing yet tells them** that their Android is older than the
-package's: `doctor` or the first start should (not built).
+which asks before fetching. Nothing is fetched unasked. `doctor`, `list` and `setup` say when their Android is older than
+the package's; starting an app does not.
 
 ## What broke last time
 

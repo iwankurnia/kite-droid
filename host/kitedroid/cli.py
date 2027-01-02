@@ -201,6 +201,8 @@ def get_android(
         if not can_ask and not yes:
             raise Problem("Android has to be fetched and nobody can be asked: `kite-droid setup --yes`")
         if not as_json:
+            if images.older(where.android, where.data / "android"):
+                print("The Android here is older: this takes its place. Your apps and their data stay.")
             print(describe_android(about), flush=True)
         if not yes and not _asked("Fetch it now?"):
             return False
@@ -291,6 +293,10 @@ def run_list(as_json: bool) -> int:
     else:
         for app in apps:
             print(f"{app['id']}  {app['version_name']}  {app['label']}")
+    where = paths.find()
+    if images.older(where.android, where.data / "android"):
+        # Beside the answer, which with --json a program reads.
+        print(images.OLDER, file=sys.stderr)
     return 0
 
 

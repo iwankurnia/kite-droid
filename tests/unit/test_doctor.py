@@ -91,3 +91,9 @@ def test_a_tool_in_sbin_is_found_without_it_in_the_path(monkeypatch):
     monkeypatch.setattr(images.shutil, "which", lambda name, path: asked.append(path))
     images.tool("debugfs", "/usr/bin")
     assert "/usr/sbin" in asked[0].split(":")
+
+
+def test_an_older_android_is_one_line_with_the_command():
+    check = judged(android_older=True)["Android"]
+    assert "`kite-droid setup`" in doctor.report([check]).splitlines()[0]
+    assert "Android" not in judged()

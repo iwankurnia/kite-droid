@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import box, hostlibs, images, network
+from . import box, hostlibs, images, network, paths
 
 KERNEL_NEEDED = (5, 9)
 GTK_NEEDED = (4, 14)
@@ -107,6 +107,7 @@ class Facts:
     portal_service: bool = True
     unpackers_missing: tuple[str, ...] = ()
     certificates: bool = True
+    android_older: bool = False
 
 
 @dataclass(frozen=True)
@@ -185,10 +186,15 @@ def _desktop() -> dict:
 
 def _certificates() -> bool:
     """Whether a secure connection can be checked at all."""
-    paths = ssl.get_default_verify_paths()
-    if paths.capath and any(Path(paths.capath).glob("*.[0-9]")):
+    places = ssl.get_default_verify_paths()
+    if places.capath and any(Path(places.capath).glob("*.[0-9]")):
         return True
     return ssl.create_default_context().cert_store_stats()["x509_ca"] > 0
+
+
+def _android_older(environment: Mapping[str, str]) -> bool:
+    where = paths.find(environment)
+    return images.older(where.android, where.data / "android")
 
 
 def gather(environment: Mapping[str, str] = os.environ) -> Facts:
@@ -229,6 +235,7 @@ def gather(environment: Mapping[str, str] = os.environ) -> Facts:
         portal_service=desktop["portal_service"],
         unpackers_missing=tuple(name for name in images.TOOLS if not images.tool(name)),
         certificates=_certificates(),
+        android_older=_android_older(environment),
     )
 
 
@@ -455,7 +462,10 @@ def judge(facts: Facts) -> list[Check]:
         _unpackers,
         _roots,
     )
-    return [check(facts) for check in checks]
+    found = [check(facts) for check in checks]
+    if facts.android_older:
+        found.append(Check("Android", "limited", images.OLDER))
+    return found
 
 
 def report(checks: list[Check]) -> str:

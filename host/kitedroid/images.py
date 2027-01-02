@@ -322,6 +322,25 @@ def present(android: Path, which: str) -> bool:
     )
 
 
+OLDER = "Android here is older than the one this kite-droid names: `kite-droid setup` fetches that one."
+
+
+def older(ours: Path, android: Path) -> bool:
+    """Whether what was fetched into `android` is behind the newest build that we name. `ours` is where a
+    package may have put Android beside our own parts, which is not for `setup` to replace. Nothing is asked
+    of the network."""
+    if (ours / "system").is_dir() or not (android / "current/system").is_dir():
+        return False
+    first = fetch.builds()[0]
+    if present(android, key(first.parts, listed())):
+        return False
+    try:
+        # A later one than we name is not older: our package went back.
+        return int((android / "current/build").read_text(encoding="ascii")) <= int(first.build)
+    except (OSError, ValueError):
+        return True
+
+
 def install(
     android: Path,
     about: fetch.Android,
@@ -358,6 +377,7 @@ def install(
                         say(f"Fetching {part.file} ({part.packed / 1e6:.0f} MB)")
                         images[name] = fetch.download(part, downloads, secure)
                 build(new, images["system"], images["product"], keep, say)
+                (new / "build").write_text(about.build, encoding="ascii")
                 sync_tree(new)
                 target = android / "fetched" / which
                 if target.exists():
