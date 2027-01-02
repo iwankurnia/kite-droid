@@ -18,6 +18,10 @@ import sys
 
 # linux/nsfs.h: the user space that another space belongs to.
 OWNER_OF_SPACE = 0xB701
+# Open files of each process in a box. Files that are on their way through sockets count for the person, not
+# for the box, and a program is refused to send one when there are more than its own limit: 1024 for most of a
+# desktop. With this limit an app gets to 759 (measured), and the desktop goes on. Real apps have about 110.
+OPEN_FILES = 640
 NFTABLES = "libnftables.so.1"
 # As systemd sets it for the desktop, and Android for itself 600.
 WAITING_MESSAGES = b"512"
@@ -39,6 +43,7 @@ def child() -> int:
 def limit(pid: int, memory: int, processes: int) -> None:
     # A picture of the app's memory on the disk would hold its secrets.
     resource.prlimit(pid, resource.RLIMIT_CORE, (0, 0))
+    resource.prlimit(pid, resource.RLIMIT_NOFILE, (OPEN_FILES, OPEN_FILES))
     if memory:
         resource.prlimit(pid, resource.RLIMIT_DATA, (memory, memory))
     if processes:

@@ -63,6 +63,7 @@ Android work. It protects nothing: the app can undo it. That includes the `fstat
 | `--die-with-parent` | No box outlives the program that looks after it |
 | `bwrap` stays the box's first process | It collects ended children and does no more than that. As first process the app itself would get no default signals: `abort()` would not end it. So no `--as-pid-1`, and no program of our own |
 | Limits | A systemd scope of the person's: memory, swap and processes of the whole box. Without systemd, limits of the kernel for each process. For memory that is a guard against accidents only: it counts each process alone, and the kernel does not count memory that is laid over a reserved place, which Android's own allocator does |
+| 640 open files for each process | Linux counts the files that are on their way through sockets for each *person*, and refuses a program to send one when there are more than its own limit, 1024 for most of a desktop. An app that could go past that would stop every program from handing over windows and pictures (T243). With 640 it gets to 759, with a hundred senders at once too |
 
 The box has two sockets. `/kite/desktop` leads to the desktop's side, which takes one connection there and then
 closes the door. `/dev/socket/logdw` takes log messages. It is made for this box by a short helper of ours

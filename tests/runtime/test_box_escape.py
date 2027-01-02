@@ -440,6 +440,14 @@ def test_it_cannot_take_all_memory_or_processes(boxes):
     assert "Max processes             1000 " in said
 
 
+def test_it_cannot_use_up_the_persons_files_on_their_way(boxes):
+    """Never tried by filling sockets here: the container's user is the person, whose desktop would go."""
+    said = boxes.run("/system/bin/cat", "/proc/self/limits")
+    line = next(line for line in said.splitlines() if line.startswith("Max open files"))
+    # The second is the one that it could raise the first to. One message more holds 253 files.
+    assert [int(word) + 253 < 1024 for word in line.split()[3:5]] == [True, True]
+
+
 STARTER = """
 import sys, time
 sys.path[:0] = [{root!r} + "/tests/runtime", {root!r}]
