@@ -1,0 +1,247 @@
+# The sources the translator is built from (docs/translator.md): each project, the commit, and the parts of it
+# that are fetched. The commits are those of Google's build 17174557, the Android 17 that kite-droid runs, as
+# its manifest names them; a git commit's name is also the checksum of everything in it.
+
+# Teto: Google's Berberis with an ARM64 front end. Apache-2.0.
+[[project]]
+path = "teto"
+url = "https://github.com/denialwm/teto"
+commit = "18e25b04619a207eff0af7c99300688fb845b7e8"
+
+[[project]]
+path = "bionic"
+url = "https://android.googlesource.com/platform/bionic"
+commit = "1e1721d77f0129d8c097bc7a745c65cece499ae1"
+only = [
+    "/libc/",
+    "/libm/",
+    "/libdl/",
+    "/libstdc++/",
+    "/linker/",
+    "/tools/",
+    "/cpu_target_features/",
+    "/libfdtrack/",
+]
+
+[[project]]
+path = "build/make"
+url = "https://android.googlesource.com/platform/build"
+commit = "db2af4273fbe327f4d082f92e42193fbbedc3d1b"
+only = [
+    "/tools/fs_config/",
+]
+
+[[project]]
+path = "external/arm-optimized-routines"
+url = "https://android.googlesource.com/platform/external/arm-optimized-routines"
+commit = "f74bcf9b66322dc602a63ef10906d77959871b6e"
+
+[[project]]
+path = "external/fmtlib"
+url = "https://android.googlesource.com/platform/external/fmtlib"
+commit = "5dee8ff258e6e40937ac6d2d09be79c55472fe66"
+
+[[project]]
+path = "external/googletest"
+url = "https://android.googlesource.com/platform/external/googletest"
+commit = "d4f8dfa84e60fc2e430fb5ab94e0f005f7732f44"
+only = [
+    "/googletest/include/",
+    "/googlemock/include/",
+    "/googletest/Android.bp",
+    "/googlemock/Android.bp",
+    "/Android.bp",
+]
+
+[[project]]
+path = "external/gwp_asan"
+url = "https://android.googlesource.com/platform/external/gwp_asan"
+commit = "9e6353a0836fb6605e824a69685a49c82cab82ff"
+
+[[project]]
+path = "external/icu"
+url = "https://android.googlesource.com/platform/external/icu"
+commit = "1e7e33d3e9d275174ee05ff172ad48c88b710106"
+only = [
+    "/LICENSE*",
+    "/NOTICE*",
+    "/icu4c/LICENSE",
+    "/libicu/",
+    "/libandroidicu/",
+    "/libandroidicuinit/",
+    "/icu4c/source/common/",
+    "/icu4c/source/i18n/",
+    "/icu4c/source/stubdata/",
+    "/icu4c/source/Android.bp",
+    "/icu4c/Android.bp",
+    "/android_icu4c/",
+]
+
+[[project]]
+path = "external/llvm-libc"
+url = "https://android.googlesource.com/platform/external/llvm-libc"
+commit = "e1088877cf529b205f7981e1cf1df03d9f31061e"
+
+[[project]]
+path = "external/lzma"
+url = "https://android.googlesource.com/platform/external/lzma"
+commit = "836ea7101b947aeaabc67bf5fd86dcafcc062c33"
+
+[[project]]
+path = "external/scudo"
+url = "https://android.googlesource.com/platform/external/scudo"
+commit = "b2035bc568891c87d417860dc6e4e9b2e0c9dbc5"
+
+[[project]]
+path = "external/vulkan-headers"
+url = "https://android.googlesource.com/platform/external/vulkan-headers"
+commit = "c855fcd7da025617a7b9380723758b867f5a629b"
+only = [
+    "/include/",
+    "/registry/",
+    "/Android.bp",
+    "/LICENSE*",
+]
+
+[[project]]
+path = "external/zlib"
+url = "https://android.googlesource.com/platform/external/zlib"
+commit = "e0436b83e21fce225a50a4c1327be6f7261d1076"
+
+[[project]]
+path = "frameworks/av"
+url = "https://android.googlesource.com/platform/frameworks/av"
+commit = "358ba8a2ab5cfa9316d24bce62fe5f3fd42dc50e"
+only = [
+    "/media/ndk/",
+    "/media/libaaudio/",
+    "/camera/ndk/",
+    "/media/module/",
+]
+
+[[project]]
+path = "frameworks/base"
+url = "https://android.googlesource.com/platform/frameworks/base"
+commit = "008444ab4b0b846a884dcbe6de97d8d5cd4e7451"
+only = [
+    "/core/jni/include/",
+    "/native/",
+    "/media/native/",
+    "/libs/hwui/apex/",
+]
+
+[[project]]
+path = "frameworks/libs/native_bridge_support"
+url = "https://android.googlesource.com/platform/frameworks/libs/native_bridge_support"
+commit = "e84e7dea6d9bc61758bf14d26d4814bb4fa76600"
+
+[[project]]
+path = "frameworks/native"
+url = "https://android.googlesource.com/platform/frameworks/native"
+commit = "593e3052380a5890d9c5fcefcda1e7275f6a2c01"
+only = [
+    "/opengl/include/",
+    "/opengl/libs/",
+    "/libs/nativewindow/",
+    "/libs/nativebase/",
+    "/libs/arect/",
+    "/libs/binder/",
+    "/libs/math/",
+    "/include/",
+    "/vulkan/include/",
+    "/headers/",
+    "/libs/gui/",
+    "/libs/ui/",
+    "/vulkan/",
+    "/Android.bp",
+]
+
+[[project]]
+path = "frameworks/wilhelm"
+url = "https://android.googlesource.com/platform/frameworks/wilhelm"
+commit = "70738feb68fd7e9b2f75ddc99dc4371cd823d919"
+
+[[project]]
+path = "hardware/libhardware"
+url = "https://android.googlesource.com/platform/hardware/libhardware"
+commit = "702e817de0374fffa5ba6d5edf4a6389cbe54d59"
+only = [
+    "/include_all/",
+    "/include/",
+    "/Android.bp",
+]
+
+[[project]]
+path = "packages/modules/NeuralNetworks"
+url = "https://android.googlesource.com/platform/packages/modules/NeuralNetworks"
+commit = "d5cf88d1887abd893738056d83e1ad4d9788bcf5"
+only = [
+    "/runtime/include/",
+    "/shim_and_sl/",
+    "/common/types/",
+]
+
+[[project]]
+path = "prebuilts/clang/host/linux-x86"
+url = "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86"
+commit = "f2a51799ed27862d57ebe4e6411f4d6b41f89dd7"
+only = [
+    "/clang-r596125/",
+    "!/clang-r596125/**/python3*",
+    "!/clang-r596125/**/*lldb*",
+]
+
+[[project]]
+path = "system/core"
+url = "https://android.googlesource.com/platform/system/core"
+commit = "f27a8b52f9bf2b6c185c244ea0d7373df6ecfd8a"
+only = [
+    "/libcutils/",
+    "/libutils/",
+    "/libsystem/",
+    "/include/",
+    "/libsync/",
+    "/libprocessgroup/",
+    "/property_service/libpropertyinfoparser/",
+    "/libvndksupport/",
+    "/Android.bp",
+]
+
+[[project]]
+path = "system/libbase"
+url = "https://android.googlesource.com/platform/system/libbase"
+commit = "fb6ac5c11eca32643491c8132575f33418d7f545"
+
+[[project]]
+path = "system/libprocinfo"
+url = "https://android.googlesource.com/platform/system/libprocinfo"
+commit = "54cf7af5bbd9ac8613fe5101e955a02855943f7e"
+
+[[project]]
+path = "system/libziparchive"
+url = "https://android.googlesource.com/platform/system/libziparchive"
+commit = "34d05374ccef9b94740886ba56a9c777dc757dc6"
+
+[[project]]
+path = "system/logging"
+url = "https://android.googlesource.com/platform/system/logging"
+commit = "c9c510f8657ae7a57295409d3c24301122c4105b"
+
+[[project]]
+path = "system/unwinding"
+url = "https://android.googlesource.com/platform/system/unwinding"
+commit = "fe6374ed3fc8b7f137f04063c1b3292ee77d29f7"
+[[project]]
+path = "libnativehelper"
+url = "https://android.googlesource.com/platform/libnativehelper"
+commit = "d4b8e830714808ebeb0fe57bb104fc3ce0da4842"
+
+[[project]]
+path = "external/google-highway"
+url = "https://android.googlesource.com/platform/external/google-highway"
+commit = "c67f41086eb3b9cf231fb46c4726b2324e790bb7"
+only = [
+    "/hwy/",
+    "/Android.bp",
+    "/LICENSE*",
+]

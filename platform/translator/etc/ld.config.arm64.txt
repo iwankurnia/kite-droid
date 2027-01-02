@@ -1,0 +1,11 @@
+# Where the ARM64 linker finds the libraries of the translator's package. It reads this at the start of every
+# app with ARM64 code; an app's own folder is added by the app's own namespace.
+dir.translated = /system
+dir.translated = /data
+dir.translated = /apex
+
+[translated]
+namespace.default.visible = true
+namespace.default.isolated = false
+namespace.default.search.paths = /data/translator/lib64/arm64
+namespace.default.permitted.paths = /data/translator/lib64/arm64

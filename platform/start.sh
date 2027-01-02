@@ -6,6 +6,7 @@
 # CLASSPATH   our dex (and more to test)
 # KD_PREPARED the folder prepare.py made, for the class paths
 # KD_NATIVE   our libraries for Android's side (build/native)
+# KD_TRANSLATOR the translator's package, for an app that has code for ARM64 only (docs/translator.md)
 # KD_BOOT     where the boot image is, if not /data/boot
 set -eu
 # An app is number 10100: Android lets number 0 do everything (T24). The box starts it as that. In a
@@ -45,6 +46,14 @@ export ANDROID_ART_ROOT=/apex/com.android.art
 export ANDROID_I18N_ROOT=/apex/com.android.i18n
 export ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
 
+# The runtime looks for the translator by name alone. Only an app that needs it gets it: it takes memory.
+if [ -n "${KD_TRANSLATOR:-}" ]; then
+    export LD_LIBRARY_PATH="$KD_TRANSLATOR/lib64"
+    set -- -XX:NativeBridge=libberberis_arm64.so -Dkitedroid.translated=arm64-v8a /system/bin "$@"
+else
+    set -- /system/bin "$@"
+fi
+
 # Where the runtime keeps what it compiles; without it every start warns.
 mkdir -p "$ANDROID_DATA/dalvik-cache/x86_64"
 
@@ -52,4 +61,4 @@ mkdir -p "$ANDROID_DATA/dalvik-cache/x86_64"
 # moved copy of the image: 14 MB more for every app (T4).
 # Set for this program alone: the desktop's own programs, such as a shell's tools, cannot load it.
 LD_PRELOAD=$preload exec /system/bin/app_process64 -Xgc:CC "-Ximage:$boot/boot.art" -Xnorelocate \
-    "-Dkitedroid.boot.image=$boot/boot.art" /system/bin "$@"
+    "-Dkitedroid.boot.image=$boot/boot.art" "$@"

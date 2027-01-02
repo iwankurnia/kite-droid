@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APPS = ROOT / "tests/apps"
+ARM64 = ROOT / "build/arm64"
 # From `tools/kd fetch` (platform/pins.toml).
 AAPT2 = ROOT / "cache/downloads/aapt2.jar"
 APKSIG = ROOT / "cache/downloads/apksig.jar"
@@ -108,6 +109,11 @@ def compiled(name: str, version: int = 1) -> dict[str, tuple[zipfile.ZipInfo, by
             compile_c(java, source / "native", library)
             packed = zipfile.ZipInfo(f"lib/x86_64/{library.name}")
             found[packed.filename] = (packed, library.read_bytes())
+        # Code for ARM64 comes from `tools/kd translator`, which has a compiler for it. Without it the app is
+        # packed all the same, and its test is left out.
+        if (source / "arm64").is_dir() and (ARM64 / f"lib{name}.so").is_file():
+            packed = zipfile.ZipInfo(f"lib/arm64-v8a/lib{name}.so")
+            found[packed.filename] = (packed, (ARM64 / f"lib{name}.so").read_bytes())
         return found
 
 
