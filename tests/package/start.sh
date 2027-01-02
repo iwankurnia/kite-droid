@@ -18,8 +18,10 @@ case "$system" in
         # pacman itself fills in \$repo and \$arch.
         # shellcheck disable=SC2016
         echo 'Server=https://archive.archlinux.org/repos/2026/12/28/$repo/os/$arch' >/etc/pacman.d/mirrorlist
-        pacman -Syu --noconfirm >/dev/null
-        pacman -U --noconfirm "$packages"/kite-droid-[0-9]*.pkg.tar.zst >/dev/null
+        # The archive is slow at times: a second try goes on with what the first one left.
+        pacman -Syu --noconfirm --disable-download-timeout >/dev/null ||
+            pacman -Syu --noconfirm --disable-download-timeout >/dev/null
+        pacman -U --noconfirm --disable-download-timeout "$packages"/kite-droid-[0-9]*.pkg.tar.zst >/dev/null
         ;;
     *)
         echo "start.sh: no such system: $system" >&2
