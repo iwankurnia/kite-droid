@@ -368,6 +368,14 @@ class TestCommandTest(unittest.TestCase):
         self.assertTrue(asked[0][2].endswith("tests/apps -s"), asked[0][2])
         self.assertTrue(self.pictures_taken)
 
+    def test_a_day_is_an_hour_and_its_short_form_four_minutes(self):
+        for name, length in (("day", "60,60"), ("day-short", "12,20")):
+            with self.subTest(name):
+                asked = self.ran(name)[1]
+                self.assertEqual([(kind, gpu) for kind, gpu, _ in asked], [("desk-android", True)])
+                self.assertTrue(asked[0][2].startswith(f"env KD_DAY={length} "), asked[0][2])
+                self.assertTrue(asked[0][2].endswith("tests/long/day.py -s"), asked[0][2])
+
     def test_another_name_runs_no_app(self):
         asked = self.ran("something")[1]
         self.assertFalse(self.pictures_taken)

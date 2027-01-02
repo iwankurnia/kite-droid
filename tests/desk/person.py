@@ -86,8 +86,9 @@ class Person:
         self.desk.pointer.button(True)
         self.desk.pointer.button(False)
 
-    def drag(self, x: int, y: int, to_x: int, to_y: int, steps: int = 20) -> None:
-        self.wait_still()
+    def drag(self, x: int, y: int, to_x: int, to_y: int, steps: int = 20, still: bool = True) -> None:
+        if still:
+            self.wait_still()
         self._move(x, y)
         self.desk.pointer.button(True)
         for step in range(1, steps + 1):

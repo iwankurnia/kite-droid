@@ -184,6 +184,18 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 Which H.264, HEVC and AAC decoders may be shipped is a question for the owner before a release: see D16 in
 [DECISIONS.md](DECISIONS.md).
 
+## With real apps
+
+`tests/desk/test_real_media.py` (2027-01-02), sound taken from the silent speaker and pictures from the test screen:
+
+- Shattered Pixel Dungeon's music is heard. Fossify Music plays a made-up song with its title and cover.
+- Fossify Gallery plays the flash film with picture and sound: flashes and beeps about 40 ms apart by pictures
+  of the screen taken in turn, a way of measuring good to a tenth of a second only. The 20 ms of M5.4 is shown
+  for our `MediaPlayer` test, not for real apps.
+- VLC shows the film's flashes. Its log shows Android's surface format, so it decodes through `MediaCodec`, but
+  names no decoder: whether the chip or the processor did the work was not seen.
+- AntennaPod plays a local episode as the desktop's player, and plays on with its window closed.
+
 ## Known faults
 
 Found with real apps (`tests/desk/test_real_media.py`, 2027-01-02).
