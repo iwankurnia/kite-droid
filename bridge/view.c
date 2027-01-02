@@ -19,6 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "errands.h"
 #include "view_shared.h"
 
 #define EXPORT __attribute__((visibility("default")))
@@ -98,6 +99,7 @@ static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
 static struct pw_thread_loop *thread;
 static struct pw_loop *loop;
 static struct pw_context *context;
+static struct errands errands = ERRANDS_INIT;
 // From here on the thread's own.
 static struct pw_core *core;
 static struct pw_registry *registry;
@@ -1003,7 +1005,7 @@ static int started(void) {
     loop = pw_thread_loop_get_loop(thread);
     context = pw_context_new(loop, pw_properties_new(PW_KEY_CONFIG_NAME, "client.conf", NULL), 0);
     sweeper = pw_loop_add_event(loop, on_sweep, NULL);
-    if (!context || !sweeper || pw_thread_loop_start(thread)) {
+    if (!context || !sweeper || !errands_begin(&errands, loop) || pw_thread_loop_start(thread)) {
         if (context) pw_context_destroy(context);
         pw_thread_loop_destroy(thread);
         context = NULL;
@@ -1027,10 +1029,8 @@ static struct app *app_of(unsigned handle) {
     return app;
 }
 
-static int do_begin(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_begin(void *user) {
     struct app *app = ((struct errand *)user)->app;
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     app->handle = ++last_handle;
     app->next = apps;
     apps = app;
@@ -1043,50 +1043,35 @@ static int do_begin(struct spa_loop *on, bool async, uint32_t seq, const void *d
         pw_loop_signal_event(loop, sweeper);
     }
     look(app);
-    return 0;
 }
 
-static int do_there(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_there(void *user) {
     struct errand *errand = user;
     struct app *app = app_of(errand->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     errand->count = app && !app->over && !app->full;
-    return 0;
 }
 
-static int do_allow(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_allow(void *user) {
     struct errand *errand = user;
     struct app *app = app_of(errand->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
-    if (!app) return 0;
+    if (!app) return;
     app->allowed = errand->allowed;
     if (!app->allowed) close_all(app, EACCES);
-    return 0;
 }
 
-static int do_count(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_count(void *user) {
     struct errand *errand = user;
     struct app *app = app_of(errand->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     for (int i = 0; app && i < MOST_STREAMS; i++) errand->count += app->streams[i] != NULL;
-    return 0;
 }
 
-static int do_end(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size, void *user) {
+static void do_end(void *user) {
     struct app *app = app_of(((struct errand *)user)->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     if (app) end_app(app);
-    return 0;
 }
 
-// The lock is PipeWire's rule for a call that waits; it is let go of meanwhile.
-static void send_out(spa_invoke_func_t what, struct errand *errand) {
-    pw_thread_loop_lock(thread);
-    pw_loop_invoke(loop, what, 0, NULL, 0, true, errand);
-    pw_thread_loop_unlock(thread);
+static void send_out(void (*what)(void *user), struct errand *errand) {
+    errands_do(&errands, what, errand);
 }
 
 // A socket on which one app asks for cameras: its end, which goes to the app, or a negative errno. `tell` is
