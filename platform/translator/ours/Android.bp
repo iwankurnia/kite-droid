@@ -16,8 +16,14 @@ cc_library_static {
         // An app may bring its own ICU: libc must neither offer these names nor take them from elsewhere.
         "-fvisibility=hidden",
         "-DU_STATIC_IMPLEMENTATION",
+        // Android's settings for ICU refuse anybody who does not say that they use the shared one. Theirs is
+        // about its data file, and nothing here reads that.
+        "-DANDROID_LINK_SHARED_ICU4C",
     ],
-    include_dirs: ["external/icu/icu4c/source/common"],
+    include_dirs: [
+        "external/icu/android_icu4c/include",
+        "external/icu/icu4c/source/common",
+    ],
     header_libs: ["libc_headers"],
     system_shared_libs: [],
 }

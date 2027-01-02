@@ -578,6 +578,11 @@ class Generator:
             # Stand-ins are empty: what stays open is checked against Android afterwards.
             flags.append("-Wl,--unresolved-symbols=ignore-all" if system is X86_64 else "-Wl,--no-undefined")
         else:
+            # A tool of the build is used here only, so it takes everything into itself.
+            for name in parts.get("shared_libs", []):
+                other = self.chooser.find(name, module.folder)
+                statics += [self.archive(other, system)]
+                statics += self.static_libraries(other, system, "static", [])
             flags += [f"-L{self.compiler}/lib/x86_64-unknown-linux-gnu", "-fuse-ld=lld", "-nostdlib++"]
             statics += [f"{self.compiler}/lib/x86_64-unknown-linux-gnu/libc++.a"]
             statics += [f"{self.compiler}/lib/x86_64-unknown-linux-gnu/libc++abi.a"]
