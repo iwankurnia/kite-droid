@@ -3,7 +3,7 @@
 A package other people can install.
 
 ## M10.1 The security review
-Status: open
+Status: open (waits for M6.4, M11.2 and the long fuzzing)
 Needs: M6.4, M7.3
 Model: Opus
 Proof: -
@@ -21,7 +21,7 @@ Proof: -
 **Done when** each finding is fixed or accepted by the owner in writing; an hour of fuzzing per target finds nothing new.
 
 ## M10.2 Packages
-Status: open (waits for the four-system run)
+Status: done
 Needs: M9.4
 Model: Sonnet
 Proof: -
