@@ -270,15 +270,24 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T205 Camera apps crash without `CamcorderProfile`'s native methods**, also those that only take photos. An empty list is taken well.
 - **T206 A native method of another shape in the image than in the jar is called with the wrong arguments** (T73): `Camera.setHasPreviewCallback` has three
   booleans in the image and two in the jar. `tools/native_calls.py` takes our class's shape where the name is the same: write the image's.
+- **T207 Vorbis codec data is two headers to Android and three to us.** An app gives csd-0 (identification) and csd-1 (setup); our extractor adds a
+  comment header in the middle. Lace the first and the last, the middle one empty; FFmpeg otherwise says "Third header is not the setup header".
+- **T208 `pw-cat --playback --target=<a source>` plays to the speaker instead.** To speak into a made-up microphone start it with `--target=0` and link its
+  ports into the node's `input_` ports with `pw-link` (`tests/desk/test_sound_door.py`).
 - **T210 The files under `apex/` come out of the packages in `system/apex`,** which Android never opens at run time and `files.toml` does not list: whoever unpacks on a user's computer (M9.2) needs them once. The virtual machine module cannot be left out whole: its jar is on the boot class path.
 - **T211 A library loaded by name shows in no `DT_NEEDED`** (NDK ones in `public.libraries.txt`, the framework's `*_jni.so`), and a missing font or language shows only as wrong text: `tools/files_used.py` has a rule for each.
 - **T212 `debugfs rdump` writes outside its target** when a folder in the image holds an entry named like `../x`. Images are only ever unpacked inside bubblewrap, and the tree is checked afterwards (`images.py`).
 - **T213 A module's `etc` is not only configuration:** without `com.android.virt/etc`'s flag files every package check ends in `ExceptionInInitializerError`, although nothing starts a virtual machine. Leave files out by name, and run an install after.
 - **T214 The unpacked tree holds absolute links** (`/system/...`), which point at the desktop's own folders outside the box: never follow a link when walking it (`library.sync_tree`). Android's folders also carry modes for its own users (0750, 0751); they are set to 0755.
+- **T220 `Binder.getCallingUid()` ends the process inside a call over RPC binder** (`LOG_ALWAYS_FATAL` in `IPCThreadState`): that way knows no caller. `ContentProvider` asks on every call.
+- **T221 RPC binder wants a parcel made for its object** (`Parcel.obtain(binder)`): a plain one is refused, and one sent twice ends the process. The kernel's way takes both.
+- **T222 A library loaded with `System.load` cannot link to `libandroid_runtime.so`** (the app's linker namespace does not show `libicu.so`): preload it.
+- **T223 Bionic ends the process when a descriptor changes hands without saying so:** before handing a plain one to a C++ `unique_fd`, give it the owner's tag with `android_fdsan_exchange_owner_tag`.
+- **T224 Objects of another process are let go only when the garbage collector runs:** 10,000 handed over are 10,000 held. A limit of 4,096 handles broke an honest app; Android itself warns at 5,000.
+- **T225 The reply to handle 0 in our binder stand-in is a constant:** freeing it, as every other reply, ends the process.
 
 ## Packages
 
 - **T240 `tools/licences.py` decides what a package holds:** a folder that it does not name is left out without a word, and the package then fails at its first import. `tests/unit/test_package.py` fails for any file under `host/` or `platform/` that it does not name.
 - **T241 The box's options reach bubblewrap through `--args`**, a descriptor, not the command line: a stand-in that changes them has to rewrite that descriptor (`tests/package/test_install.py`).
 - **T242 `makepkg` writes the folder it builds in into the package** (`.BUILDINFO`): build in the same folder every time, or the same sources give other bytes.
-

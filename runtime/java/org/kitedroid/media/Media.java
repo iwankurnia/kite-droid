@@ -1,6 +1,7 @@
 package org.kitedroid.media;
 
 import android.media.AudioTrack;
+import android.media.AudioRecord;
 import android.media.SoundPool;
 import android.media.audiofx.AudioEffect;
 import java.io.FileDescriptor;
@@ -33,6 +34,7 @@ public final class Media {
         // These two load a library of their own as they are first used, which would put Android's methods
         // back over ours: made ready first (T192).
         Replace.install(ready(SoundPool.class));
+        Replace.install(AudioRecord.class);
         Replace.install(ready(AudioEffect.class));
         Replace.install(android.media.AudioSystem.class);
         Replace.install(android.media.MediaCodec.class);

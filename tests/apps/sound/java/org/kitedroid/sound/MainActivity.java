@@ -5,13 +5,19 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioRecord;
 import android.media.AudioTimestamp;
 import android.media.AudioTrack;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaRecorder;
 import android.media.SoundPool;
 import android.os.Bundle;
 import android.util.Log;
 import android.widget.TextView;
 import java.io.IOException;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,8 +57,109 @@ public class MainActivity extends Activity {
         return "track";
     }
 
+    /** Records one second through AudioRecord or AAudio and says its pitch and its loudest sample. */
+    private void record(String mode) {
+        short[] heard = new short[RATE];
+        if (mode.equals("record-film")) {
+            recorder(heard);
+        } else if (mode.equals("record-aaudio")) {
+            System.load(LIBRARY.toString());
+            Log.i(TAG, "frames " + Native.aaudioRecord(heard));
+        } else {
+            AudioRecord record = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, RATE);
+            record.startRecording();
+            // The microphone is opened after the recording starts.
+            record.read(heard, 0, RATE / 2);
+            int got = 0;
+            while (got < RATE) {
+                int took = record.read(heard, got, RATE - got);
+                if (took <= 0) {
+                    break;
+                }
+                got += took;
+            }
+            record.stop();
+            record.release();
+            Log.i(TAG, "frames " + got);
+        }
+        int crossings = 0;
+        int loud = 0;
+        for (int i = 1; i < heard.length; i++) {
+            crossings += heard[i - 1] <= 0 && heard[i] > 0 ? 1 : 0;
+            loud = Math.max(loud, Math.abs(heard[i]));
+        }
+        Log.i(TAG, "heard " + crossings + " " + loud);
+        Log.i(TAG, "done");
+    }
+
+    /** Two seconds through MediaRecorder into a file, then one second of it, half a second in, unpacked. */
+    private void recorder(short[] heard) {
+        String file = HOME.resolve("heard.mp4").toString();
+        try {
+            MediaRecorder recorder = new MediaRecorder(this);
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioSamplingRate(RATE);
+            recorder.setOutputFile(file);
+            recorder.prepare();
+            recorder.start();
+            Thread.sleep(2500);
+            recorder.stop();
+            recorder.release();
+            unpack(file, heard);
+        } catch (IOException | InterruptedException error) {
+            Log.i(TAG, "no film: " + error);
+        }
+    }
+
+    private void unpack(String file, short[] heard) throws IOException {
+        MediaExtractor film = new MediaExtractor();
+        film.setDataSource(file);
+        film.selectTrack(0);
+        MediaCodec codec = MediaCodec.createDecoderByType("audio/mp4a-latm");
+        codec.configure(film.getTrackFormat(0), null, null, 0);
+        codec.start();
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        int skip = RATE / 2;
+        int got = 0;
+        boolean ended = false;
+        long until = System.nanoTime() + 10_000_000_000L;
+        while (got < heard.length && !ended && System.nanoTime() < until) {
+            int in = codec.dequeueInputBuffer(1000);
+            if (in >= 0) {
+                int size = film.readSampleData(codec.getInputBuffer(in), 0);
+                codec.queueInputBuffer(in, 0, Math.max(size, 0), film.getSampleTime(),
+                        size < 0 ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+                film.advance();
+            }
+            int out = codec.dequeueOutputBuffer(info, 1000);
+            if (out >= 0) {
+                ShortBuffer samples =
+                        codec.getOutputBuffer(out).order(ByteOrder.nativeOrder()).asShortBuffer();
+                for (int i = 0; i < info.size / 2 && got < heard.length; i++) {
+                    if (skip > 0) {
+                        skip--;
+                    } else {
+                        heard[got++] = samples.get(i);
+                    }
+                }
+                ended = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                codec.releaseOutputBuffer(out, false);
+            }
+        }
+        codec.release();
+        film.release();
+        Log.i(TAG, "frames " + got);
+    }
+
     private void play() {
         String mode = mode();
+        if (mode.startsWith("record")) {
+            record(mode);
+            return;
+        }
         if (mode.equals("aaudio") || mode.equals("opensl")) {
             System.load(LIBRARY.toString());
             int frames = mode.equals("aaudio")

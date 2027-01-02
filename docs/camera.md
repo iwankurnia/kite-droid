@@ -1,7 +1,7 @@
 # How Android films with the desktop's cameras
 
 Android's two camera interfaces, `android.hardware.camera2` (and CameraX on it) and the old `android.hardware.Camera`, film with
-the cameras that the desktop's PipeWire knows. Built in M6.2. The microphone (M6.3) and a shared screen (M6.4) can go the same way.
+the cameras that the desktop's PipeWire knows. Built in M6.2. The microphone ([sound.md](sound.md)) and a shared screen (M6.4) go the same way.
 
 ```
 in the app's box                                             | in the helper
@@ -72,5 +72,5 @@ app -> Camera2 or the old Camera                             |
 
 ## What is not there yet
 
-- Sound in films (M6.3). Maker's extensions, RAW, several cameras as one, torch, reprocessing, high-speed sessions. The NDK's camera interface.
+- Maker's extensions, RAW, several cameras as one, torch, reprocessing, high-speed sessions. The NDK's camera interface.
 - **Never tried:** a real camera, one that hands over chip buffers, an AMD or NVIDIA chip.

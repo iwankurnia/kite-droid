@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M6.2, M6.5 and M7.1 to M7.5 are built.** Camera: [camera.md](camera.md); **M6.3 and M6.4 can begin**, the same way. Sound and films (M5) were tried with real apps: a game, Fossify Music, Gallery and AntennaPod play ([media.md](media.md)). M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M6.3, M6.5, M7.1 to M7.5 and M9 are built.** Camera: [camera.md](camera.md); microphone: [sound.md](sound.md); **M6.4 can begin**, the same way. Sound and films (M5) were tried with real apps: a game, Fossify Music, Gallery and AntennaPod play ([media.md](media.md)). M8 (memory) is skipped for now on the owner's word; M11 is next. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 **M9.1a** (Google's SDK image) is done: all tests pass on it, and the owner kept D1 ([DECISIONS.md](DECISIONS.md)). Next is **M9.1**.
 
@@ -36,14 +36,15 @@
 - A settings window for each app (`ui/app_settings.py`, `manage.py`): from its menu entry, `kite-droid settings ID`, or Android's app settings after a press. Folders and picked files taken back, network and links, sizes, clearing cache or data, uninstalling with or without the data (kept data goes to the same signer only; `kite-droid remove ID` deletes it).
 - Copy, paste, drag and drop both ways (`clipboard.py`, `drag.py`, `files/Clips.java`, `window/Dragging.java`), decided on the desktop's side: nothing in the background. Apps that ask who would open a link or take a share are told "Desktop".
 - Cameras (`door/camera.py`, `bridge/view.c`, `runtime/java/org/kitedroid/camera/`): Camera2, CameraX and the old interface show, take photos and film; the helper films and shares memory, and closes the camera when the app is unseen or the yes is taken back. Open Camera's 1080p photo and Binary Eye's code are tests.
+- Microphone (`bridge/speaker.c`, `media/Recording.java`): `AudioRecord`, AAudio input and `MediaRecorder` record the desktop's chosen source after a yes, else silence; never a monitor ([sound.md](sound.md)).
 - What is made on the computer (`setup.py`): once, anew after an update of Android's parts, each app's code then at its next start. A window with Cancel after 2 s.
 
 ## What does not
 
 - A tap in the moment when an app is made anew for its window's size, just after its start, gets lost (`Asker.touch` in `test_media_store.py`).
 - No location, Bluetooth or accelerometer for apps. Organic Maps was seen only as far as its offline "download the map" screen.
-- **No microphone** (M6.3: recordings are silent until then), **no screen sharing** (M6.4).
-- A yes to the microphone opens nothing yet: the app holds the permission and finds no such service behind it.
+- **No screen sharing** (M6.4).
+- **Microphone:** only a made-up one was recorded from; echo cancelling and a real desktop's sign were not seen. No OpenSL ES recorder.
 - **Cameras:** only made-up ones were tried, never a real one, one with chip buffers, or another maker's chip. No focus or light controls, no flash, no sound in films, no NDK camera. An app that insists on a back camera may refuse. The preview's cost is just under its limit, and over 15 % of a core at the processor's lowest clock ([MEASUREMENTS.md](MEASUREMENTS.md)).
 - Notifications were never shown by a real desktop's service: only a made-up one.
 - Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod that now passes with sound (playing, pause, on with the window closed). It offers no next or previous.
@@ -182,9 +183,11 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M5.1 to M5.6, built on a branch of their own: native calls replaced ([redirect.md](redirect.md)), sound ([sound.md](sound.md)), decoding, files, `MediaPlayer`, the NDK's media interfaces, encoding and recording ([media.md](media.md)). H.264 at 1080p60 on the chip costs 0.014 s of a core for a second of film. Found on the way: an app's direct buffers are big-endian unless told; Android's `MediaPlayer` closes its stream at once; FFmpeg's VA-API needs each part named under `--disable-everything`; this chip's driver encodes with a fixed quality only. Not seen: VLC, Fossify Music and Gallery with these films; HLS in `MediaPlayer`; subtitles; encoders and muxer through the NDK.
 - **2027-01-02** M5.2 again, at the review: an app with a PipeWire connection of its own could record the speaker and raise its own rights, so the helper plays now and the app fills shared memory (T190).
 - **2027-01-02** M6.2: cameras ([camera.md](camera.md)). Recording from a chip-drawn window had never worked since M5.6 (T201); Intel's driver swaps a JPEG's colours (T203). Two ways to make the upload to the chip cheaper brought nothing: mapping its memory is the cost. T200 to T206. Seen on the way, M5's: `AudioSystem.listAudioPorts` and `AudioTrack.native_set_offload_end_of_stream` differ between jar and image; `SoundPool` refuses some Vorbis sounds of Open Camera ("Third header is not the setup header").
+- **2027-01-02** M6.3: the microphone. Vorbis films with Android's two headers failed since M5 (T207, SoundPool's Ogg sounds). `AudioTrack.native_set_offload_end_of_stream` is in the image only; left, as Java refuses the call on a track that is not offloaded, which ours never are. `pw-cat` cannot play into a source (T208). T207, T208.
 - **2027-01-02** M9.1: recorded with inotify over the tests, the ten apps, real media and the camera (801 files opened); the rest by stated rules. The modules' `.apex` packages (516 MB) are never opened at run time, only unpacked once. T210, T211.
 - **2027-01-02** M9.2: one real fetch from Google worked (182 s, 2.92 GB at the most). Dropping the whole `etc` of the virtual-machine module broke every install, as its flags are read (T213); only its machine images are left out.
 - **2027-01-02** M9.3; also mended from M9.2: `debugfs` was not found for a person whose PATH lacks `/usr/sbin`.
 - **2027-01-02** M9.4: licence check and NOTICE; found that a package's graphics library fits one Android build only.
 - **2027-01-02** M9: the addresses of libhwui built into the graphics library are gone; they are looked up during preparation.
+- **2027-01-02** M11.1: calls between two processes through a broker, an experiment: safe, fast and light in the tests, with what is not shown yet, in [binder.md](binder.md) (T220 to T225).
 - **2027-01-02** M10.2: `tools/kd package` makes the archive, `.deb`, RPM and Arch package (0.1.0) with FFmpeg's source beside them; `--microg` adds `kite-droid-microg` (recipe only until M11.3); `--test` installs, uses and removes them on four systems. D2 and D16 decided, M9.4 done. T240 to T242.

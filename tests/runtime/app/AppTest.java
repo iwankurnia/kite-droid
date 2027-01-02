@@ -261,7 +261,9 @@ public final class AppTest {
         assert !packages.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
         // The image's web view, which the box holds.
         assert packages.hasSystemFeature(PackageManager.FEATURE_WEBVIEW);
-        equal(6, packages.getSystemAvailableFeatures().length);
+        // A computer without one records silence.
+        assert packages.hasSystemFeature(PackageManager.FEATURE_MICROPHONE);
+        equal(7, packages.getSystemAvailableFeatures().length);
     }
 
     public void testTheScreenAndBothLanguages() {

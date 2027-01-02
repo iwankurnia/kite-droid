@@ -912,19 +912,17 @@ static void *build_extra(const char *mime, void *const *csd, const size_t *len, 
         return copy;
     }
     if (strcmp(mime, "audio/vorbis") == 0) {
-        size_t a = len[0], b = count > 1 ? len[1] : 0;
-        size_t total = 11 + a + b;
-        uint8_t *all = calloc(1, total);
+        // csd-0 is the identification header and the last one the setup header; a comment header between
+        // them is not read. T207: the decoder wants the three laced as Ogg does, the middle one empty.
+        size_t a = len[0], b = len[count - 1];
+        if (a >= 255) return NULL;
+        uint8_t *all = calloc(1, 3 + a + b);
         if (!all) return NULL;
         all[0] = 2;
         all[1] = (uint8_t)a;
-        all[2] = (uint8_t)(a >> 8);
         if (a) memcpy(all + 3, csd[0], a);
-        all[3 + a] = 1;
-        all[4 + a] = (uint8_t)b;
-        all[5 + a] = (uint8_t)(b >> 8);
-        if (b) memcpy(all + 6 + a, csd[1], b);
-        *out_size = total;
+        if (b) memcpy(all + 3 + a, csd[count - 1], b);
+        *out_size = 3 + a + b;
         return all;
     }
     if (strcmp(mime, "audio/flac") == 0) {

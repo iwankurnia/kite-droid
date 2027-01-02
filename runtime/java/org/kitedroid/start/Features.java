@@ -45,8 +45,9 @@ public final class Features {
                 PackageManager.FEATURE_SCREEN_PORTRAIT,
                 PackageManager.FEATURE_SCREEN_LANDSCAPE,
                 PackageManager.FEATURE_RAM_NORMAL,
-                wireless ? PackageManager.FEATURE_WIFI : PackageManager.FEATURE_ETHERNET));
-        // The microphone follows with its door.
+                wireless ? PackageManager.FEATURE_WIFI : PackageManager.FEATURE_ETHERNET,
+                // A computer without one records silence.
+                PackageManager.FEATURE_MICROPHONE));
         names.addAll(cameras(System.getenv("KD_CAMERA")));
         if (new File(WEB_VIEW).isFile()) {
             names.add(PackageManager.FEATURE_WEBVIEW);

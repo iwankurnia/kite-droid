@@ -189,6 +189,43 @@ public final class CodecTest {
         }
     }
 
+    // T207: Android's extractor gives two headers, ours three; SoundPool and apps' players use either.
+    public void testVorbisDecodesWithTwoHeadersAndWithThree() throws IOException {
+        for (boolean two : new boolean[] {true, false}) {
+            MediaExtractor film = new MediaExtractor();
+            film.setDataSource(new File(films(), "vorbis.ogg").getPath());
+            MediaFormat format = film.getTrackFormat(0);
+            if (two) {
+                format.setByteBuffer("csd-1", format.getByteBuffer("csd-2"));
+                format.removeKey("csd-2");
+            }
+            film.selectTrack(0);
+            MediaCodec codec = MediaCodec.createDecoderByType("audio/vorbis");
+            codec.configure(format, null, null, 0);
+            codec.start();
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int bytes = 0;
+            long deadline = System.nanoTime() + 10_000_000_000L;
+            while (bytes < 16384 && System.nanoTime() < deadline) {
+                int in = codec.dequeueInputBuffer(1000);
+                if (in >= 0) {
+                    int size = film.readSampleData(codec.getInputBuffer(in), 0);
+                    codec.queueInputBuffer(in, 0, Math.max(size, 0), film.getSampleTime(),
+                            size < 0 ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+                    film.advance();
+                }
+                int out = codec.dequeueOutputBuffer(info, 1000);
+                if (out >= 0) {
+                    bytes += info.size;
+                    codec.releaseOutputBuffer(out, false);
+                }
+            }
+            codec.release();
+            film.release();
+            assert bytes >= 16384 : (two ? "two" : "three") + " headers: " + bytes + " bytes";
+        }
+    }
+
     public void testAFilmDecodesToTheRightPictures() throws IOException {
         List<byte[]> packets = h264Packets(read("h264.h264"));
         assert packets.size() == FRAMES : packets.size();

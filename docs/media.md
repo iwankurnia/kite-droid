@@ -161,8 +161,7 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
   `MediaRecorder`'s and runs a thread that feeds the sound encoder and writes the packets of both encoders to the
   muxer. `MediaCodecList` lists the encoders after the decoders (`c2.kite.chip.avc.encoder` where the chip
   encodes, `c2.android.aac.encoder`, `c2.android.opus.encoder`).
-- **The microphone is M6.3.** `MediaRecorder` sound records silence until the door lets an app record from the
-  desktop's source: the encoder and the muxer are the same, and the capture path is M6.3's.
+- **Sound comes from the microphone** as `AudioRecord`'s does (M6.3, [sound.md](sound.md)), with the same encoder and muxer.
 - **What is not there:** VP8, VP9 and AV1 encoding (this chip has no encode entry point for them), `MediaDrm`,
   `MediaDataSource`, crypto and input surfaces from the app (an app's own `Surface` given to `MediaRecorder`), and
   `AMediaMuxer`/`AMediaCodec` encoders in the NDK (they answer `AMEDIA_ERROR_UNSUPPORTED`).

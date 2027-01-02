@@ -237,6 +237,9 @@ def _pressed(message: dict) -> bool:
 class App:
     """One app's socket, connection and window."""
 
+    # Closed by the person; frozen; has a service for the microphone. Only an installed app's ever change.
+    away = frozen = mic_claim = False
+
     def __init__(self, path: str, app_id: str, title: str, theme: Theme, gone: Callable) -> None:
         self.theme = theme
         self.path, self.app_id, self.title, self.gone = path, app_id, title, gone
@@ -334,6 +337,8 @@ class App:
         self.reviewed()
         if self.camera:
             self.camera.look()
+        if self.sound:
+            self.sound.look()
         if not self.monitor:
             return
         try:
@@ -460,6 +465,8 @@ class App:
         if kind == "camera" and self.camera:
             # Before the app hears the answer: it opens a camera at once.
             self.camera.look()
+        if kind == "microphone" and self.sound:
+            self.sound.look()
         if kind not in media.KINDS:
             return
         label = life.clean(self.title, 1)
@@ -495,6 +502,8 @@ class App:
     def close_files(self) -> None:
         if self.camera:
             self.camera.close()
+        if self.sound:
+            self.sound.close()
         if self.monitor:
             self.monitor.cancel()
             self.monitor = None
@@ -510,7 +519,7 @@ class App:
 
     def open_sound(self, library: Path) -> None:
         """The door to the desktop's sound, for this app alone (docs/sound.md)."""
-        self.sound = Sound(library, self.app_id, self.title)
+        self.sound = Sound(library, self.app_id, self.title, self._may_hear, self.hears)
 
     def open_camera(self, library: Path) -> None:
         """The door to the desktop's cameras, for this app alone (docs/camera.md)."""
@@ -522,6 +531,32 @@ class App:
         except Problem:
             # Settings that cannot be read allow nothing.
             return False
+
+    def _may_hear(self) -> bool:
+        """An app that the person does not see hears only with a service for it and the person's yes to its
+        running in the background; a frozen one never (docs/life.md)."""
+        if self.frozen or (self.away and not (self.mic_claim and self._may_background())):
+            return False
+        try:
+            return permissions.allows(self.kept, self.asked, "microphone")
+        except Problem:
+            return False
+
+    def _may_background(self) -> bool:
+        try:
+            return bool(settings.load(self.kept)["background"])
+        except Problem:
+            return False
+
+    def hears(self, on: bool) -> None:
+        """The app has begun or stopped to hear the microphone, as the desktop's side sees it."""
+
+    def senses(self) -> None:
+        """Who sees the app has changed: its cameras and its microphone follow."""
+        if self.camera:
+            self.camera.show(not (self.away or self.frozen))
+        if self.sound:
+            self.sound.look()
 
     def films(self, on: bool) -> None:
         """The app has begun or stopped to film, as the desktop's side sees it."""
@@ -709,10 +744,10 @@ class Installed(App):
     """An installed app that is being started or runs: its box too. When it has stopped by a fault, the notice
     that says so."""
 
-    # Closed by the person; told to leave its screens; frozen; ended with its window kept.
-    away = left = frozen = resting = False
+    # Told to leave its screens; ended with its window kept.
+    left = resting = False
     # What the app last said of its foreground services.
-    claims = False
+    claims = filming = hearing = False
     # Started without a window (at login); `away` until the person opens it.
     background = False
 
@@ -1037,7 +1072,12 @@ class Installed(App):
         self.push({"ev": "clicked", **words})
 
     def films(self, on: bool) -> None:
-        self.helper.keeper.tell("recording", self.app, on)
+        self.filming = on
+        self.helper.keeper.tell("recording", self.app, on or self.hearing)
+
+    def hears(self, on: bool) -> None:
+        self.hearing = on
+        self.helper.keeper.tell("recording", self.app, on or self.filming)
 
     def reviewed(self) -> None:
         try:
@@ -1361,7 +1401,8 @@ class Installed(App):
         elif isinstance(message, PLANS):
             self.plan_said(message)
         elif isinstance(message, ForegroundService):
-            self.claims = message.on
+            self.claims, self.mic_claim = message.on, message.microphone
+            self.senses()
             if self.shown:
                 self.helper.keeper.tell("claims", self.app, message.on)
             self.tell_unseen()
@@ -1470,7 +1511,7 @@ class Installed(App):
         if self.running:
             self.answering.quiet()
             self.frozen = True
-            self.camera.show(False)
+            self.senses()
             self.running.freeze()
             for child in self.children.running if self.children else []:
                 child.running.freeze()
@@ -1479,7 +1520,7 @@ class Installed(App):
         if not self.frozen:
             return
         self.frozen = False
-        self.camera.show(not self.away)
+        self.senses()
         self.running.thaw()
         for child in self.children.running if self.children else []:
             child.running.thaw()
@@ -1501,7 +1542,7 @@ class Installed(App):
             self.helper.wake_resting(self, token)
             return
         closed, self.away = self.away, False
-        self.camera.show(not self.frozen)
+        self.senses()
         self.tell_unseen()
         self.window.activate(token)
         if closed and self.shown:
@@ -1540,7 +1581,7 @@ class Installed(App):
     def put_away(self) -> None:
         """The person closed the window: the app keeps what it has and rests (docs/life.md)."""
         self.away = True
-        self.camera.show(False)
+        self.senses()
         self.outward.forget_press()
         self.answering.quiet()
         if self.files:
@@ -1734,7 +1775,7 @@ class Installed(App):
             self._look_at_posted()
         # A service's notification goes with its service; the others stay, as on Android.
         self._no_player()
-        self.claims = False
+        self.claims = self.mic_claim = False
         self.tell_unseen()
         self.helper.notes.cancel_all(self.app, lambda note: note.service)
         self.held_notes.clear()

@@ -83,6 +83,9 @@ Decided on 2027-01-01, all four as recommended. Everything else here follows fro
 **With its window closed**, camera, microphone and sound count only if the app has a foreground service too. That is Android's sign that an app
 means to go on, and it tells a music player from a game.
 
+The microphone is stricter than this table: an app that is not seen records silence unless its service is for the microphone and you let it run in the
+background ([sound.md](sound.md)).
+
 ## The rules and their reasons
 
 **An app's word alone buys only a fixed time.** A foreground service is a claim. An app that claims one for ever gets its 30 minutes, counted

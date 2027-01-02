@@ -65,6 +65,37 @@ static int32_t aaudio_fill(AAudioStream *stream, void *user, void *data, int32_t
     return fill(user, data, frames);
 }
 
+extern void AAudioStreamBuilder_setDirection(AAudioStreamBuilder *builder, int32_t direction);
+extern int32_t AAudioStream_read(AAudioStream *stream, void *data, int32_t frames, int64_t timeout);
+
+KD_EXPORT jint Java_org_kitedroid_sound_Native_aaudioRecord(kd_jni env, jclass self, jobject into) {
+    static int16_t heard[48000];  // one recording at a time
+    AAudioStreamBuilder *builder = 0;
+    AAudioStream *stream = 0;
+    int32_t got = 0;
+    (void)self;
+    AAudio_createStreamBuilder(&builder);
+    AAudioStreamBuilder_setDirection(builder, 1);
+    AAudioStreamBuilder_setSampleRate(builder, 48000);
+    AAudioStreamBuilder_setChannelCount(builder, 1);
+    AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+    if (AAudioStreamBuilder_openStream(builder, &stream) != AAUDIO_OK) return -1;
+    AAudioStreamBuilder_delete(builder);
+    AAudioStream_requestStart(stream);
+    // The microphone is opened after the recording starts.
+    AAudioStream_read(stream, heard, 24000, 1000000000);
+    while (got < 48000) {
+        int32_t took = AAudioStream_read(stream, heard + got, 48000 - got, 1000000000);
+        if (took <= 0) break;
+        got += took;
+    }
+    AAudioStream_requestStop(stream);
+    AAudioStream_close(stream);
+    KD_JNI(env, JNI_SET_SHORT_ARRAY_REGION, void, jobject, jsize, jsize, const jshort *)
+    (env, into, 0, got, heard);
+    return got;
+}
+
 KD_EXPORT jint Java_org_kitedroid_sound_Native_aaudioTone(kd_jni env, jclass self, jint rate, jint hz,
                                                          jint seconds) {
     AAudioStreamBuilder *builder = 0;

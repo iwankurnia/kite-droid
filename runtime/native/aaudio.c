@@ -242,6 +242,17 @@ static void *callback_thread(void *argument) {
         int32_t result;
         long wrote;
         memset(buffer, 0, (size_t)frames * (size_t)s->bytes);
+        if (s->direction == AAUDIO_DIRECTION_INPUT) {
+            wrote = kd_audio_read(s->sound, buffer, frames, 1);
+            if (wrote < 0) break;
+            if (!wrote) continue;
+            s->frames_read += wrote;
+            result = s->data_callback(s, s->user_data, buffer, (int32_t)wrote);
+            if (result != AAUDIO_CALLBACK_RESULT_STOP) continue;
+            kd_audio_pause(s->sound);
+            set_state(s, AAUDIO_STREAM_STATE_STOPPED);
+            break;
+        }
         result = s->data_callback(s, s->user_data, buffer, frames);
         if (result == AAUDIO_CALLBACK_RESULT_STOP) {
             kd_audio_stop(s->sound);
@@ -408,12 +419,10 @@ EXPORT aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *b, AA
     int32_t rate, channels, format, burst, capacity, connection;
     if (!b || !out) return AAUDIO_ERROR_NULL;
     *out = NULL;
-    if (b->direction == AAUDIO_DIRECTION_INPUT) {
-        // No microphone yet (M6).
-        return AAUDIO_ERROR_NO_SERVICE;
-    }
     rate = b->sample_rate > 0 ? b->sample_rate : 48000;
-    channels = b->channel_count > 0 ? b->channel_count : 2;
+    channels = b->channel_count > 0 ? b->channel_count
+               : b->direction == AAUDIO_DIRECTION_INPUT ? 1
+                                                        : 2;
     format = b->format > 0 ? b->format : AAUDIO_FORMAT_PCM_I16;
     if (format != AAUDIO_FORMAT_PCM_I16 && format != AAUDIO_FORMAT_PCM_FLOAT &&
         format != AAUDIO_FORMAT_PCM_24 && format != AAUDIO_FORMAT_PCM_32) {
@@ -425,6 +434,8 @@ EXPORT aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *b, AA
     capacity = b->buffer_capacity > 0 ? b->buffer_capacity : burst * 2;
     // The ring must hold enough to ride out a late callback: 50 ms, as OpenSL ES's does.
     if (capacity < rate / 20) capacity = rate / 20;
+    // A recording's room is what an app that reads late does not lose.
+    if (b->direction == AAUDIO_DIRECTION_INPUT && capacity < rate / 2) capacity = rate / 2;
     s = calloc(1, sizeof *s);
     if (!s) return AAUDIO_ERROR_NO_MEMORY;
     s->direction = b->direction;
@@ -455,8 +466,14 @@ EXPORT aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *b, AA
     s->partial_data_callback = b->partial_data_callback;
     snprintf(s->package_name, sizeof s->package_name, "%s", b->package_name);
     why[0] = 0;
-    s->sound = kd_audio_open(connection, kd_audio_name(), kd_audio_icon(), rate, channels,
-                             bridge_format(format), capacity, why, sizeof why);
+    if (s->direction == AAUDIO_DIRECTION_INPUT) {
+        // Preset 7 is VOICE_COMMUNICATION.
+        s->sound = kd_audio_record_open(connection, rate, channels, bridge_format(format), capacity,
+                                        s->input_preset == 7, why, sizeof why);
+    } else {
+        s->sound = kd_audio_open(connection, kd_audio_name(), kd_audio_icon(), rate, channels,
+                                 bridge_format(format), capacity, why, sizeof why);
+    }
     if (!s->sound) {
         free(s);
         return AAUDIO_ERROR_NO_SERVICE;
@@ -531,11 +548,15 @@ EXPORT aaudio_result_t AAudioStream_close(AAudioStream *s) {
 }
 
 EXPORT int32_t AAudioStream_read(AAudioStream *s, void *buffer, int32_t frames, int64_t timeout) {
-    (void)s;
-    (void)buffer;
-    (void)frames;
-    (void)timeout;
-    return AAUDIO_ERROR_INVALID_STATE;
+    long got;
+    if (!s) return AAUDIO_ERROR_NULL;
+    if (s->closed || s->direction != AAUDIO_DIRECTION_INPUT) return AAUDIO_ERROR_INVALID_STATE;
+    if (get_state(s) != AAUDIO_STREAM_STATE_STARTED) return AAUDIO_ERROR_INVALID_STATE;
+    if (frames <= 0) return 0;
+    got = kd_audio_read(s->sound, buffer, frames, timeout != 0);
+    if (got < 0) return AAUDIO_ERROR_DISCONNECTED;
+    s->frames_read += got;
+    return (int32_t)got;
 }
 
 EXPORT int32_t AAudioStream_write(AAudioStream *s, const void *buffer, int32_t frames, int64_t timeout) {

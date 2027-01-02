@@ -52,7 +52,7 @@ Proof: Cam.java, OldCam.java, kite_view.c, kite_remote.c, scripts/door.py (`do_c
 **Done when** Open Camera takes a 1080p photo of the made-up test picture with the right colours; Binary Eye reads its QR code; 720p30 preview under 15 % of one core; "no" gives the app's own message.
 
 ## M6.3 Microphone
-Status: open
+Status: done
 Needs: M6.1, M5.2
 Model: Sonnet, then review
 Proof: sound.h (record part), scripts/door.py (`ASKS`)
