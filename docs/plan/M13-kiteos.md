@@ -71,7 +71,7 @@ Proof: scripts/door.py (`stop_all`)
 **Done when** the desk test stops a share from the sign, and the app is told.
 
 ## M13.5 The findings in KiteOS itself
-Status: open
+Status: done (kite-os, branch `wip/kite-droid-findings`, not released; 2 and 5 are limits of the portals and stay)
 Needs: -
 Model: Sonnet, then review
 Proof: -
