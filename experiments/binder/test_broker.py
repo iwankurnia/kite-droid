@@ -1,6 +1,7 @@
 """The broker of M11.1, asked by apps that keep to no rule: they speak its language themselves, without
 Android or our driver. Each protection is tried with it and, through KD_OPEN, without it."""
 
+import contextlib
 import os
 import socket
 import struct
@@ -123,9 +124,11 @@ class World:
             [program, *words, "--", f"{FRIEND}>{OWNER}:1"],
             pass_fds=[pair[1].fileno() for pair in pairs],
             env={**os.environ, **({"KD_OPEN": left_out} if left_out else {})},
+            stderr=subprocess.DEVNULL if left_out else None,
         )
         for pair in pairs:
             pair[1].close()
+        self.breaks = False  # whether AddressSanitizer is to end it, as a protection is left out
         self.lines = [pair[0] for pair in pairs]
         self.owner, self.friend, self.stranger = (Thread(line) for line in self.lines)
 
@@ -134,7 +137,7 @@ class World:
             line.close()
         try:
             # AddressSanitizer's word on everything that happened, leaks too.
-            assert self.broker.wait(5) == 0
+            assert (self.broker.wait(5) != 0) is self.breaks
         finally:
             self.broker.kill()
 
@@ -369,12 +372,32 @@ def test_sizes_that_do_not_fit_end_that_thread_alone(world, wrong):
     assert here.friend.find(1) == handle
 
 
-@pytest.mark.parametrize("places", [[8], [0xFFFFFFFFFFFFFFF0], [1], [0, 8], [24, 0]])
+@pytest.mark.parametrize("places", [[8], [1 << 40], [0xFFFFFFFFFFFFFFF0], [1], [0, 8], [24, 0]])
 def test_objects_that_do_not_fit_are_refused(world, places):
     here = world()
     data = OBJECT.pack(OWN, 0, 0x7000, 0) * 2 if len(places) > 1 else OBJECT.pack(OWN, 0, 0x7000, 0)
     answer = here.friend.ask(data, places, handle=shared(here))
     assert (answer.kind, answer.code) == (FAILED, REFUSED)
+
+
+def broken(here: World) -> bool:
+    """Whether the broker itself went down, and every app's calls with it."""
+    here.breaks = True
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        return here.broker.wait(3) != 0
+    return False
+
+
+def test_without_the_check_of_sizes_one_message_ends_the_broker(world):
+    here = world("sizes")
+    here.friend.say(CALL, b"12345678", handle=shared(here), size=1 << 30)
+    assert broken(here)
+
+
+def test_without_the_check_of_places_one_message_ends_the_broker(world):
+    here = world("places")
+    here.friend.say(CALL, OBJECT.pack(OWN, 0, 0x7000, 0), [1 << 40], handle=shared(here))
+    assert broken(here)
 
 
 def test_a_long_parcel_is_read_once(world):
@@ -392,8 +415,9 @@ def test_a_long_parcel_is_read_once(world):
     os.close(file)
 
 
-def test_an_answer_nobody_asked_for(world):
-    here = world()
+@pytest.mark.parametrize(("left_out", "answer"), [("", b"true"), ("answers", b"forged")])
+def test_an_answer_nobody_asked_for(world, left_out, answer):
+    here = world(left_out)
     handle = shared(here)
     here.stranger.say(ANSWER, b"forged")
     here.friend.say(CALL, handle=handle)
@@ -401,7 +425,7 @@ def test_an_answer_nobody_asked_for(world):
     here.stranger.say(ANSWER, b"forged")
     time.sleep(0.1)
     here.owner.say(ANSWER, b"true")
-    assert here.friend.hear().data == b"true"
+    assert here.friend.hear().data == answer
 
 
 def test_letting_go_of_what_others_hold(world):
@@ -418,6 +442,15 @@ def test_letting_go_of_what_others_hold(world):
     here.friend.say(CALL, handle=handle)
     assert here.owner.hear().object == 0x1000
     here.owner.say(ANSWER)
+
+
+def test_without_the_count_of_what_is_lent_letting_go_ends_the_broker(world):
+    here = world("lent")
+    handle = shared(here)
+    for _ in range(10):
+        here.owner.say(DONE, object_=0x1000)
+    here.friend.say(CALL, handle=handle)
+    assert broken(here)
 
 
 def test_the_dead(world):

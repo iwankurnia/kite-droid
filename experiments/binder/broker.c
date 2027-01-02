@@ -341,7 +341,8 @@ static int translate(struct app *from, struct app *to, char *data, uint32_t size
     for (uint32_t i = 0; i < count; i++) {
         struct object object;
         uint64_t at = places[i];
-        if (at % 4 || at < free_from || size < sizeof object || at > size - sizeof object) {
+        if ((at % 4 || at < free_from || size < sizeof object || at > size - sizeof object) &&
+            !left_out("places")) {
             return 0;
         }
         free_from = at + sizeof object;
@@ -537,6 +538,10 @@ static void pass_call(struct thread *thread, struct message *head, char *rest, i
 }
 
 static void pass_answer(struct thread *thread, struct message *head, char *rest, int *files, int file_count) {
+    for (int i = 0; i < app_count * MOST_THREADS && !thread->given && left_out("answers"); i++) {
+        struct thread *other = apps[i / MOST_THREADS].threads[i % MOST_THREADS];
+        thread = other && other->given ? other : thread;  // as if anyone could answer anyone's call
+    }
     struct call *call = thread->given;
     if (!call) {
         close_all(files, file_count);
@@ -697,13 +702,13 @@ static int hear(struct thread *thread) {
     int wrong = got < (ssize_t)sizeof head || packet.msg_flags & (MSG_TRUNC | MSG_CTRUNC);
     if (!wrong) {
         uint64_t length = (uint64_t)filled_up(head.size) + (uint64_t)head.objects * 12;
-        wrong = head.size > LONGEST || head.objects > MOST_OBJECTS;
+        wrong = (head.size > LONGEST || head.objects > MOST_OBJECTS) && !left_out("sizes");
         if (!wrong && head.flags & LONG && head.kind >= CALL) {
             // Read into our own memory first: the app can go on writing in its file.
             wrong = count < 1 || pread(files[0], buffer, length, 0) != (ssize_t)length;
             first = 1;
         } else if (!wrong) {
-            wrong = (uint64_t)got != sizeof head + length;
+            wrong = (uint64_t)got != sizeof head + length && !left_out("sizes");
         }
     }
     if (wrong) {
@@ -738,7 +743,7 @@ static int hear(struct thread *thread) {
                 for (struct thing *thing = *bucket(app, head.object); thing; thing = thing->next) {
                     if (thing->owner == app && thing->object == head.object) {
                         thing->busy = head.code ? 0 : thing->busy;
-                        if (thing->lent) {
+                        if (thing->lent || left_out("lent")) {
                             thing->lent--;
                             release(thing);
                         }

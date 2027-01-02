@@ -3,7 +3,7 @@
 Apps that call each other, microG, push messages, a store. **Not proven.** The first step decides how much of the rest is possible.
 
 ## M11.1 Experiment: calls between two processes without the binder driver
-Status: open
+Status: done (`docs/binder.md`; whether M11.2 begins is the owner's decision)
 Needs: M7.3
 Model: Opus
 Proof: binder_shim.c, Services.java (`Local`)

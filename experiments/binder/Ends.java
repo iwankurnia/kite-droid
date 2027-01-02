@@ -434,17 +434,18 @@ public final class Ends {
     }
 
     private static void measureOneWay(IBinder service) throws Exception {
-        Parcel data = Parcel.obtain(service);
-        data.writeInt(1);
         long start = System.nanoTime();
         int sent = 0;
         for (int i = 0; i < 20_000; i++) {
+            // A new one each time: RPC binder ends the process when a parcel is sent twice.
+            Parcel data = Parcel.obtain(service);
+            data.writeInt(1);
             sent += service.transact(NOTE, data, null, IBinder.FLAG_ONEWAY) ? 1 : 0;
+            data.recycle();
         }
         service.pingBinder();
         long took = System.nanoTime() - start;
         long rate = sent * 1_000_000_000L / took;
         System.out.printf("one-way: %d of %d taken, %d a second%n", sent, 20_000, rate);
-        data.recycle();
     }
 }
