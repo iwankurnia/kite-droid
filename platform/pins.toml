@@ -4,6 +4,8 @@
 #
 # Google deletes old builds: keep a copy of the four android-dev files in your own backup. If they are gone,
 # pin the newest build of the branch aosp-android-latest-release and run all tests on it.
+#
+# The sources of the translator for ARM64 apps are git commits, pinned in platform/translator/sources.toml.
 
 # Google's ready-made Android 17, build 17174557 (docs/DECISIONS.md, D1).
 [android-dev.system]
