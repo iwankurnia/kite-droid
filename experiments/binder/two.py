@@ -44,12 +44,23 @@ def make(folder: Path, careful: bool) -> dict[str, str]:
          HERE / "driver.c", bionic / "libc.so", bionic / "libdl.so", "-o", native / "libkd_binder.so"],
         check=True,
     )  # fmt: skip
+    rpc = ["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", f"-I{source}/include", "-ffreestanding"]
+    rpc += ["-nostdinc", "-isystem", include.stdout.strip(), "-fno-stack-protector", "-U_FORTIFY_SOURCE"]
+    rpc += ["-fPIC", "-fvisibility=hidden", "-nostdlib", "-shared", "-Wl,-soname,libkd_rpc.so", HERE / "rpc.c"]
+    rpc += [f"/system/lib64/lib{name}.so" for name in ("binder", "android_runtime")]
+    rpc += ["-Wl,--allow-shlib-undefined", "-o", native / "libkd_rpc.so"]
+    subprocess.run(rpc, check=True)
     for library in native.glob("*.so"):
         library.chmod(0o555)
-    build.compile_java([HERE / "Ends.java"], folder / "classes", lint="none")
+    build.compile_java([HERE / "Ends.java", HERE / "Rpc.java"], folder / "classes", lint="none")
     build.dex(folder / "classes", folder / "ends.jar")
+    # Android's own libraries are open only to what is loaded before the app's: so is libkd_rpc.
+    start = (ROOT / "platform/start.sh").read_text()
+    assert start.count("libkd_encode.so;") == 1
+    (folder / "start.sh").write_text(start.replace("libkd_encode.so;", "libkd_encode.so libkd_rpc.so;"))
+    (folder / "start.sh").chmod(0o755)
     # Apps do not share a folder; here each has its own, apart from what nobody writes.
-    return {**os.environ, "CLASSPATH": str(folder / "ends.jar"), "KD_NATIVE": str(native)}
+    return {**os.environ, "CLASSPATH": str(folder / "ends.jar"), "KD_NATIVE": str(native), "KD_START": str(folder / "start.sh")}
 
 
 class Two:
@@ -68,7 +79,8 @@ class Two:
             raise SystemExit(f"the owner said {line!r}")
         self.caller = self.start(settings, pairs[1][0], caller, stdout=subprocess.PIPE, text=True)
 
-    def start(self, settings: dict[str, str], line: socket.socket, word: str, **more) -> subprocess.Popen:
+    @staticmethod
+    def start(settings: dict[str, str], line: socket.socket, word: str, **more) -> subprocess.Popen:
         settings = {**settings, "KD_BROKER_FD": str(line.fileno())}
         one = subprocess.Popen(
             [ROOT / "platform/start.sh", MAIN, word], env=settings, pass_fds=[line.fileno()], **more
@@ -77,7 +89,7 @@ class Two:
         return one
 
     def end(self) -> None:
-        for one in (self.caller, self.owner, self.broker):
+        for one in filter(None, (self.caller, self.owner, self.broker)):
             one.kill()
             one.wait()
 
@@ -89,6 +101,36 @@ def checks(folder: Path, settings: dict[str, str]) -> int:
         print("owner", two.owner.poll(), "broker", two.broker.poll())
         two.owner.wait(5)
         print("broker ended with", two.broker.wait(5))
+        return two.caller.returncode
+    finally:
+        two.end()
+
+
+class TwoByRpc(Two):
+    """The same ends with AOSP's RPC binder between them, and nobody in the middle."""
+
+    def __init__(self, settings: dict[str, str], caller: str):
+        one, other = socket.socketpair()
+        self.broker = None
+        self.owner = self.start(settings, one, "owner", stdout=subprocess.PIPE, text=True)
+        print(self.owner.stdout.readline(), end="", flush=True)
+        self.caller = self.start(settings, other, caller, stdout=subprocess.PIPE, text=True)
+
+    @staticmethod
+    def start(settings: dict[str, str], line: socket.socket, word: str, **more) -> subprocess.Popen:
+        settings = {**settings, "KD_BROKER_FD_RPC": str(line.fileno())}
+        one = subprocess.Popen(
+            [settings["KD_START"], f"{MAIN.removesuffix('Ends')}Rpc", word],
+            env=settings, pass_fds=[line.fileno()], **more,
+        )  # fmt: skip
+        line.close()
+        return one
+
+
+def rpc(_folder: Path, settings: dict[str, str]) -> int:
+    two = TwoByRpc(settings, "caller")
+    try:
+        print(two.caller.communicate(timeout=60)[0], end="")
         return two.caller.returncode
     finally:
         two.end()
@@ -109,9 +151,18 @@ def own_memory(pid: int) -> int:
 
 
 def numbers(folder: Path, settings: dict[str, str]) -> int:
-    two = Two(folder, settings, "numbers")
-    everyone = {"broker": two.broker.pid, "owner": two.owner.pid, "caller": two.caller.pid}
-    print("broker before the first call:", own_memory(two.broker.pid), "KB of its own")
+    return measure(Two(folder, settings, "numbers"))
+
+
+def rpc_numbers(_folder: Path, settings: dict[str, str]) -> int:
+    return measure(TwoByRpc(settings, "numbers"))
+
+
+def measure(two: Two) -> int:
+    everyone = {"owner": two.owner.pid, "caller": two.caller.pid}
+    if two.broker:
+        everyone["broker"] = two.broker.pid
+        print("broker before the first call:", own_memory(two.broker.pid), "KB of its own")
     try:
         for line in two.caller.stdout:
             print(line, end="", flush=True)
@@ -132,7 +183,8 @@ def numbers(folder: Path, settings: dict[str, str]) -> int:
 def main(words: list[str]) -> int:
     with tempfile.TemporaryDirectory(dir="/data") as folder:
         settings = make(Path(folder), careful=words[0] == "android")
-        return {"android": checks, "numbers": numbers}[words[0]](Path(folder), settings)
+        ways = {"android": checks, "numbers": numbers, "rpc": rpc, "rpc-numbers": rpc_numbers}
+        return ways[words[0]](Path(folder), settings)
 
 
 if __name__ == "__main__":

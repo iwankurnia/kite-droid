@@ -2,7 +2,6 @@ package org.kitedroid.experiment;
 
 import android.database.CursorWindow;
 import android.os.Binder;
-import android.os.Debug;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
@@ -48,7 +47,7 @@ public final class Ends {
         switch (words[0]) {
             case "owner" -> owner();
             case "caller" -> new Checks().all();
-            case "numbers" -> numbers();
+            case "numbers" -> numbers(find(SERVICE));
             default -> throw new IllegalArgumentException(words[0]);
         }
         System.out.flush();
@@ -105,9 +104,9 @@ public final class Ends {
             switch (code) {
                 case ECHO -> reply.writeByteArray(data.createByteArray());
                 case CALL_BACK -> {
-                    Parcel question = Parcel.obtain();
-                    Parcel answer = Parcel.obtain();
                     IBinder other = data.readStrongBinder();
+                    Parcel question = Parcel.obtain(other); // as what aidl writes does; RPC binder needs it
+                    Parcel answer = Parcel.obtain();
                     question.writeStrongBinder(this);
                     question.writeInt(data.readInt());
                     other.transact(DEEPER, question, answer, 0);
@@ -397,9 +396,7 @@ public final class Ends {
         }
     }
 
-    private static void numbers() throws Exception {
-        IBinder service = find(SERVICE);
-        System.out.println("own memory KB before: " + Debug.getPss());
+    static void numbers(IBinder service) throws Exception {
         for (int size : new int[] {16, 4096, 65536, 1_000_000}) {
             measure(service, size, size < 65536 ? 30_000 : 2_000);
         }
@@ -416,7 +413,7 @@ public final class Ends {
             long start = System.nanoTime();
             for (int i = 0; i < calls; i++) {
                 long before = System.nanoTime();
-                Parcel data = Parcel.obtain();
+                Parcel data = Parcel.obtain(service);
                 Parcel reply = Parcel.obtain();
                 data.writeByteArray(sent);
                 service.transact(ECHO, data, reply, 0);
@@ -436,7 +433,7 @@ public final class Ends {
     }
 
     private static void measureOneWay(IBinder service) throws Exception {
-        Parcel data = Parcel.obtain();
+        Parcel data = Parcel.obtain(service);
         data.writeInt(1);
         long start = System.nanoTime();
         int sent = 0;
