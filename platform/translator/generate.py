@@ -317,7 +317,8 @@ class Generator:
             "libc++demangle": [f"{folder}/libc++demangle.a"],
             "libc++demangle_noexcept": [f"{plain}/libc++demangle_noexcept.a"],
             "libunwind": [unwind],
-            "libunwind-exported": [unwind],
+            # The same under another name, which LINK does not hide: the C library offers it to everybody.
+            "libunwind-exported": [unwind.replace(".a", "-exported.a")],
             "libclang_rt.builtins": [builtins],
         }.get(name)
 
