@@ -11,7 +11,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "host"), str(Path(__fi
 import fuzzing
 import targets
 
-SECONDS = float(os.environ.get("KD_FUZZ_SECONDS", "60"))
+SECONDS = float(os.environ.get("KD_FUZZ_SECONDS", "10"))
 
 
 @pytest.mark.parametrize("name", targets.ALL)

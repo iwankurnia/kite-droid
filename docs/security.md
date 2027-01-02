@@ -315,7 +315,7 @@ PipeWire's own connection is never given out: the app gets a socket of the helpe
 `tests/runtime/test_network.py`.
 
 **Fuzzing** (`tests/fuzz/`): `messages`, `inspection`, `bundles`, `decoders` (what reads pictures, songs and films for the index) and
-`paths` (opened while another process swaps folders and links). Each prints its seed, and a failure names the case. A minute of each
+`paths` (opened while another process swaps folders and links). Each prints its seed, and a failure names the case. Ten seconds of each
 runs with the unit tests. **The hour for each has not been run yet.** In the build container, which has all it needs:
 
 ```bash
