@@ -8,7 +8,6 @@ services by any of its addresses. Its options close the way to its loopback. The
 
 import ctypes
 import os
-import select
 import shutil
 import signal
 import socket
@@ -20,6 +19,7 @@ from pathlib import Path
 
 from . import box_inside
 from .paths import Problem
+from .ready import readable
 
 # What the app sees instead of the computer's own name, addresses and router. Private and documentation
 # ranges that no home network is likely to use.
@@ -163,6 +163,18 @@ def _die_with_us() -> None:
     ctypes.CDLL(None).prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
 
 
+def _knows(program: str, *words: str) -> bool:
+    """T244: Ubuntu 24.04's pasta has no `--map-…` options, nor what they switch off, and refuses to start
+    with them. It reads its words in order, so an unknown one ends it before `--version` does."""
+    asked = [program, *words, "--version"]
+    try:
+        done = subprocess.run(asked, capture_output=True, env={}, timeout=READY_SECONDS, check=False)
+        return done.returncode == 0
+    except subprocess.TimeoutExpired:
+        # Then it is better refused than started with a way open.
+        return True
+
+
 def command(program: str, pid: int, userns: str, pidfile: Path) -> list[str]:
     """`pid` is a process in the box's network space, `userns` the user space that owns it."""
     words = [program, "--foreground", "--quiet", "--config-net", "--pid", str(pidfile)]
@@ -173,7 +185,10 @@ def command(program: str, pid: int, userns: str, pidfile: Path) -> list[str]:
     words += ["--netmask", "24"]
     # No port either way, and no address that stands for the computer.
     words += ["--tcp-ports", "none", "--udp-ports", "none", "--tcp-ns", "none", "--udp-ns", "none"]
-    words += ["--map-host-loopback", "none", "--map-guest-addr", "none", "--no-map-gw"]
+    words += ["--no-map-gw"]
+    for option in ("--map-host-loopback", "--map-guest-addr"):
+        if _knows(program, option, "none"):
+            words += [option, "none"]
     # Names are asked of the desktop's side (names.py), and addresses are set, not handed out.
     words += ["--no-dhcp", "--no-dhcpv6", "--no-ra"]
     if os.getuid() == 0:
@@ -214,10 +229,10 @@ def start(pid: int, userns: int, folder: Path, **streams) -> Pasta:
         )
         watched = os.pidfd_open(process.pid)
         try:
-            readable, _, _ = select.select([ready, watched], [], [], READY_SECONDS)
+            heard = readable([ready, watched], READY_SECONDS)
         finally:
             os.close(watched)
-        if ready not in readable or not os.read(ready, 32):
+        if ready not in heard or not os.read(ready, 32):
             process.kill()
             process.wait()
             raise Problem(

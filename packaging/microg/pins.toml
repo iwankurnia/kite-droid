@@ -1,0 +1,5 @@
+# The second package, kite-droid-microg: microG's official release files, unmodified. It has a version of its
+# own, so microG can be updated without a new kite-droid. M11.3 names the files and fetches them while the
+# package is built; none of them is ever in this repository. Each [[file]] has `name`, `url`, `sha256` and
+# `licence`. With none named, no microg package can be made.
+version = "0"

@@ -13,7 +13,8 @@ pictures through a shared file and input through a named pipe.
 - **event**: has `ev` and no `id`; nobody answers it
 - unknown fields are ignored; an unknown `do` gets `ok:false`; an unknown `ev` is ignored
 - a line that is too long, is not JSON, or has more files than allowed closes the connection, and with it the app
-- at most 64 open requests per app; further ones are refused at once
+- of the requests that came with files, at most 4 are open at once per app, and of those about files 1024 wait; further ones are
+  refused at once (`busy`)
 - every file received beside a line that turns out wrong is closed at once
 
 First message from the app: `{"id":1,"do":"hello","version":1}`. Answer: `{"id":1,"ok":true,"version":1,"features":["files","camera"],

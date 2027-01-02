@@ -10,7 +10,6 @@ import ctypes
 import hashlib
 import mimetypes
 import os
-import select
 import stat
 import struct
 import threading
@@ -18,6 +17,7 @@ import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from ..ready import readable
 from . import beneath, mediainfo
 
 
@@ -203,7 +203,7 @@ class Index:
         dirty: set[tuple[str, str]] = set()
         while True:
             # With nothing to do, no time limit: it sleeps until the kernel has something.
-            heard = select.select([notify, self.wake[0]], [], [], SETTLE_SECONDS if dirty else None)[0]
+            heard = readable([notify, self.wake[0]], SETTLE_SECONDS if dirty else None)
             if self.wake[0] in heard:
                 if b"." in os.read(self.wake[0], 64):
                     return

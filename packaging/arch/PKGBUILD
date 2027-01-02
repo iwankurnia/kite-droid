@@ -1,0 +1,20 @@
+# The Arch recipe. `tools/kd package arch` fills in the version and the checksum and builds it from the
+# archive beside it.
+pkgname=kite-droid
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Android apps on a Linux desktop, each in a box of its own'
+arch=('x86_64')
+url='https://github.com/iwankurnia/kite-droid'
+license=('MIT' 'LGPL-2.1-or-later' 'BSD-2-Clause' 'BSD-3-Clause')
+depends=('python' 'python-gobject' 'gtk4' 'libglvnd' 'mesa' 'libva' 'libpipewire' 'bubblewrap' 'passt'
+    'nftables' 'erofs-utils' 'e2fsprogs' 'ca-certificates')
+optdepends=('xdg-desktop-portal: file windows, camera, notifications' 'pipewire: sound')
+options=('!strip' '!debug')
+install=kite-droid.install
+source=("kite-droid-$pkgver.tar.xz")
+sha256sums=('@SUM@')
+
+package() {
+    sh "$srcdir/kite-droid-$pkgver/install.sh" --destdir "$pkgdir" --prefix /usr
+}

@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -30,6 +31,8 @@ DOCKERFILES = {
     "bridge": "tools/container/bridge.Dockerfile",
     "media": "tools/container/media.Dockerfile",
     "desk": "tools/container/desk.Dockerfile",
+    "rpm": "tools/container/rpm.Dockerfile",
+    "makepkg": "tools/container/makepkg.Dockerfile",
 }
 # `kd test distros`: other systems, whose libraries are tried inside Android. One Dockerfile each.
 DISTROS = "tests/distros"
@@ -854,6 +857,78 @@ def try_distros(root: Path = ROOT) -> int:
     return 1 if failed else 0
 
 
+# Each package format and the image it is made in. The archive comes first: the others are made from it.
+FORMATS = {"archive": "build", "deb": "build", "rpm": "rpm", "arch": "makepkg"}
+PACKAGES = "build/packages"
+INSTALL_TEST = "tests/package/test_install.py"
+# The systems the packages are installed in, and the pinned image of each: as `kd test distros` has them.
+SYSTEMS = ("debian", "ubuntu", "fedora", "arch")
+
+
+def commit_time(root: Path = ROOT) -> int:
+    """The time that every file in a package gets: the last commit's."""
+    command = ["git", "-C", str(root), "log", "-1", "--format=%ct"]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    return int(done.stdout) if done.returncode == 0 and done.stdout.strip() else 0
+
+
+def make_packages(wanted: list[str], into: str, microg: Path | None = None) -> int:
+    shutil.rmtree(ROOT / into, ignore_errors=True)
+    # The archive is made even where it was not asked for.
+    for name in [name for name in FORMATS if name in wanted or name == "archive"]:
+        command = ["python3", "packaging/package.py", name, into, "--epoch", str(commit_time())]
+        if microg:
+            # Only a folder of the repository is seen in the container.
+            command += ["--microg", str(microg.resolve().relative_to(ROOT))]
+        if code := in_container(command, kind=FORMATS[name]):
+            return code
+    return 0
+
+
+def test_install(systems: list[str], root: Path = ROOT) -> int:
+    """The packages installed, used and removed in a fresh container of each system. These containers have a
+    network, for the system's own packages; Android is a copy of what `kd fetch` downloaded."""
+    engine = find_engine()
+    failed = []
+    for system in systems:
+        dockerfile = (root / DISTROS / f"{system}.Dockerfile").read_text()
+        image = re.search(r"^FROM (\S+)", dockerfile, re.MULTILINE)[1]
+        line = [engine.name, "run", "--rm", "--pull", "missing", "--user", "0:0"]
+        # What an app's box needs inside a container (Engine.boxes), and T6.
+        line += ["--device", "/dev/net/tun", "--security-opt", "unmask=ALL"]
+        line += ["--sysctl", "net.unix.max_dgram_qlen=512", "--env", "PYTHONDONTWRITEBYTECODE=1"]
+        line += ["--volume", f"{root}:{INSIDE}:ro", "--volume", f"{root}/cache/downloads:/downloads:ro"]
+        print(f"== {system}", flush=True)
+        start = [f"{INSIDE}/tests/package/start.sh", system]
+        if subprocess.run([*line, image, "sh", *start], check=False).returncode:
+            failed.append(system)
+    print(f"install test: failed on {', '.join(failed)}" if failed else "install test: passed", flush=True)
+    return 1 if failed else 0
+
+
+def package(arguments: argparse.Namespace) -> int:
+    wanted = arguments.format or list(FORMATS)
+    if arguments.test is not None:
+        return test_install(arguments.test or list(SYSTEMS))
+    if arguments.microg and not arguments.microg.resolve().is_relative_to(ROOT):
+        raise Problem("--microg takes a folder inside the repository, such as build/microg")
+    if code := make_packages(wanted, PACKAGES, arguments.microg):
+        return code
+    if not arguments.check:
+        return 0
+    again = f"{PACKAGES}-again"
+    if code := make_packages(wanted, again, arguments.microg):
+        return code
+    first, second = (
+        {p.relative_to(ROOT / d): p.read_bytes() for p in (ROOT / d).rglob("*") if p.is_file()}
+        for d in (PACKAGES, again)
+    )
+    shutil.rmtree(ROOT / again)
+    differ = sorted(str(name) for name in first.keys() | second.keys() if first.get(name) != second.get(name))
+    print(f"built twice, not the same: {', '.join(differ)}" if differ else "built twice: the same bytes")
+    return 1 if differ else 0
+
+
 def shell(arguments: argparse.Namespace) -> int:
     return in_container(["bash"], typed=True)
 
@@ -1014,6 +1089,21 @@ def parser() -> argparse.ArgumentParser:
     add("build", build, "build everything in containers")
     add("test", test, "run the checks").add_argument(
         "name", nargs="?", help="`lint`, `java`, or only tests whose name has this"
+    )
+    packing = add("package", package, "make the packages in build/packages, after `kd build`")
+    packing.add_argument("format", nargs="*", choices=[[], *FORMATS], help="default: all")
+    packing.add_argument(
+        "--microg",
+        type=Path,
+        metavar="FOLDER",
+        help="also make kite-droid-microg from these files, and have kite-droid recommend it (M11.3)",
+    )
+    packing.add_argument("--check", action="store_true", help="make them twice and compare the bytes")
+    packing.add_argument(
+        "--test",
+        nargs="*",
+        choices=SYSTEMS,
+        help="install the packages made before in containers of these systems (default: all four)",
     )
     add("fetch", fetch, "download the pinned parts and unpack Android")
     add("shell", shell, "open a shell in the build container")

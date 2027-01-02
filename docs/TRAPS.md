@@ -285,3 +285,11 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T223 Bionic ends the process when a descriptor changes hands without saying so:** before handing a plain one to a C++ `unique_fd`, give it the owner's tag with `android_fdsan_exchange_owner_tag`.
 - **T224 Objects of another process are let go only when the garbage collector runs:** 10,000 handed over are 10,000 held. A limit of 4,096 handles broke an honest app; Android itself warns at 5,000.
 - **T225 The reply to handle 0 in our binder stand-in is a constant:** freeing it, as every other reply, ends the process.
+
+## Packages
+
+- **T240 `tools/licences.py` decides what a package holds:** a folder that it does not name is left out without a word, and the package then fails at its first import. `tests/unit/test_package.py` fails for any file under `host/` or `platform/` that it does not name.
+- **T241 The box's options reach bubblewrap through `--args`**, a descriptor, not the command line: a stand-in that changes them has to rewrite that descriptor (`tests/package/test_install.py`).
+- **T242 `makepkg` writes the folder it builds in into the package** (`.BUILDINFO`): build in the same folder every time, or the same sources give other bytes.
+- **T243 Files on their way through Unix sockets are counted for the person, over all programs and containers.** Above a sender's own limit on open files `sendmsg` says "Too many references: cannot splice". A test that fills sockets in a container with `--userns=keep-id` takes the desktop down: run such a one with `--user 1234` and without keep-id.
+- **T244 Ubuntu 24.04's `pasta` has no `--map-host-loopback` and no `--map-guest-addr`**, and refuses to start with them. What they switch off came with them, so they are left out there alone (`network._knows`).

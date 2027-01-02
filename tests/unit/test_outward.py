@@ -264,3 +264,13 @@ def test_the_settings_window_opens_after_a_press_alone(tmp_path):
     it.pressed()
     assert ask("open-settings", "")["ok"] and opened == [True]
     assert not ask("open-settings", "")["ok"] and opened == [True]
+
+
+def test_a_file_that_turns_into_a_program_while_it_is_looked_at_does_not_leave(tmp_path, monkeypatch):
+    given = handle(tmp_path, b"only words")
+    copies = opening.Copies(tmp_path / "out")
+    # Called after the first look at the file and before the copy of it.
+    monkeypatch.setattr(copies, "sweep", lambda: (tmp_path / "given").write_bytes(b"#!/bin/sh\n"))
+    with pytest.raises(opening.Refused, match="does not leave"):
+        copies.take(given, "note.txt", "text/plain")
+    assert list((tmp_path / "out").iterdir()) == []

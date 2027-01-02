@@ -2,7 +2,6 @@
 
 import contextlib
 import os
-import select
 import socket
 import subprocess
 import tempfile
@@ -15,6 +14,7 @@ from pathlib import Path
 from . import box, inspected
 from .library import erase
 from .paths import Problem
+from .ready import readable
 
 # What a tool of ours may print. A hostile package must not fill the disk or the memory through it.
 MOST_OUTPUT = 4 * 1024 * 1024
@@ -121,7 +121,7 @@ class Cancel:
             raise Cancelled("cancelled")
 
     def wait(self, seconds: float) -> None:
-        select.select([self.fd], [], [], seconds)
+        readable([self.fd], seconds)
         self.check()
 
 
@@ -149,7 +149,7 @@ def run(
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise Problem("checking the package took too long")
-                ready = select.select([read, *([cancel.fd] if cancel else [])], [], [], left)[0]
+                ready = readable([read, *([cancel.fd] if cancel else [])], left)
                 if cancel:
                     cancel.check()
                 if read not in ready:

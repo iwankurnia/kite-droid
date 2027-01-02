@@ -1,5 +1,6 @@
 """What passes the checks of messages.py, and what each message keeps."""
 
+import fcntl
 import json
 import os
 import sys
@@ -18,8 +19,6 @@ def memfd(size: int, seal: bool = True) -> int:
     handle = os.memfd_create("test", os.MFD_ALLOW_SEALING)
     os.ftruncate(handle, size)
     if seal:
-        import fcntl
-
         fcntl.fcntl(handle, 1033, messages.F_SEAL_SHRINK)  # F_ADD_SEALS
     return handle
 
@@ -189,3 +188,21 @@ def test_a_media_picture_that_nobody_would_close_is_refused():
             parse(good | wrong, [handle])
         with pytest.raises(OSError):
             os.fstat(handle)
+
+
+def test_half_a_letter_does_not_reach_the_desktops_programs():
+    line = b'{"id":1,"do":"share","text":"a\\ud800","subject":"\\udfff","files":[]}'
+    message = messages.parse(line, deque())
+    assert (message.text, message.subject) == ("a\ufffd", "\ufffd")
+
+
+def test_shared_memory_in_huge_pages_is_refused():
+    try:
+        handle = os.memfd_create("huge", os.MFD_ALLOW_SEALING | os.MFD_HUGETLB)
+        os.ftruncate(handle, 1 << 21)
+    except OSError as error:
+        pytest.skip(f"no huge pages here: {error}")
+    fcntl.fcntl(handle, 1033, messages.F_SEAL_SHRINK)
+    shm = {"ev": "shm", "layer": 1, "buf": 0, "w": 512, "h": 1024, "fourcc": AB24, "stride": 2048}
+    with pytest.raises(messages.BadMessage, match="huge pages"):
+        parse(shm, [handle])

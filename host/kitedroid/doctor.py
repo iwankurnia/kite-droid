@@ -358,7 +358,7 @@ def _gtk(facts: Facts) -> Check:
         found,
         "kite-droid shows apps' windows with GTK from Python.",
         f"Install GTK {needed} or later for Python (Debian, Ubuntu: `python3-gi gir1.2-gtk-4.0`;"
-        " Fedora: `python3-gobject gtk4`; Arch: `python-gobject gtk4`).",
+        " Fedora: `python3-gobject gtk4 gobject-introspection`; Arch: `python-gobject gtk4`).",
     )
 
 

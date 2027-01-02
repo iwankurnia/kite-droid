@@ -6,6 +6,7 @@ that came with it; `close` gives them up. Anything wrong is a `BadMessage`, and 
 
 import fcntl
 import json
+import mmap
 import os
 import re
 import unicodedata
@@ -39,6 +40,7 @@ MEDIA_CAN = ("play", "pause", "stop", "next", "previous", "seek")
 PICTURE_SIDE = 256
 NOTE_TEXTS = (("title", 1024), ("text", 4096), ("channel", 256), ("group", 256))
 TITLE_AT_MOST = 256
+HALVES = re.compile("[\ud800-\udfff]")
 # Control and format characters, half a character, and breaks. Not str.isprintable: Android may know letters
 # that this Python's Unicode does not have yet.
 NOT_IN_A_TITLE = frozenset(["Cc", "Cf", "Cs", "Zl", "Zp"])
@@ -429,6 +431,12 @@ def _text(about: dict, name: str, missing: str | None = None, most: int = TEXT_A
     return value
 
 
+def whole_letters(text: str) -> str:
+    """JSON can hold half a letter (`\\ud800`), which GTK and D-Bus refuse with an error. Not for the names of
+    files: in Python such halves stand for bytes that are no UTF-8, and a file may have them."""
+    return HALVES.sub("\ufffd", text)
+
+
 def _yes(about: dict, name: str) -> bool:
     value = about.get(name, False)
     if not isinstance(value, bool):
@@ -530,6 +538,9 @@ def _shm(about: dict, files: list[int]) -> Shm:
         raise BadMessage("shm is not a memfd") from error
     if not seals & F_SEAL_SHRINK:
         raise BadMessage("shared memory without a seal against shortening")
+    # In huge pages the app can still make a hole, and reading one ends us too where none is left to fill it.
+    if os.fstatvfs(files[0]).f_bsize != mmap.PAGESIZE:
+        raise BadMessage("shared memory in huge pages")
     size = _size_of(files[0])
     if size < shm.stride * shm.h:
         raise BadMessage("shared memory smaller than its picture")
@@ -795,8 +806,8 @@ def _outward(number: int, do: str, about: dict, waiting: deque[int]) -> OutwardR
     elif do == "open-file":
         named = [about]
     elif do == "share":
-        request.text = _text(about, "text", "", SHARED_AT_MOST)
-        request.subject = _text(about, "subject", "")[:SUBJECT_AT_MOST]
+        request.text = whole_letters(_text(about, "text", "", SHARED_AT_MOST))
+        request.subject = whole_letters(_text(about, "subject", ""))[:SUBJECT_AT_MOST]
         named = _list(about, "files", 0, FILES_AT_MOST)
     request.named = tuple((_text(one, "name", ""), _text(one, "mime", "")) for one in named)
     if len(request.named) > len(waiting):

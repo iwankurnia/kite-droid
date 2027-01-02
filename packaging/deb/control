@@ -1,0 +1,16 @@
+Package: kite-droid
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, libc6 (>= 2.36), libegl1, libgles2, libgbm1,
+ libva2, libva-drm2, libpipewire-0.3-0t64 | libpipewire-0.3-0, bubblewrap, passt, nftables,
+ erofs-utils, e2fsprogs, ca-certificates
+Recommends: libegl-mesa0, libgl1-mesa-dri, xdg-desktop-portal, xdg-desktop-portal-gtk, pipewire,
+ dbus-user-session
+Section: utils
+Priority: optional
+Homepage: https://github.com/iwankurnia/kite-droid
+Description: Android apps on a Linux desktop, each in a box of its own
+ Runs Android 17 apps as ordinary, sandboxed processes: no emulator, no binder driver and no root.
+ Android itself is not in this package: `kite-droid setup` fetches Google's build after asking.

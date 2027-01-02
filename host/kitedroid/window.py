@@ -58,7 +58,10 @@ class AppWindow:
         self.draw_wanted = False
         self.layers = Layers(self._released, failed)
         self.window = Gtk.Window(title=title, default_width=FIRST_SIZE[0], default_height=FIRST_SIZE[1])
-        offload = Gtk.GraphicsOffload(child=self.layers, black_background=True)
+        offload = Gtk.GraphicsOffload(child=self.layers)
+        # Since GTK 4.16; Ubuntu 24.04 has 4.14.
+        if offload.find_property("black-background"):
+            offload.set_black_background(True)
         self.cover: Gtk.Box | None = None
         self.cover_css: Gtk.CssProvider | None = None
         self.stack = Gtk.Overlay(child=offload)

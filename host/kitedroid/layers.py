@@ -21,7 +21,10 @@ MEMORY = {
     messages.FOURCC["AB24"]: Gdk.MemoryFormat.R8G8B8A8_PREMULTIPLIED,
     messages.FOURCC["XB24"]: Gdk.MemoryFormat.R8G8B8X8,
 }
+# Of one app at once, with those that it gave up while something here still reads them.
 BUFFERS_AT_MOST = 256
+# Plain memory counts as ours once it is read, holes in it too. Three pictures each for ten layers in 4K.
+SHARED_AT_MOST = 1 << 30
 
 
 def next_pixel(place: float) -> int:
@@ -40,6 +43,7 @@ class Held:
         self.read = False  # GTK or the desktop may still look into it
         self.shows = 0  # how many times it came to the screen
         self.forgotten = False
+        self.size = message.stride * message.h if isinstance(message, Shm) else 0
         self.pixels = None
         if isinstance(message, Shm):
             # Mapped, not copied; the mapping stays when the file is closed.
@@ -67,10 +71,12 @@ class Held:
         # T76: the data is a bare pointer and must not be 0.
         return builder.build(lambda *_: dropped(), 1)
 
-    def close_if_unused(self) -> None:
-        """Once the app has given it up and nothing here needs it."""
+    def close_if_unused(self) -> bool:
+        """Once the app has given it up and nothing here needs it. Whether that is so."""
         if self.forgotten and not self.textures and not self.waits:
             self.about.close()
+            return True
+        return False
 
 
 class Layers(Gtk.Widget):
@@ -84,6 +90,7 @@ class Layers(Gtk.Widget):
         self.released = released
         self.failed = failed
         self.held: dict[tuple[int, int], Held] = {}
+        self.kept: set[Held] = set()  # these and what was given up, but is not closed yet
         self.shown: list[tuple[messages.Placed, Gdk.Texture]] = []
         # By buffer and not by number: the app may give a number up and use it again while one waits.
         self.textures: dict[Held, Gdk.Texture] = {}
@@ -97,15 +104,23 @@ class Layers(Gtk.Widget):
         key = (message.layer, message.buf)
         if key in self.held:
             raise BadMessage("a buffer is announced twice")
-        if len(self.held) >= BUFFERS_AT_MOST:
+        if len(self.kept) >= BUFFERS_AT_MOST:
             raise BadMessage("too many buffers")
-        self.held[key] = Held(message)
+        size = message.stride * message.h if isinstance(message, Shm) else 0
+        if size + sum(held.size for held in self.kept) > SHARED_AT_MOST:
+            raise BadMessage("too much shared memory")
+        self.held[key] = held = Held(message)
+        self.kept.add(held)
+
+    def _close_if_unused(self, held: Held) -> None:
+        if held.close_if_unused():
+            self.kept.discard(held)
 
     def forget(self, message: Unbuffer) -> None:
         held = self.held.pop((message.layer, message.buf), None)
         if held:
             held.forgotten = True
-            held.close_if_unused()
+            self._close_if_unused(held)
 
     def present(self, message: Present) -> None:
         keys = [(one.layer, one.buf) for one in message.layers]
@@ -154,7 +169,7 @@ class Layers(Gtk.Widget):
         for held in everything:
             held.forgotten = True
             held.waits = 0
-            held.close_if_unused()
+            self._close_if_unused(held)
         self.queue_draw()
 
     def _fence_passed(self, _: int, __: GLib.IOCondition, sources: set[int]) -> bool:
@@ -176,7 +191,7 @@ class Layers(Gtk.Widget):
             self.failed(f"fault: {error!r}")
         finally:
             for held in buffers:
-                held.close_if_unused()
+                self._close_if_unused(held)
         return False
 
     def _drop_waiting(self) -> list[Held]:
@@ -247,7 +262,7 @@ class Layers(Gtk.Widget):
             now = self.held.get((held.about.layer, held.about.buf), held)
             if now is held or not now.lent:
                 self.released(held.about.layer, held.about.buf, self.seq)
-        held.close_if_unused()
+        self._close_if_unused(held)
 
     # --- where it is, in real pixels ---
 

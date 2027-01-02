@@ -8,4 +8,6 @@ After=graphical-session.target
 [Service]
 # Every app has five seconds to save before the helper ends.
 TimeoutStopSec=15
+# Where the packages put our code; packaging/archive/install.sh changes it for another place.
+Environment=PYTHONPATH=/usr/lib/kite-droid/host
 ExecStart=/usr/bin/python3 -m kitedroid.daemon

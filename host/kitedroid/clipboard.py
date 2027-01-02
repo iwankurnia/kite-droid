@@ -14,6 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 from gi.repository import Gdk, Gio, GLib, GObject
 
+from . import messages
 from .door import opening
 from .messages import ClipRequest
 
@@ -54,7 +55,7 @@ def read_words(handle: int) -> dict:
     found = {name: said[name] for name in ("text", "html") if isinstance(said.get(name), str)}
     if any(len(value) > WORDS_AT_MOST for value in found.values()):
         raise opening.Refused("too much text")
-    return found
+    return {name: messages.whole_letters(value) for name, value in found.items()}
 
 
 def uri_paths(listed: str) -> list[str]:
@@ -63,7 +64,11 @@ def uri_paths(listed: str) -> list[str]:
     for line in listed.splitlines():
         if not line or line.startswith("#"):
             continue
-        parts = urlsplit(line.strip())
+        try:
+            parts = urlsplit(line.strip())
+        except ValueError:
+            # Another program's, and no address: "file://[".
+            continue
         if parts.scheme == "file" and parts.netloc in ("", "localhost"):
             path = unquote(parts.path)
             if path.startswith("/") and "\0" not in path:
