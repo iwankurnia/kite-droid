@@ -408,7 +408,8 @@ class Generator:
             + [flag for flag in headers.flags if not flag.startswith("-isystem")]
             + cpp
             + [flag for flag in headers.flags if flag.startswith("-isystem")],
-            "asm": [*common, "-D__ASSEMBLY__", *own, *asm, *headers.flags],
+            # Assembler takes none of `cflags`, as with Soong: one of them may bring in a header in C.
+            "asm": [*common, "-D__ASSEMBLY__", *asm, *headers.flags],
         }, headers.made
 
     def objects(self, module: Module, system: System, link: str) -> list[str]:
