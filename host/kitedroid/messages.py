@@ -6,6 +6,7 @@ that came with it; `close` gives them up. Anything wrong is a `BadMessage`, and 
 
 import fcntl
 import json
+import mmap
 import os
 import re
 import unicodedata
@@ -537,6 +538,9 @@ def _shm(about: dict, files: list[int]) -> Shm:
         raise BadMessage("shm is not a memfd") from error
     if not seals & F_SEAL_SHRINK:
         raise BadMessage("shared memory without a seal against shortening")
+    # In huge pages the app can still make a hole, and reading one ends us too where none is left to fill it.
+    if os.fstatvfs(files[0]).f_bsize != mmap.PAGESIZE:
+        raise BadMessage("shared memory in huge pages")
     size = _size_of(files[0])
     if size < shm.stride * shm.h:
         raise BadMessage("shared memory smaller than its picture")

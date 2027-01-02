@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "host"), str(ROOT / "tools")]
 
 import boxed
-from kitedroid import daemon, desktop_entry, install, library, toolbox
+from kitedroid import daemon, desktop_entry, install, layers, library, toolbox
 
 HELLO = ROOT / "build/tests/hello.apk"
 APP = "org.kitedroid.hello"
@@ -443,6 +444,30 @@ def test_requests_with_files_are_few_at_once():
         message.close()
     for handle in rest:
         os.close(handle)
+
+
+def shared_picture(number: int, side: int) -> daemon.messages.Shm:
+    handle = os.memfd_create("picture", os.MFD_ALLOW_SEALING)
+    os.ftruncate(handle, 4 * side * side)
+    return daemon.messages.Shm(0, number, side, side, 0, 4 * side, files=(handle,))
+
+
+def test_the_memory_an_app_shares_has_a_limit_with_what_it_gave_up():
+    """Holes in it cost the app nothing, and us all of it once it is drawn."""
+    of_app = mock.Mock(held={}, kept=set())
+    of_app._close_if_unused = partial(layers.Layers._close_if_unused, of_app)
+    announce, forget = partial(layers.Layers.announce, of_app), partial(layers.Layers.forget, of_app)
+    for number in range(4):
+        announce(shared_picture(number, 8192))
+    with pytest.raises(daemon.BadMessage, match="too much shared memory"):
+        announce(shared_picture(4, 64))
+    of_app.held[0, 0].textures = 1
+    forget(daemon.messages.Unbuffer(0, 0))
+    with pytest.raises(daemon.BadMessage, match="too much shared memory"):
+        announce(shared_picture(4, 64))
+    forget(daemon.messages.Unbuffer(0, 1))
+    announce(shared_picture(4, 64))
+    assert len(of_app.kept) == 4
 
 
 def test_an_app_that_stops_after_its_window_was_closed_shows_no_notice():
