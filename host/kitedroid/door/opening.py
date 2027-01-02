@@ -53,6 +53,7 @@ BY_TYPE = {
 }
 # How the contents of a program begin: such a file leaves under no name.
 PROGRAMS = (b"#!", b"\x7fELF", b"MZ", b"[Desktop Entry]")
+KIND_STAYS = "this kind of file does not leave an app"
 NAME_AT_MOST = 100
 FILE_AT_MOST = 256 * 1024 * 1024
 # All copies that lie there at once.
@@ -131,9 +132,8 @@ class Copies:
         if status.st_size > FILE_AT_MOST:
             raise Refused("the file is too large")
         clean = clean_name(name, mime)
-        head = os.pread(handle, 32, 0)
-        if clean is None or head.startswith(PROGRAMS):
-            raise Refused("this kind of file does not leave an app")
+        if clean is None:
+            raise Refused(KIND_STAYS)
         self.sweep()
         if status.st_size + self._held() > ALL_AT_MOST:
             raise Refused("too much has left apps today")
@@ -146,6 +146,9 @@ class Copies:
                 at = 0
                 # Read by place: the app shares the file's own position.
                 while piece := os.pread(handle, 1 << 20, at):
+                    # Seen in what is copied, not before: the app can still change the file.
+                    if not at and piece.startswith(PROGRAMS):
+                        raise Refused(KIND_STAYS)
                     at += len(piece)
                     if at > FILE_AT_MOST:
                         raise Refused("the file is too large")
