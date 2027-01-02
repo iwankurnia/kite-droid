@@ -8,7 +8,9 @@
 
 **M9.1a** (Google's SDK image) is done: all tests pass on it, and the owner kept D1 ([DECISIONS.md](DECISIONS.md)). Next is **M9.1**.
 
-**M9.1** (Android's files that we use): `platform/files.toml` names 2,232 files, 1,205 MB of the 2.2 GB unpacked; `files.tsv` gives each one's size, licence and source. `kd build` makes `cache/android-used` with those alone, and the tests run Android from it. A user's computer still fetches both images whole: 1,071 MB.
+**M9.1** (Android's files that we use): `platform/files.toml` names 2,225 files, 1,163 MB of the 2.2 GB unpacked; `files.tsv` gives each one's size, licence and source. `kd build` makes `cache/android-used` with those alone, and the tests run Android from it. A user's computer still fetches both images whole: 1,071 MB.
+
+**M9.2** (fetching): `kite-droid setup` (or the first `install`) says what, from whom, how much and on what terms, asks, fetches with the pinned checksums (`host/kitedroid/data/android.toml`), unpacks inside bubblewrap and keeps the listed files alone; `--from` takes a copy, `remove-android` frees the room ([MEASUREMENTS](MEASUREMENTS.md)). Not done: an app opened from the menu before Android is there shows no question in a window; the packages (M10) have to require `erofs-utils`, `e2fsprogs`, `bubblewrap` and the root certificates, and `doctor` does not check the first two. Next is **M9.3**.
 
 ## What works
 
@@ -177,3 +179,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M5.2 again, at the review: an app with a PipeWire connection of its own could record the speaker and raise its own rights, so the helper plays now and the app fills shared memory (T190).
 - **2027-01-02** M6.2: cameras ([camera.md](camera.md)). Recording from a chip-drawn window had never worked since M5.6 (T201); Intel's driver swaps a JPEG's colours (T203). Two ways to make the upload to the chip cheaper brought nothing: mapping its memory is the cost. T200 to T206. Seen on the way, M5's: `AudioSystem.listAudioPorts` and `AudioTrack.native_set_offload_end_of_stream` differ between jar and image; `SoundPool` refuses some Vorbis sounds of Open Camera ("Third header is not the setup header").
 - **2027-01-02** M9.1: recorded with inotify over the tests, the ten apps, real media and the camera (801 files opened); the rest by stated rules. The modules' `.apex` packages (516 MB) are never opened at run time, only unpacked once. T210, T211.
+- **2027-01-02** M9.2: one real fetch from Google worked (182 s, 2.92 GB at the most). Dropping the whole `etc` of the virtual-machine module broke every install, as its flags are read (T213); only its machine images are left out.

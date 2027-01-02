@@ -73,6 +73,13 @@ class Paths:
         """Android's shared parts: the system's where a package installed them, else the person's own."""
         return self.system_parts if self.system_parts.is_dir() else self.data / "android"
 
+    @property
+    def android_files(self) -> Path:
+        """Where Android's own folders are: beside ours where something put them there, else what was fetched
+        (images.py)."""
+        beside = self.android
+        return beside if (beside / "system").is_dir() else self.data / "android/current"
+
 
 def find(environment: Mapping[str, str] = os.environ) -> Paths:
     runtime = environment.get("XDG_RUNTIME_DIR", "")

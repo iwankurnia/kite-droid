@@ -49,7 +49,7 @@ Proof: scripts/setup.sh
 **Done when** all tests pass on the reduced tree; its size is in the hand-off (the whole image unpacked is over 2 GB).
 
 ## M9.2 Fetching Android on the user's computer
-Status: open
+Status: done
 Needs: M9.1
 Model: Sonnet, then review
 Proof: -

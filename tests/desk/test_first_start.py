@@ -21,7 +21,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2] / name) for name in ("ho
 import boxed
 import test_launch
 from desk import wait_for
-from kitedroid import cli, icons, paths, progress, setup, toolbox
+from kitedroid import cli, fetch, icons, images, paths, progress, setup, toolbox
 from test_launch import APP, HELLO, ROOT, Home, app_ids, box_processes, desk  # noqa: F401
 
 pytestmark = test_launch.pytestmark
@@ -295,3 +295,25 @@ def test_closing_the_window_cancels(desk):  # noqa: F811
         desk.run(["swaymsg", '[app_id="kite-droid.test"]', "kill"])
     assert running.wait(timeout=30) == 0
     assert "cancelled" in desk.log("job")
+
+
+def test_on_the_package_alone_android_is_fetched_and_the_app_opens(tmp_path, desk, monkeypatch):  # noqa: F811
+    """As after installing the package: our own parts and nothing of Android's. The images are the pinned
+    ones, taken from a copy (tests/runtime/test_images.py has the fetching over a network)."""
+    home = Home(tmp_path, desk)
+    ours = home.data / "kite-droid/android"
+    for name in ("system", "apex", "prepared"):
+        (ours / name).unlink()
+    for name, value in (("HOME", tmp_path), ("XDG_DATA_HOME", home.data)):
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setattr(progress, "_gtk", lambda: None)
+    where = paths.find()
+    assert not (where.android_files / "system").exists()
+    assert images.install(ours, fetch.pins(), lambda _: None, given=ROOT / "cache/downloads")
+    assert where.android_files == ours / "current"
+    home.parts = setup.ensure(where, change=boxed.for_a_container)
+    home.install(HELLO)
+    home.start_helper()
+    home.open_entry(APP)
+    wait_for(lambda: icons.name_of(APP) in app_ids(desk), "the app's window")
+    assert box_processes(desk, APP)

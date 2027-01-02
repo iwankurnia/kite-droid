@@ -893,15 +893,8 @@ apex/com.android.virt/etc/classpaths/systemserverclasspath.pb	63	not stated (of 
 apex/com.android.virt/etc/flag.info	52	not stated (of the module)	Android-Apache-2.0
 apex/com.android.virt/etc/flag.map	853	not stated (of the module)	Android-Apache-2.0
 apex/com.android.virt/etc/flag.val	52	not stated (of the module)	Android-Apache-2.0
-apex/com.android.virt/etc/fs/microdroid.img	28356608	not stated (of the module)	Android-Apache-2.0
-apex/com.android.virt/etc/fs/microdroid_kernel	8626176	not stated (of the module)	Android-Apache-2.0
-apex/com.android.virt/etc/fs/microdroid_vbmeta.img	65536	not stated (of the module)	Android-Apache-2.0
-apex/com.android.virt/etc/microdroid.json	476	not stated (of the module)	Android-Apache-2.0
-apex/com.android.virt/etc/microdroid_initrd_debuggable.img	1202832	not stated (of the module)	Android-Apache-2.0
-apex/com.android.virt/etc/microdroid_initrd_normal.img	1202668	not stated (of the module)	Android-Apache-2.0
 apex/com.android.virt/etc/package.map	132	not stated (of the module)	Android-Apache-2.0
 apex/com.android.virt/etc/sysconfig/preinstalled-packages-apex-com.android.virt.xml	3064	not stated (of the module)	Android-Apache-2.0
-apex/com.android.virt/etc/u-boot.rom	2097152	not stated (of the module)	Android-Apache-2.0
 apex/com.android.virt/etc/vfio_handler.rc	796	not stated (of the module)	Android-Apache-2.0
 apex/com.android.virt/etc/vintf/virtualizationservice.xml	367	not stated (of the module)	Android-Apache-2.0
 apex/com.android.virt/etc/virtualizationservice.rc	960	not stated (of the module)	Android-Apache-2.0

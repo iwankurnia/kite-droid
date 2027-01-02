@@ -692,7 +692,11 @@ def test(arguments: argparse.Namespace) -> int:
     escapes = "tests/runtime/test_box_escape.py"
     installs = "tests/runtime/test_inspect.py"
     network = "tests/runtime/test_network.py"
-    others = ["tests/runtime", *(f"--ignore={alone}" for alone in (apps, escapes, installs, network))]
+    fetching = "tests/runtime/test_images.py"
+    others = [
+        "tests/runtime",
+        *(f"--ignore={alone}" for alone in (apps, escapes, installs, network, fetching)),
+    ]
     tests = [
         Part(
             "tests",
@@ -717,7 +721,7 @@ def test(arguments: argparse.Namespace) -> int:
         # while. Not one for each: a container more at the same time slows the tests that watch the clock.
         Part(
             "installing and network",
-            [*pytest, installs, network, *pick],
+            [*pytest, installs, network, fetching, *pick],
             "box" if ANDROID_SYSTEM.is_dir() else "build",
             minutes=4,
         ),

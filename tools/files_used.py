@@ -24,8 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent
 LISTED = "platform/files.toml"
 TABLE = "platform/files.tsv"
 PARTS = ("system", "apex", "product")
-# Virtual machines: nothing of ours can start one. Its Java code stays: it is on the boot class path.
-NOT_TAKEN = ("apex/com.android.virt/lib64/", "apex/com.android.virt/bin/")
+# Virtual machines: nothing of ours can start one. Its Java code stays, being on the boot class path, and so
+# do the module's settings: without its flags no app gets as far as being checked.
+NOT_TAKEN = tuple(
+    f"apex/com.android.virt/{one}"
+    for one in ("bin/", "lib64/", "etc/fs/", "etc/microdroid", "etc/u-boot.rom")
+)
 SEEN = "seen"
 
 # Each group beside what was seen: its name, why it is there, and the names it takes (`*` also matches `/`).

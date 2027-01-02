@@ -22,6 +22,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CHUNK = 1 << 20
 ATTEMPTS = 5
+# The most that is read of a build page, and of an archive's list of contents: a server's word for a size is
+# not taken.
+PAGE_LIMIT = 4 * CHUNK
+LIST_LIMIT = 64 * CHUNK
 # A generic name: the servers learn nothing about the person or the computer.
 AGENT = "kite-droid-fetch"
 # What a failed or broken connection raises.
@@ -47,6 +51,8 @@ class Part:
     via: str = ""
     # Fetched only when named with `--with`: a download under terms that a person has to accept first.
     asked: bool = False
+    # For a `member`: how many bytes it takes packed, where that is pinned too.
+    packed: int = 0
 
 
 def read_pins(path: Path) -> list[Part]:
@@ -92,7 +98,7 @@ def address(part: Part) -> str:
     if part.via != "build-page":
         return part.url
     with open_url(part.url) as answer:
-        page = answer.read().decode("utf-8", errors="replace")
+        page = answer.read(PAGE_LIMIT).decode("utf-8", errors="replace")
     found = re.search(r'"artifactUrl":("(?:[^"\\]|\\.)*")', page)
     if not found or not (url := json.loads(found[1])):
         raise Problem(
@@ -108,6 +114,7 @@ class Remote(io.RawIOBase):
     def __init__(self, url: str):
         self.url = url
         self.position = 0
+        self.given = 0
         with open_url(url, 0, 0) as answer:
             total = answer.headers.get("Content-Range", "").rpartition("/")[2]
         if not total.isdigit():
@@ -132,8 +139,11 @@ class Remote(io.RawIOBase):
         end = self.length if count < 0 else min(self.position + count, self.length)
         if end <= self.position:
             return b""
+        self.given += end - self.position
+        if self.given > LIST_LIMIT:
+            raise Problem("the server's archive has a list of contents far larger than any build's")
         with open_url(self.url, self.position, end - 1) as answer:
-            data = answer.read()
+            data = answer.read(end - self.position)
         self.position += len(data)
         return data
 
@@ -185,6 +195,8 @@ def download(part: Part, partial: Path, pause: float) -> Member | None:
             url = address(part)
             member = find_member(part, url) if part.member else None
             offset, total = (member.offset, member.length) if member else (0, part.size)
+            if member and part.packed and total != part.packed:
+                raise Problem(f"{part.name}: the server's file is not the size that is pinned")
             have = partial.stat().st_size if partial.exists() else 0
             if have > total:
                 partial.unlink()
