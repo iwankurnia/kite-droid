@@ -2,6 +2,7 @@
 side reads itself, so nothing in it is believed: names are checked and never used as paths, and sizes are
 counted while unpacking."""
 
+import errno
 import os
 import re
 import stat
@@ -28,6 +29,16 @@ END, END_LENGTH, LARGER_KIND = b"PK\5\6", 22, b"PK\6\7"
 # What Android reads. Of the others LZMA lets the file say how much memory it needs, up to 4 GiB.
 COMPRESSIONS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 
+# What zipfile raises for a file that is not in order.
+DAMAGED = (
+    zipfile.BadZipFile,
+    zlib.error,
+    struct.error,
+    ValueError,
+    OverflowError,
+    RuntimeError,
+    EOFError,
+)
 BROKEN = "it is not a whole zip file: broken, cut off or not a package"
 
 # Android's names for the parts of a density, and what each is in dots per inch.
@@ -57,7 +68,7 @@ def open_zip(file: Path) -> zipfile.ZipFile:
     _check_list(file)
     try:
         return zipfile.ZipFile(file)
-    except (zipfile.BadZipFile, NotImplementedError, ValueError, UnicodeDecodeError):
+    except DAMAGED:
         raise _refuse(BROKEN) from None
 
 
@@ -110,7 +121,12 @@ def unpack(file: Path, into: Path, limit: int = UNPACKED) -> list[Path]:
                         if left < 0:
                             raise _refuse("it unpacks to more than an app may be")
                         target.write(piece)
-            except (zipfile.BadZipFile, zlib.error, struct.error, ValueError, RuntimeError, EOFError):
+            except DAMAGED:
+                raise _refuse(BROKEN) from None
+            except OSError as error:
+                # A place in the file that there cannot be. Others are the disk's, and are told as such.
+                if error.errno != errno.EINVAL:
+                    raise
                 raise _refuse(BROKEN) from None
     return files
 

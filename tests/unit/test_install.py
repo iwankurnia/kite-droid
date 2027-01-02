@@ -359,6 +359,22 @@ def test_a_bundle_whose_packed_bytes_are_damaged_is_refused(tmp_path):
         bundles.unpack(bundle, tmp_path)
 
 
+@pytest.mark.parametrize("place", [2**63 - 1, 2**64 - 1])
+def test_a_bundle_whose_file_lies_nowhere_is_refused(tmp_path, place):
+    """Found by tests/fuzz: the place of a file in the zip, as the larger kind of zip writes it."""
+    bundle = tmp_path / "a.apks"
+    entry = zipfile.ZipInfo("base.apk")
+    entry.extra = struct.pack("<HHQ", 1, 8, place)
+    with zipfile.ZipFile(bundle, "w") as file:
+        file.writestr(entry, b"one")
+    raw = bytearray(bundle.read_bytes())
+    listed = raw.index(b"PK\1\2")
+    raw[listed + 42 : listed + 46] = b"\xff" * 4
+    bundle.write_bytes(raw)
+    with pytest.raises(Problem, match="broken"):
+        bundles.unpack(bundle, tmp_path)
+
+
 @pytest.mark.parametrize("compression", [zipfile.ZIP_LZMA, zipfile.ZIP_BZIP2])
 def test_a_bundle_packed_as_android_does_not_know_is_refused(tmp_path, compression):
     bundle = tmp_path / "a.apks"
