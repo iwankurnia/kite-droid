@@ -82,7 +82,7 @@ from .desktop_entry import Menu
 from .door import camera, media, opening
 from .door.camera import Camera
 from .door.files import OWN, Chooser, Files, Pick
-from .door.screen import Screen
+from .door.screen import NOT_GIVEN, Screen
 from .door.sound import Sound
 from .door.store import Store
 from .door.trash import Wastebasket
@@ -569,7 +569,7 @@ class App:
 
     def _ask_screen(self, said: Callable[[bool], None]) -> Callable[[], None]:
         """Ours, by the app's name, before the desktop's: some of those ask nothing (T27). Never kept."""
-        label = life.clean(self.title, 1)
+        label = life.named(self.title, self.app_id)
         notice: list[life.Notice] = []
 
         def answer(yes: bool) -> None:
@@ -592,7 +592,7 @@ class App:
 
     def _screen_sign(self, stop: Callable[[], None]) -> Callable[[], None]:
         """A window of ours for as long as the screen is shared: the desktop may have no sign of its own."""
-        label = life.clean(self.title, 1)
+        label = life.named(self.title, self.app_id)
         notice = life.Notice(
             self.app_id,
             f"{label} is sharing your screen",
@@ -616,6 +616,9 @@ class App:
         screen = self.screen
         if not screen:
             self._reply({"id": request.id, "ok": False, "why": "the screen cannot be shared here"}, None)
+        elif request.do == "start" and self.away:
+            # An app whose window is closed puts no other before the person, whatever services it has.
+            self._reply({"id": request.id, "ok": False, "why": NOT_GIVEN}, None)
         elif request.do == "start":
             screen.start(lambda answer, file: self._reply({"id": request.id, **answer}, file))
         else:
@@ -1714,6 +1717,8 @@ class Installed(App):
             self.files.withdraw()
         if self.permissions:
             self.permissions.dismiss()
+        if self.screen:
+            self.screen.unseen()
         if self.sharing:
             self.sharing.close()
         if not self.frozen:

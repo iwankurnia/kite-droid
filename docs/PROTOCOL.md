@@ -159,7 +159,7 @@ holds (`KD_INSTALL`, `KD_ALLOWED`, `KD_AGAIN`, `KD_SHARED`); that is for `checkS
 |---|---|---|
 | `camera` | | a socket on which the app hears of the cameras, opens them and gets memory to read their pictures from ([camera.md](camera.md)); no connection to PipeWire. At most four times in an app's life |
 | `sound` | | also records: `ASK_RECORD` on the sound socket ([sound.md](sound.md)); no request of its own |
-| `screen` | `what`: `start` | always asks, ours and then the desktop's ([screen.md](screen.md)). With a yes, a socket as `camera` gives, on which there is one stream; the socket shuts when the share is over, whoever ended it. One share at a time |
+| `screen` | `what`: `start` | always asks, ours and then the desktop's ([screen.md](screen.md)). With a yes, a socket as `camera` gives, on which there is one stream; the socket shuts when the share is over, whoever ended it. One share at a time. Refused with no question: with its window closed and no right to go on in the background, and after three questions without a share |
 | `screen` | `what`: `show` | `ok` if the app has a foreground service of the screen's kind: pictures may be asked for from then on |
 
 Events to the app: `withdrawn` with `what` (a setting's name, such as `camera` or

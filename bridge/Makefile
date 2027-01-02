@@ -24,11 +24,11 @@ $(BUILD)/libkd_sound.so: sound.c sound_shared.h Makefile
 # to compile against.
 PIPEWIRE := $(shell pkg-config --cflags --libs libpipewire-0.3)
 
-$(BUILD)/libkd_speaker.so: speaker.c sound_shared.h Makefile
+$(BUILD)/libkd_speaker.so: speaker.c errands.h sound_shared.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(PIPEWIRE) -o $@
 
-$(BUILD)/libkd_view.so: view.c view_shared.h Makefile
+$(BUILD)/libkd_view.so: view.c errands.h view_shared.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) $< $(PIPEWIRE) -o $@
 

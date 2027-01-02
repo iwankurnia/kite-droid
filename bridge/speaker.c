@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "errands.h"
 #include "sound_shared.h"
 
 #define EXPORT __attribute__((visibility("default")))
@@ -85,6 +86,7 @@ static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
 static struct pw_thread_loop *thread;
 static struct pw_loop *loop;
 static struct pw_context *context;
+static struct errands errands = ERRANDS_INIT;
 static struct pw_core *core;
 static struct spa_hook core_hook;
 static int lost;
@@ -784,7 +786,7 @@ static int started(void) {
     if (!thread) return 0;
     loop = pw_thread_loop_get_loop(thread);
     context = pw_context_new(loop, pw_properties_new(PW_KEY_CONFIG_NAME, "client.conf", NULL), 0);
-    if (!context || pw_thread_loop_start(thread)) {
+    if (!context || !errands_begin(&errands, loop) || pw_thread_loop_start(thread)) {
         if (context) pw_context_destroy(context);
         pw_thread_loop_destroy(thread);
         context = NULL;
@@ -806,39 +808,24 @@ static struct app *of(unsigned handle) {
     return app;
 }
 
-static int do_hear(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                   void *user) {
+static void do_hear(void *user) {
     struct errand *errand = user;
     struct app *app = of(errand->handle);
-    (void)on;
-    (void)async;
-    (void)seq;
-    (void)data;
-    (void)size;
     if (app && app->may_hear != errand->may) {
         app->may_hear = errand->may;
         look_all();
     }
     if (app) errand->answer = app->hears;
-    return 0;
 }
 
-static int do_end(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size, void *user) {
+static void do_end(void *user) {
     struct errand *errand = user;
     struct app *app = of(errand->handle);
-    (void)on;
-    (void)async;
-    (void)seq;
-    (void)data;
-    (void)size;
     if (app) end_app(app);
-    return 0;
 }
 
-static void send_out(spa_invoke_func_t what, struct errand *errand) {
-    pw_thread_loop_lock(thread);
-    pw_loop_invoke(loop, what, 0, NULL, 0, true, errand);
-    pw_thread_loop_unlock(thread);
+static void send_out(void (*what)(void *user), struct errand *errand) {
+    errands_do(&errands, what, errand);
 }
 
 // Whether the app may hear the microphone now; until it may, what it records is silence. Returns whether it

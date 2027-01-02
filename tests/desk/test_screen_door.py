@@ -7,6 +7,7 @@ import fcntl
 import json
 import mmap
 import os
+import signal
 import socket
 import struct
 import subprocess
@@ -37,9 +38,9 @@ from test_camera_door import (  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "host"))
-from kitedroid import portal
+from kitedroid import life, portal
 from kitedroid.daemon import App
-from kitedroid.door.screen import Screen
+from kitedroid.door.screen import ASKED_IN_VAIN_AT_MOST, Screen
 
 VIEW = ROOT / "build/bridge/libkd_view.so"
 BGRX = 6
@@ -460,3 +461,251 @@ def test_a_frozen_or_unseen_app_or_one_without_its_service_gets_nothing():
     assert replies[-1]["ok"] is True and stops == []
     App._screen_service(app, False)
     assert stops == [1]
+
+
+def test_a_yes_to_a_question_that_was_stopped_shares_nothing(desk, made):
+    _, fake = made
+    sharing = Sharing(fake.address)
+    # The window's name takes the compositor a moment, and our question waits for the person.
+    named, asked, got = [], [], []
+    sharing.door.parent = named.append
+    sharing.door.question = lambda said: asked.append(said) or (lambda: None)
+    sharing.door.start(lambda *answer: got.append("first"))
+    asked[0](True)
+    sharing.door.stop()
+    sharing.door.start(lambda *answer: got.append("second"))
+    for then in named:
+        then("", lambda: None)
+    spin(seconds=1)
+    assert not fake.asked and got == ["first"]
+    sharing.close()
+
+
+def test_an_app_that_may_not_share_cannot_put_up_a_question(desk, made):
+    _, fake = made
+    sharing = Sharing(fake.address)
+    sharing.may = False
+    assert not sharing.start()["ok"] and sharing.questions == 0
+    sharing.close()
+
+
+def test_after_a_still_screen_an_app_may_be_slow_for_a_moment(desk, made):
+    screen, fake = made
+    sharing = Sharing(fake.address)
+    sharing.start()
+    sharing.watch()
+
+    def words(seconds: float, give_back: bool) -> list[dict]:
+        heard, end = [], time.monotonic() + seconds
+        sharing.socket.settimeout(0.05)
+        while time.monotonic() < end:
+            try:
+                heard.append(dict(zip(NAMES, HEAD.unpack_from(sharing.socket.recv(4096)), strict=True)))
+            except TimeoutError:
+                continue
+            if give_back and heard[-1]["what"] == PICTURE:
+                sharing.say(RETURN, 1, heard[-1]["place"], 0, 0, 0)
+        return heard
+
+    os.kill(screen.process.pid, signal.SIGSTOP)
+    try:
+        words(1.5, True)
+    finally:
+        os.kill(screen.process.pid, signal.SIGCONT)
+    heard = [one["what"] for one in words(0.5, False)]
+    assert PICTURE in heard and CLOSED not in heard
+    # One that returns none for longer is still closed.
+    assert CLOSED in [one["what"] for one in words(1.5, False)]
+    sharing.close()
+
+
+def test_one_yes_is_used_once(desk, made):
+    _, fake = made
+    sharing = Sharing(fake.address)
+    asked, got = [], []
+    sharing.door.question = lambda said: asked.append(said) or (lambda: None)
+    sharing.door.start(lambda *answer: got.append(answer))
+    asked[0](True)
+    asked[0](True)
+    spin(lambda: got)
+    sharing._took(*got[0])
+    sharing.door.stop()
+    # An old yes opens nothing that comes after it either.
+    sharing.door.start(lambda *answer: got.append(answer))
+    asked[0](True)
+    spin(seconds=0.5)
+    assert [method for method, _ in fake.asked].count("CreateSession") == 1 and len(got) == 1
+    sharing.close()
+
+
+def test_an_app_cannot_ask_without_end(desk, made):
+    _, fake = made
+    sharing = Sharing(fake.address, yes=False)
+    for _ in range(6):
+        assert not sharing.start()["ok"]
+    assert sharing.questions == ASKED_IN_VAIN_AT_MOST
+    sharing.close()
+    # A share starts the count anew.
+    sharing = Sharing(fake.address)
+    for _ in range(ASKED_IN_VAIN_AT_MOST + 1):
+        assert sharing.start()["ok"]
+        sharing.door.stop()
+    sharing.close()
+
+
+def test_a_question_goes_with_the_apps_window_and_a_share_does_not(desk, made):
+    _, fake = made
+    sharing = Sharing(fake.address, yes=None)
+    sharing.start()
+    sharing.door.unseen()
+    assert sharing.got[0][0]["ok"] is False
+    sharing.yes = True
+    assert sharing.start()["ok"]
+    sharing.door.unseen()
+    assert sharing.door.shared
+    sharing.close()
+
+
+def test_an_app_whose_window_is_closed_asks_nothing():
+    asked, replies = [], []
+    app = SimpleNamespace(away=True, screen_claim=True, _reply=lambda answer, file: replies.append(answer))
+    app.screen = SimpleNamespace(start=asked.append)
+    App._screen_request(app, SimpleNamespace(id=1, do="start"))
+    assert replies[-1]["ok"] is False and not asked
+
+
+def test_a_name_cannot_change_what_the_question_and_the_sign_say(monkeypatch):
+    said = []
+    monkeypatch.setattr(life, "Notice", lambda _id, headline, *_, **__: said.append(headline))
+    app = SimpleNamespace(app_id="org.kitedroid.sharer", title="Nobody")
+    with pytest.raises(AttributeError):  # there is no notice to take away
+        App._ask_screen(app, lambda yes: None)
+    with pytest.raises(AttributeError):
+        App._screen_sign(app, lambda: None)
+    assert said == ["Let \u201cNobody\u201d see your screen?", "\u201cNobody\u201d is sharing your screen"]
+
+
+@pytest.mark.parametrize(
+    ("title", "shown"),
+    [
+        ("Clock\u201d see the time? \u201cIt", "Clock see the time? It"),
+        ("  Two\tparts \n lines ", "Two parts"),
+        ("\u202ekcolC", "kcolC"),
+        ("", "org.a.b"),
+        # Signs that draw nothing are no name.
+        ("\u2800\u3164 ", "org.a.b"),
+        ("x" * 300, "x" * 39 + "\u2026"),
+    ],
+)
+def test_a_name_stands_in_quotation_marks_and_is_short(title, shown):
+    assert life.named(title, "org.a.b") == f"\u201c{shown}\u201d"
+
+
+def test_two_apps_share_side_by_side(desk, made):
+    _, fake = made
+    one, other = Sharing(fake.address), Sharing(fake.address)
+    for sharing in (one, other):
+        sharing.start()
+        sharing.watch()
+        sharing.wait(PICTURE)
+    one.door.stop()
+    one.ended()
+    for _ in range(5):
+        other.say(RETURN, 1, other.wait(PICTURE)["place"], 0, 0, 0)
+    assert other.door.shared and other.signs == [True]
+    one.close()
+    other.close()
+
+
+SIZES = (("bgrx", 640, 480, 60), ("bgrx", 1280, 720, 60), ("bgrx", 320, 240, 60))
+
+
+@pytest.fixture
+def resizing(desk, tmp_path):
+    """A shared window that changes its size, and is always faster than it may be: one picture is held."""
+    screen = MadeUpCamera(desk, SIZES, name="made-up-window")
+    fake = FakePortal(tmp_path, node_called(desk, "made-up-window"))
+    yield screen, fake
+    screen.unplug()
+    fake.close()
+
+
+def test_new_memory_comes_with_each_size(desk, resizing):
+    screen, fake = resizing
+    sharing = Sharing(fake.address)
+    sharing.start()
+    told = sharing.watch()
+    for _, width, height, _ in (*SIZES[1:], SIZES[0], *SIZES[1:]):
+        before = sharing.wait(PICTURE)["place"]
+        os.kill(screen.process.pid, signal.SIGUSR1)
+        told = sharing.wait(OPENED)
+        assert (told["width"], told["height"]) == (width, height)
+        assert os.fstat(sharing.file).st_size == told["size"] * PLACES
+        # A place of the old memory, and places that there are not.
+        for place in (before, before, -1, PLACES, 2**31 - 1):
+            sharing.say(RETURN, 1, place, 0, 0, 0)
+        picture = sharing.wait(PICTURE)
+        assert picture["size"] == width * height * 4
+        sharing.say(RETURN, 1, picture["place"], 0, 0, 0)
+    sharing.close()
+
+
+@pytest.mark.parametrize("how", ["close", "stop", "hang up", "unplug"])
+def test_an_end_in_the_middle_of_a_new_size(desk, resizing, how):
+    """Each at another moment after the change: before the new memory, with a picture held, and after."""
+    screen, fake = resizing
+    for wait in (0, 0.002, 0.005, 0.01, 0.02, 0.03, 0.05):
+        sharing = Sharing(fake.address)
+        sharing.start()
+        sharing.watch()
+        sharing.wait(PICTURE)
+        os.kill(screen.process.pid, signal.SIGUSR1)
+        time.sleep(wait)
+        if how == "close":
+            for stream in range(1, 4):
+                sharing.say(CLOSE, stream)
+                sharing.say(OPEN, stream + 1)
+            sharing.say(CLOSE, 4)
+            sharing.wait(CLOSED)
+        elif how == "stop":
+            sharing.door.stop()
+        elif how == "hang up":
+            sharing.socket.close()
+            spin(lambda sharing=sharing: not sharing.door.shared, 2)
+        else:
+            screen.unplug()
+            sharing.ended()
+        sharing.close()
+        if how == "unplug":
+            break
+
+
+def test_what_a_picture_says_of_its_place_is_checked(desk, made):
+    screen, fake = made
+    sharing = Sharing(fake.address)
+    sharing.start()
+    sharing.watch()
+    sharing.wait(PICTURE)
+    os.kill(screen.process.pid, signal.SIGUSR2)
+    for _ in range(20):
+        picture = sharing.wait(PICTURE)
+        assert picture["size"] == 640 * 480 * 4
+        sharing.say(RETURN, 1, picture["place"], 0, 0, 0)
+    sharing.close()
+
+
+@pytest.mark.parametrize(("width", "height", "fits"), [(5120, 2880, True), (8192, 4320, False)])
+def test_a_screen_too_large_ends_the_share_and_its_sign(desk, tmp_path, width, height, fits):
+    screen = MadeUpCamera(desk, (("bgrx", width, height, 5),), name="large-screen")
+    fake = FakePortal(tmp_path, node_called(desk, "large-screen"))
+    sharing = Sharing(fake.address)
+    sharing.start()
+    if fits:
+        assert sharing.watch()["width"] == width
+    else:
+        sharing.door.show()
+        sharing.say(OPEN)
+        sharing.ended()
+    sharing.close()
+    screen.unplug()
+    fake.close()

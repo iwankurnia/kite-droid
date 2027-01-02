@@ -19,12 +19,15 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "errands.h"
 #include "view_shared.h"
 
 #define EXPORT __attribute__((visibility("default")))
 
 #define MOST_STREAMS 3
 #define MOST_BYTES_OF_APP (192ll << 20)
+// A shared screen is one stream alone, and may be larger than any camera's: one of 6016 x 3384 fits.
+#define MOST_BYTES_OF_SCREEN (384ll << 20)
 #define OPENS_A_SECOND 8
 #define MOST_CAMERAS 16
 #define MOST_WAYS 128
@@ -98,6 +101,7 @@ static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
 static struct pw_thread_loop *thread;
 static struct pw_loop *loop;
 static struct pw_context *context;
+static struct errands errands = ERRANDS_INIT;
 // From here on the thread's own.
 static struct pw_core *core;
 static struct pw_registry *registry;
@@ -272,7 +276,11 @@ static void send_picture(struct stream *s, struct pw_buffer *b) {
             struct view_told told = {.what = TOLD_PICTURE, .stream = s->number, .place = place, .size = used,
                                      .full_range = s->full_range, .bt709 = s->bt709, .ns = now_ns()};
             // An app whose queue is full has not got this one, and so does not hold it.
-            if (used > 0 && say(s->app, &told, -1)) s->taken |= 1u << place;
+            if (used > 0 && say(s->app, &told, -1)) {
+                // A screen may have stood still for long: the time begins with the first to return.
+                if (!s->taken) s->returned_ns = told.ns;
+                s->taken |= 1u << place;
+            }
         } else if (now_ns() - s->returned_ns > LOOKS_AWAY_NS) {
             end_later(s, ETIME);
         }
@@ -355,7 +363,9 @@ static void screen_sized(struct stream *s, const struct spa_video_info_raw *info
     s->memory = NULL;
     s->whole = 0;
     s->taken = 0;
-    if (!place || s->app->bytes + place * VIEW_PLACES > MOST_BYTES_OF_APP) {
+    if (!place || s->app->bytes + place * VIEW_PLACES > MOST_BYTES_OF_SCREEN) {
+        // No pictures can come of it, so the share ends, and its sign with it.
+        s->app->over = 1;
         end_later(s, ENOMEM);
         return;
     }
@@ -367,6 +377,7 @@ static void screen_sized(struct stream *s, const struct spa_video_info_raw *info
     s->app->bytes += s->whole;
     file = shared_memory(s);
     if (file < 0) {
+        s->app->over = 1;
         end_later(s, -file);
         return;
     }
@@ -1003,7 +1014,7 @@ static int started(void) {
     loop = pw_thread_loop_get_loop(thread);
     context = pw_context_new(loop, pw_properties_new(PW_KEY_CONFIG_NAME, "client.conf", NULL), 0);
     sweeper = pw_loop_add_event(loop, on_sweep, NULL);
-    if (!context || !sweeper || pw_thread_loop_start(thread)) {
+    if (!context || !sweeper || !errands_begin(&errands, loop) || pw_thread_loop_start(thread)) {
         if (context) pw_context_destroy(context);
         pw_thread_loop_destroy(thread);
         context = NULL;
@@ -1027,10 +1038,8 @@ static struct app *app_of(unsigned handle) {
     return app;
 }
 
-static int do_begin(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_begin(void *user) {
     struct app *app = ((struct errand *)user)->app;
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     app->handle = ++last_handle;
     app->next = apps;
     apps = app;
@@ -1043,50 +1052,35 @@ static int do_begin(struct spa_loop *on, bool async, uint32_t seq, const void *d
         pw_loop_signal_event(loop, sweeper);
     }
     look(app);
-    return 0;
 }
 
-static int do_there(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_there(void *user) {
     struct errand *errand = user;
     struct app *app = app_of(errand->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     errand->count = app && !app->over && !app->full;
-    return 0;
 }
 
-static int do_allow(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_allow(void *user) {
     struct errand *errand = user;
     struct app *app = app_of(errand->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
-    if (!app) return 0;
+    if (!app) return;
     app->allowed = errand->allowed;
     if (!app->allowed) close_all(app, EACCES);
-    return 0;
 }
 
-static int do_count(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size,
-                    void *user) {
+static void do_count(void *user) {
     struct errand *errand = user;
     struct app *app = app_of(errand->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     for (int i = 0; app && i < MOST_STREAMS; i++) errand->count += app->streams[i] != NULL;
-    return 0;
 }
 
-static int do_end(struct spa_loop *on, bool async, uint32_t seq, const void *data, size_t size, void *user) {
+static void do_end(void *user) {
     struct app *app = app_of(((struct errand *)user)->handle);
-    (void)on, (void)async, (void)seq, (void)data, (void)size;
     if (app) end_app(app);
-    return 0;
 }
 
-// The lock is PipeWire's rule for a call that waits; it is let go of meanwhile.
-static void send_out(spa_invoke_func_t what, struct errand *errand) {
-    pw_thread_loop_lock(thread);
-    pw_loop_invoke(loop, what, 0, NULL, 0, true, errand);
-    pw_thread_loop_unlock(thread);
+static void send_out(void (*what)(void *user), struct errand *errand) {
+    errands_do(&errands, what, errand);
 }
 
 // A socket on which one app asks for cameras: its end, which goes to the app, or a negative errno. `tell` is

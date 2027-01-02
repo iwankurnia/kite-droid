@@ -259,7 +259,7 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T197 One refused `RegisterNatives` writes the whole class into the log**, 300 lines and more: eleven wrong types of ours made
   3,900 lines at each app's start. Write the image's own types (`AudioAttributes`, not `Object`).
 - **T200 A `pw_stream` must be destroyed on the loop's own thread.** From another thread, also with the loop locked, a picture that waits there is
-  delivered to what is gone, and the helper ends. Send it there with `pw_loop_invoke`, itself called with the thread loop's lock held.
+  delivered to what is gone, and the helper ends. Send it there with `bridge/errands.h`, not with `pw_loop_invoke` (T247).
 - **T201 FFmpeg's `av_frame_ref` copies a frame that has no `buf[0]`.** For a surface of our own on the chip that fails with a bare "Invalid argument".
   Give an encoder surfaces from its own pool (`av_hwframe_get_buffer` with the encoder's `hw_frames_ctx`).
 - **T202 Each `CameraMetadata` asks the phone's camera service for the maker's settings** and logs two errors when there is none: twice for each
@@ -299,3 +299,5 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T244 Ubuntu 24.04's `pasta` has no `--map-host-loopback` and no `--map-guest-addr`**, and refuses to start with them. There `--no-map-gw` closes the first way alone, and the second came with its option. Ask with `network.closed_ways`, which refuses a version that closes nothing.
 - **T245 GTK 4.14, which `doctor` promises, has no `black-background` on `GtkGraphicsOffload`** (4.16). Nothing else in `host/` is newer; what is can be seen from the `version` marks in GTK's `.gir` files.
 - **T246 Fedora's GTK names for Python need `cairo-1.0.typelib`, and no package asks for it there:** it is in `gobject-introspection`. On Debian and Ubuntu (`gir1.2-freedesktop`) and Arch (`gobject-introspection-runtime`) it comes with what we require.
+- **T247 PipeWire runs what waits in `pw_loop_invoke` in the middle of its own work:** taking a message apart it invokes itself (`pw_impl_node_remove_target`), and that empties the whole queue.
+  A stream or connection that is destroyed there is then used and freed a second time. Use an event of your own (`bridge/errands.h`).

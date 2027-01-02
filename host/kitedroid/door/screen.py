@@ -17,6 +17,8 @@ from ..portal import Cast, Portal
 
 # Said to the app in the words of Android's consent screen: it was not given.
 NOT_GIVEN = "the person did not share the screen"
+# So many questions of one app's may end without a share; then it is not asked again until it is started anew.
+ASKED_IN_VAIN_AT_MOST = 3
 
 Question = Callable[[Callable[[bool], None]], Callable[[], None]]
 Sign = Callable[[Callable[[], None]], Callable[[], None]]
@@ -48,6 +50,7 @@ class Screen:
         self.reply: Callable[[dict, int | None], None] | None = None
         self.withdraw: Callable[[], None] | None = None
         self.cast: Cast | None = None
+        self.in_vain = 0
         self.handle = 0
         self.take_down: Callable[[], None] | None = None
 
@@ -60,14 +63,30 @@ class Screen:
         if self.reply or self.handle:
             reply({"ok": False, "why": "the screen is shared already"}, None)
             return
+        if not self.may():
+            # An app that gets no pictures must not be able to put up questions either.
+            reply({"ok": False, "why": NOT_GIVEN}, None)
+            return
+        if self.in_vain >= ASKED_IN_VAIN_AT_MOST:
+            reply({"ok": False, "why": "asked too often"}, None)
+            return
         if not self.view:
             try:
                 self.view = ctypes.CDLL(str(self.library))
             except OSError:
                 reply({"ok": False, "why": "the screen cannot be shared here"}, None)
                 return
+        self.in_vain += 1
         self.reply = reply
-        self.withdraw = self.question(self._said)
+        answers: list[bool] = []
+
+        def said(yes: bool) -> None:
+            # An answer counts once, and for this request alone: the app may have ended it and made another.
+            answers.append(yes)
+            if self.reply is reply and len(answers) == 1:
+                self._said(yes)
+
+        self.withdraw = self.question(said)
 
     def show(self) -> bool:
         """Pictures may come from now on: the app has the service that Android wants for it."""
@@ -79,6 +98,11 @@ class Screen:
     def look(self) -> None:
         """Something that counts may have changed: a share that may not go on ends for good."""
         if (self.handle or self.reply) and not self.may():
+            self.stop()
+
+    def unseen(self) -> None:
+        """The app's window has closed: a share may go on, a question goes."""
+        if self.reply:
             self.stop()
 
     def stop(self) -> None:
@@ -117,9 +141,10 @@ class Screen:
         if not yes or not self.may():
             self._refuse(NOT_GIVEN)
             return
+        asked = self.reply
 
         def named(handle: str, give_up: Callable[[], None]) -> None:
-            if not self.reply:
+            if self.reply is not asked:
                 give_up()
                 return
 
@@ -132,7 +157,8 @@ class Screen:
                     self._share(cast)
 
             cancel = self.portal.screen_cast(handle, picked, self.stop)
-            self.withdraw = lambda: (cancel(), give_up())
+            if self.reply is asked:
+                self.withdraw = lambda: (cancel(), give_up())
 
         self.parent(named)
 
@@ -156,6 +182,7 @@ class Screen:
             self._refuse(os.strerror(-file))
             return
         self.cast, self.handle = cast, handle.value
+        self.in_vain = 0
         self.take_down = self.sign(self.stop)
         self.sharing(True)
         reply, self.reply = self.reply, None
