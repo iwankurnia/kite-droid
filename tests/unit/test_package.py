@@ -102,6 +102,42 @@ def test_install_and_remove_under_a_folder_of_ones_own(copy, tmp_path):
     assert left == []
 
 
+def install(top, prefix, *words):
+    command = ["sh", str(top / "install.sh"), "--prefix", str(prefix), *words]
+    return subprocess.run(command, check=False, capture_output=True, text=True)
+
+
+def test_a_newer_version_leaves_nothing_of_the_older(copy, tmp_path):
+    top, prefix = package.stage(tmp_path / "stage", copy), tmp_path / "local"
+    assert install(top, prefix).returncode == 0
+    old = [prefix / "lib/kite-droid/host/kitedroid/old.py", prefix / "share/doc/kite-droid/old"]
+    for file in old:
+        put(file, "of the older version\n")
+    assert install(top, prefix).returncode == 0
+    assert not any(file.exists() for file in old)
+    assert (prefix / "lib/kite-droid/kite-droid.jar").is_file()
+
+
+@pytest.mark.parametrize("words", [[], ["--remove"]])
+def test_a_folder_that_is_not_ours_is_left_alone(copy, tmp_path, words):
+    top, prefix = package.stage(tmp_path / "stage", copy), tmp_path / "local"
+    theirs = [prefix / "lib/kite-droid/theirs", prefix / "share/doc/kite-droid/theirs"]
+    for file in theirs:
+        put(file, "someone else's\n")
+    done = install(top, prefix, *words)
+    assert done.returncode == 1 and "not kite-droid's" in done.stderr
+    assert all(file.is_file() for file in theirs)
+    assert not (prefix / "bin").exists()
+
+
+@pytest.mark.parametrize("name", ["a b", "a|b", "a&b", "a%h", "a\\b", "a\nb", 'a"b', "é"])
+def test_a_prefix_that_the_service_could_misread_is_refused(copy, tmp_path, name):
+    top = package.stage(tmp_path / "stage", copy)
+    done = install(top, tmp_path / name)
+    assert done.returncode == 2 and "may hold only letters" in done.stderr
+    assert not (tmp_path / name).exists()
+
+
 def test_completions_name_the_commands_that_there_are():
     source = (ROOT / "host/kitedroid/cli.py").read_text()
     commands = set(re.findall(r'add\("([a-z-]+)"', source)) - {"login", "wake"}

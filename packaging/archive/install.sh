@@ -32,6 +32,14 @@ case "$prefix" in
     /*) ;;
     *) echo "install.sh: --prefix takes a full path" >&2; exit 2 ;;
 esac
+# The folder's name goes into the service's file, where a space or a % would mean something else.
+LC_ALL=C
+case "$prefix" in
+    *[!A-Za-z0-9/._+@-]*)
+        echo "install.sh: the folder's name may hold only letters without accents, digits and / . _ + @ -;" \
+            "choose another with --prefix" >&2
+        exit 2 ;;
+esac
 
 root="$destdir$prefix"
 lib="$root/lib/kite-droid"
@@ -41,7 +49,21 @@ bash_file="$root/share/bash-completion/completions/kite-droid"
 zsh_file="$root/$zsh/_kite-droid"
 fish_file="$root/share/fish/vendor_completions.d/kite-droid.fish"
 
+# Only a folder of ours is ever emptied: it holds our kite-droid.jar.
+ours=
+if [ -f "$lib/kite-droid.jar" ]; then
+    ours=yes
+elif [ -e "$lib" ] || [ -L "$lib" ]; then
+    echo "install.sh: $lib is there but is not kite-droid's (it has no kite-droid.jar)." \
+        "Nothing was changed; move it away or choose another --prefix." >&2
+    exit 1
+fi
+
 if [ -n "$remove" ]; then
+    if [ -z "$ours" ]; then
+        echo "install.sh: there is no kite-droid in $root" >&2
+        exit 1
+    fi
     [ -L "$root/bin/kite-droid" ] && rm -f "$root/bin/kite-droid"
     rm -rf "$lib" "$doc"
     rm -f "$unit/kite-droidd.service" "$unit/kite-droidd.socket" "$bash_file" "$zsh_file" "$fish_file"
@@ -51,8 +73,11 @@ if [ -n "$remove" ]; then
     exit 0
 fi
 
+# What an older version had and this one has not must not stay behind.
+[ -z "$ours" ] || rm -rf "$lib" "$doc"
 mkdir -p "$lib" "$doc" "$unit" "$root/bin" "$(dirname "$bash_file")" "$(dirname "$zsh_file")" \
     "$(dirname "$fish_file")"
+cp "$here/lib/kite-droid.jar" "$lib/"  # first: the folder is ours from here on, even if this stops halfway
 cp -R "$here/lib/." "$lib/"
 if [ -n "$microg" ] && [ -d "$here/microg" ]; then
     mkdir -p "$lib/microg"

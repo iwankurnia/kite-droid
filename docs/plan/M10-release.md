@@ -21,7 +21,7 @@ Proof: -
 **Done when** each finding is fixed or accepted by the owner in writing; an hour of fuzzing per target finds nothing new.
 
 ## M10.2 Packages
-Status: done
+Status: open (waits for the four-system run)
 Needs: M9.4
 Model: Sonnet
 Proof: -

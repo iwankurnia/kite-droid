@@ -180,8 +180,9 @@ def own_files(listed: str) -> list[Path]:
 
 
 def leftovers() -> list[str]:
-    command = "find / -xdev ( -path /src -o -path /downloads -o -path /home -o -path /proc -o -path /run/person ) -prune -o"
-    return root(f"{command} ( -name *kite-droid* -o -name *kitedroid* ) -print").split()
+    others = " -o ".join(f"-path {path}" for path in ("/src", "/downloads", "/home", "/proc", "/run/person"))
+    ours = "-name *kite-droid* -o -name *kitedroid*"
+    return root(f"find / -xdev ( {others} ) -prune -o ( {ours} ) -print").split()
 
 
 def main(system: str) -> int:

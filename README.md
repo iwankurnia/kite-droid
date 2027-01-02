@@ -30,10 +30,14 @@ host among others: nothing here may need it. Closer KiteOS integration comes las
 
 | For | Install |
 |---|---|
-| Debian 13, Ubuntu 24.04 and later | `sudo apt install ./kite-droid_VERSION_amd64.deb` |
-| Fedora | `sudo dnf install ./kite-droid-VERSION-1.x86_64.rpm` |
-| Arch | `makepkg -si` with the built `PKGBUILD` and the archive |
+| Debian 13, Ubuntu 24.04 and later | `sudo apt install ./kite-droid_VERSION_amd64.deb ./kite-droid-microg_MICROG_all.deb` |
+| Fedora | `sudo dnf install ./kite-droid-VERSION-1.x86_64.rpm ./kite-droid-microg-MICROG-1.noarch.rpm` |
+| Arch | `makepkg -si` with each built `PKGBUILD` and its archive, `kite-droid` first |
 | others | unpack the archive and run `./install.sh` (to `~/.local`, without root) |
+
+The second file, `kite-droid-microg`, is microG for apps that need Google's libraries; it has a version of its own.
+Name both files, because nothing fetches the second by itself, or leave it out (`./install.sh --without-microg` for
+the archive): kite-droid works without it. It is not made yet ([M11.3](docs/plan/M11-between-apps.md)).
 
 Then `kite-droid doctor` and `kite-droid setup`. Removing a package keeps your apps, their data and Android.
 
