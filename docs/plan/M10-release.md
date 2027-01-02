@@ -3,7 +3,7 @@
 A package other people can install.
 
 ## M10.1 The security review
-Status: open (waits for M6.4, M11.2 and the long fuzzing)
+Status: open (waits for M11.2 and the long fuzzing)
 Needs: M6.4, M7.3
 Model: Opus
 Proof: -

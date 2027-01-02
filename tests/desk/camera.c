@@ -5,8 +5,12 @@
 //
 // Every picture is the file's, but for a square of 16 x 16 at the top left of an unpacked one, which is light
 // and dark in turn: so a test sees that they move.
+//
+// SIGUSR1: the next of the formats is the only one from now on, as when a shared window changes its size.
+// SIGUSR2: what the next pictures say of their place in the memory is wrong, each in another way.
 #define _GNU_SOURCE
 #include <pipewire/pipewire.h>
+#include <signal.h>
 #include <spa/param/video/format-utils.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +43,15 @@ static struct pw_main_loop *loop;
 static struct pw_stream *stream;
 static struct spa_source *timer;
 static unsigned number;
+static const struct spa_pod *formats[MOST];
+static int only, lies;
+
+// Offset, size and stride, none of which fits the memory.
+static const struct spa_chunk wrong[] = {
+    {.offset = UINT32_MAX, .size = 4096, .stride = 4}, {.offset = 0, .size = UINT32_MAX, .stride = INT32_MAX},
+    {.offset = 4096, .size = 0, .stride = 0},          {.offset = 0, .size = 4096, .stride = INT32_MIN},
+    {.offset = 1, .size = 4096, .stride = -1},         {.offset = UINT32_MAX - 3, .size = 1, .stride = 0},
+};
 
 static void on_process(void *data) {
     struct pw_buffer *b = pw_stream_dequeue_buffer(stream);
@@ -54,6 +67,7 @@ static void on_process(void *data) {
         d[0].chunk->offset = 0;
         d[0].chunk->size = (uint32_t)now->size;
         d[0].chunk->stride = (int32_t)line;
+        if (lies > 0) *d[0].chunk = wrong[--lies];
     }
     pw_stream_queue_buffer(stream, b);
 }
@@ -131,10 +145,22 @@ static int parse(const char *word, struct way *w) {
     return w->size > 0 && (!w->kind->spa || w->size == whole);
 }
 
+static void on_resize(void *data, int signal) {
+    (void)data;
+    (void)signal;
+    only = (only + 1) % count;
+    pw_stream_update_params(stream, &formats[only], 1);
+}
+
+static void on_lie(void *data, int signal) {
+    (void)data;
+    (void)signal;
+    lies = (int)SPA_N_ELEMENTS(wrong);
+}
+
 int main(int argc, char **argv) {
     uint8_t room[8192];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(room, sizeof room);
-    const struct spa_pod *formats[MOST];
     for (int i = 2; i < argc && count < MOST; i++) {
         struct way *w = &ways[count];
         if (!parse(argv[i], w)) {
@@ -157,6 +183,8 @@ int main(int argc, char **argv) {
     pw_init(NULL, NULL);
     loop = pw_main_loop_new(NULL);
     timer = pw_loop_add_timer(pw_main_loop_get_loop(loop), on_timer, NULL);
+    pw_loop_add_signal(pw_main_loop_get_loop(loop), SIGUSR1, on_resize, NULL);
+    pw_loop_add_signal(pw_main_loop_get_loop(loop), SIGUSR2, on_lie, NULL);
     stream = pw_stream_new_simple(
         pw_main_loop_get_loop(loop), argv[1],
         pw_properties_new(PW_KEY_MEDIA_CLASS, "Video/Source", PW_KEY_MEDIA_ROLE, "Camera", PW_KEY_NODE_NAME,

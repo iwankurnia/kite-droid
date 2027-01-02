@@ -26,6 +26,8 @@
 
 #define MOST_STREAMS 3
 #define MOST_BYTES_OF_APP (192ll << 20)
+// A shared screen is one stream alone, and may be larger than any camera's: one of 6016 x 3384 fits.
+#define MOST_BYTES_OF_SCREEN (384ll << 20)
 #define OPENS_A_SECOND 8
 #define MOST_CAMERAS 16
 #define MOST_WAYS 128
@@ -274,7 +276,11 @@ static void send_picture(struct stream *s, struct pw_buffer *b) {
             struct view_told told = {.what = TOLD_PICTURE, .stream = s->number, .place = place, .size = used,
                                      .full_range = s->full_range, .bt709 = s->bt709, .ns = now_ns()};
             // An app whose queue is full has not got this one, and so does not hold it.
-            if (used > 0 && say(s->app, &told, -1)) s->taken |= 1u << place;
+            if (used > 0 && say(s->app, &told, -1)) {
+                // A screen may have stood still for long: the time begins with the first to return.
+                if (!s->taken) s->returned_ns = told.ns;
+                s->taken |= 1u << place;
+            }
         } else if (now_ns() - s->returned_ns > LOOKS_AWAY_NS) {
             end_later(s, ETIME);
         }
@@ -357,7 +363,9 @@ static void screen_sized(struct stream *s, const struct spa_video_info_raw *info
     s->memory = NULL;
     s->whole = 0;
     s->taken = 0;
-    if (!place || s->app->bytes + place * VIEW_PLACES > MOST_BYTES_OF_APP) {
+    if (!place || s->app->bytes + place * VIEW_PLACES > MOST_BYTES_OF_SCREEN) {
+        // No pictures can come of it, so the share ends, and its sign with it.
+        s->app->over = 1;
         end_later(s, ENOMEM);
         return;
     }
@@ -369,6 +377,7 @@ static void screen_sized(struct stream *s, const struct spa_video_info_raw *info
     s->app->bytes += s->whole;
     file = shared_memory(s);
     if (file < 0) {
+        s->app->over = 1;
         end_later(s, -file);
         return;
     }

@@ -9,6 +9,10 @@ from gi.repository import GdkWayland, GLib, Gtk
 MARK = b"KD-CRASH "
 LINES_AT_MOST = 200
 LINE_AT_MOST = 300
+NAME_AT_MOST = 40
+QUOTES = '"\u201c\u201d\u201e\u201f\u00ab\u00bb\uff02\u2033'
+# Letters and signs that draw nothing, though they count as printable.
+UNSEEN = "\u115f\u1160\u2800\u3164\uffa0"
 
 
 def clean(text: str, lines: int = LINES_AT_MOST) -> str:
@@ -17,6 +21,18 @@ def clean(text: str, lines: int = LINES_AT_MOST) -> str:
     return "\n".join(
         "".join(c for c in line.replace("\t", "    ")[:LINE_AT_MOST] if c.isprintable()) for line in kept
     )
+
+
+def named(title: str, app_id: str) -> str:
+    """An app's name inside a sentence of ours, which it must not be able to change: "Nobody is sharing your
+    screen" is a name too. So it stands in quotation marks, has none of its own, and is short."""
+    words = " ".join(clean(title, 1).split())
+    words = "".join(c for c in words if c not in QUOTES + UNSEEN).strip()
+    if not any(c.isalnum() for c in words):
+        words = app_id
+    if len(words) > NAME_AT_MOST:
+        words = words[: NAME_AT_MOST - 1].rstrip() + "\u2026"
+    return f"\u201c{words}\u201d"
 
 
 def report(printed: bytes) -> str | None:

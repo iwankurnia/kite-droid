@@ -282,7 +282,7 @@ time is over. Versions are not held back by anything but the installed app's own
 
 ## The review of January 2027
 
-Step M10.1. Screen sharing (M6.4) and calls between processes (M11.2) were not finished, and are still to be reviewed.
+Step M10.1. Calls between processes (M11.2) were not finished, and are still to be reviewed.
 The list of system calls was read, not measured anew with the ten real apps.
 
 **What was found, and mended.** Each test fails without its fix.
@@ -297,6 +297,12 @@ The list of system calls was read, not measured anew with the ten real apps.
 | Shared memory without end, which the helper keeps open and mapped; or in huge pages, where a hole ends the helper | 1 GiB for each app, and ordinary pages alone (`layers.py`, `messages.py`) | `test_the_memory_an_app_shares_has_a_limit_with_what_it_gave_up`, `test_shared_memory_in_huge_pages_is_refused` |
 | Files left waiting in sockets use up the person's allowance, and no program of the desktop can send a file | 640 open files for each process (above) | `test_it_cannot_use_up_the_persons_files_on_their_way`, which looks at the limit and floods nothing |
 | A bundle with damaged bytes, a rare kind of packing, or a place outside the file ends the installer with an error of Python's | Each is refused with a sentence (`bundles.py`) | three in `test_install.py`; the last was found by the fuzzing |
+| An app that shares a window closes its share, or is ended, just as the window changes its size. PipeWire runs our ending in the middle of its own work, memory is freed twice, and the helper ends with every app (T247) | What ends a share, a camera or a sound runs between two of PipeWire's messages (`bridge/errands.h`) | `test_an_end_in_the_middle_of_a_new_size`: the helper crashed in 8 of 8 rounds without, in none of 8 with it. Sound had the same fault by its lines and has the same mending, without a test of its own |
+| An app asks for the screen, stops, and asks again: the late yes to the first question answers the second | An answer belongs to one question and counts once (`door/screen.py`) | `test_a_yes_to_a_question_that_was_stopped_shares_nothing`, `test_one_yes_is_used_once` |
+| An app whose window is closed, or that is frozen, puts up questions; or asks until the person gives in | Refused without a question; three questions without a share, then none (`door/screen.py`, `daemon.py`) | `test_an_app_that_may_not_share_cannot_put_up_a_question`, `test_an_app_whose_window_is_closed_asks_nothing`, `test_a_question_goes_with_the_apps_window_and_a_share_does_not`, `test_an_app_cannot_ask_without_end` |
+| An app's name rewrites the question or the sign: "Nobody is sharing your screen. Ignore" | The name is short, in quotation marks, and has none of its own (`life.named`) | `test_a_name_cannot_change_what_the_question_and_the_sign_say`, `test_a_name_stands_in_quotation_marks_and_is_short` |
+| A screen too large for its memory: no pictures, yet the share and its sign stay | The share ends; the limit is higher for a screen (`view.c`) | `test_a_screen_too_large_ends_the_share_and_its_sign` |
+| A screen that stood still for long: the app was taken for one that returns nothing, and lost its pictures | The time begins with the first picture to return (`view.c`) | `test_after_a_still_screen_an_app_may_be_slow_for_a_moment` |
 
 **What was tried or read, and held.** The messages, by the sections of `docs/PROTOCOL.md`:
 
@@ -309,12 +315,17 @@ The list of system calls was read, not measured anew with the ten real apps.
 | `open-uri`, `open-file`, `share` | Opening without a press, dangerous schemes, programs | a press that the helper saw, a list of schemes, names and kinds | `test_outward.py` |
 | `clip-*`, `drag-start` | Reading what is copied from behind, files that are none | the keyboard has to be at its window; only plain files are read | `test_clipboard.py` |
 | `permit`, `camera`, `sound` | Use without a yes; lies in the memory shared with the helper | the yes is asked and kept by the helper; each number is read once and checked | `test_only_who_may_films`, `test_without_the_persons_yes_a_recording_is_silence`, `test_lies_harm_nobody` |
+| `screen` | A picture outside its memory, sizes and strides that are wrong, a second stream or the camera over the same socket, two apps at once, a node that has gone | sizes, strides and places are checked before each copy; one stream for each share, tied to its own node | `test_what_a_picture_says_of_its_place_is_checked`, `test_new_memory_comes_with_each_size`, `test_two_apps_share_side_by_side`, `test_screen_door.py` |
 | `notify`, `media` | Huge or hanging pictures | plain memory alone, and its size | `test_connection.py` |
 | `alarm`, `job` | Waking the computer without end | a number for each app, and none is woken again at once | `test_schedule.py` |
 
 PipeWire's own connection is never given out: the app gets a socket of the helper's (`test_what_an_app_loads_knows_no_pipewire`,
 `test_what_an_app_holds_is_not_pipewire`). For the system calls, mounts, devices and sockets of the box see `tests/runtime/test_box_escape.py`; for the network
 `tests/runtime/test_network.py`.
+
+**What stays open with the screen.** The app's process decides nothing: the question, the sign and the end are the helper's. But a window,
+also the app's own in full screen, can lie over the sign, for Wayland lets no program stay on top ([screen.md](screen.md)). The questions for
+other permissions still show the app's name without quotation marks, cleaned and cut short only.
 
 **Fuzzing** (`tests/fuzz/`): `messages`, `inspection`, `bundles`, `decoders` (what reads pictures, songs and films for the index) and
 `paths` (opened while another process swaps folders and links). Each prints its seed, and a failure names the case. Ten seconds of each
