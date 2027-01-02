@@ -186,10 +186,55 @@ def measure(two: Two) -> int:
         two.end()
 
 
+def light(folder: Path, settings: dict[str, str]) -> int:
+    """A real app that calls no other one, at rest after its first screen: with the product's driver, with
+    ours and no broker, and with a broker's line that it does not use."""
+    for turn in range(3):
+        for way in ("product", "ours", "broker"):
+            run_light(folder, settings, way, turn)
+    return 0
+
+
+def run_light(folder: Path, settings: dict[str, str], way: str, turn: int) -> None:
+    given = {**settings, "CLASSPATH": os.environ["CLASSPATH"]}
+    if way == "product":
+        given["KD_NATIVE"] = os.environ["KD_NATIVE"]
+    broker, lines = None, ()
+    if way == "broker":
+        one, other = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        broker = subprocess.Popen([folder / "broker", f"{other.fileno()}:10101:1"], pass_fds=[other.fileno()])
+        given["KD_BROKER_FD"] = str(one.fileno())
+        lines = (one.fileno(),)
+    app = subprocess.Popen(
+        [ROOT / "platform/start.sh", "org.kitedroid.Main", "--app", ROOT / "build/tests/hello.apk"],
+        env=given,
+        pass_fds=lines,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        for line in app.stdout:
+            if "screen" in line:
+                break
+        else:
+            raise SystemExit("the app ended before its first screen")
+        time.sleep(3)
+        before = spent(app.pid)
+        time.sleep(10)
+        after = spent(app.pid)
+        said = f"{after[0] - before[0]:.2f} s, woken {after[1] - before[1]} times, {own_memory(app.pid)} KB"
+        beside = f"; broker {own_memory(broker.pid)} KB, {spent(broker.pid)}" if broker else ""
+        print(f"{turn} {way}: {said}, start took {before[0]:.2f} s of processor{beside}", flush=True)
+    finally:
+        for one in filter(None, (app, broker)):
+            one.kill()
+            one.wait()
+
+
 def main(words: list[str]) -> int:
     with tempfile.TemporaryDirectory(dir="/data") as folder:
         settings = make(Path(folder), careful=words[0] == "android")
-        ways = {"android": checks, "numbers": numbers, "rpc": rpc, "rpc-numbers": rpc_numbers}
+        ways = {"android": checks, "numbers": numbers, "rpc": rpc, "rpc-numbers": rpc_numbers, "light": light}
         return ways[words[0]](Path(folder), settings)
 
 

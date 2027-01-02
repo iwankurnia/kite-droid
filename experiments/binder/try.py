@@ -22,7 +22,7 @@ def main(words: list[str]) -> int:
     here = "experiments/binder"
     if words[:1] == ["broker"]:
         pytest = ["python3", "-m", "pytest", "-p", "no:cacheprovider", "-q", "-s"]
-        return kd().in_container([*pytest, f"{here}/test_broker.py", *words[1:]])
+        return kd().in_container([*pytest, f"{here}/test_broker.py", f"{here}/test_policy.py", *words[1:]])
     return kd().in_container(
         ["python3", "platform/logd.py", "--level", "W", "--", "python3", f"{here}/two.py", *words],
         kind="android",

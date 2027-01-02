@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import policy
 import pytest
 
 HERE = Path(__file__).resolve().parent
@@ -113,15 +114,18 @@ class Thread:
         return found.first_object()[1] if found.objects else 0
 
 
+RULES = (f"{FRIEND}>{OWNER}:1",)
+
+
 class World:
     """A broker with an owner, a friend that may ask for the owner's part 1, and a stranger."""
 
-    def __init__(self, program: Path, left_out: str = ""):
+    def __init__(self, program: Path, left_out: str = "", rules: tuple[str, ...] = RULES):
         pairs = [socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET) for _ in range(3)]
         numbers = (OWNER, FRIEND, STRANGER)
         words = [f"{pair[1].fileno()}:{uid}:{uid}" for pair, uid in zip(pairs, numbers, strict=True)]
         self.broker = subprocess.Popen(
-            [program, *words, "--", f"{FRIEND}>{OWNER}:1"],
+            [program, *words, "--", *rules],
             pass_fds=[pair[1].fileno() for pair in pairs],
             env={**os.environ, **({"KD_OPEN": left_out} if left_out else {})},
             stderr=subprocess.DEVNULL if left_out else None,
@@ -146,8 +150,8 @@ class World:
 def world(program):
     made = []
 
-    def make(left_out: str = "") -> World:
-        made.append(World(program, left_out))
+    def make(left_out: str = "", rules: tuple[str, ...] = RULES) -> World:
+        made.append(World(program, left_out, rules))
         return made[-1]
 
     yield make
@@ -256,6 +260,17 @@ def device(_folder: str) -> int:
     return os.open("/dev/null", os.O_RDWR)
 
 
+def too_large(folder: str) -> int:
+    path = Path(folder) / "file"
+    path.touch()
+    os.truncate(path, (8 << 20) + 1)
+    return os.open(path, os.O_RDONLY)
+
+
+def write_only(folder: str) -> int:
+    return os.open(Path(folder) / "file", os.O_WRONLY | os.O_CREAT)
+
+
 def send_file(here: World, file: int) -> Message | None:
     """What the owner gets when the friend sends this; None: the friend was refused."""
     data = OBJECT.pack(DESCRIPTOR, 0, file, 1)
@@ -271,7 +286,7 @@ def send_file(here: World, file: int) -> Message | None:
     return None
 
 
-@pytest.mark.parametrize("make", [folder_of, path_only, line_of, device])
+@pytest.mark.parametrize("make", [folder_of, path_only, line_of, device, too_large, write_only])
 @pytest.mark.parametrize("left_out", ["", "files"])
 def test_what_leads_out_of_a_box_is_not_passed_on(world, tmp_path, make, left_out):
     work = send_file(world(left_out), make(str(tmp_path)))
@@ -293,6 +308,74 @@ def test_a_file_to_read_stays_one_to_read(world, tmp_path, left_out):
         pass
     os.close(file)
     assert (tmp_path / "file").read_bytes() == (b"CHANGE" if left_out else b"secret")
+
+
+def test_an_impostor_does_not_stand_in_for_a_part(world):
+    """Another app offers the same number first; the rule names the owner."""
+    for left_out, reached in (("", 0x1000), ("rules", 0x6000)):
+        here = world(left_out)
+        here.stranger.offer(1, 0x6000)
+        here.owner.offer(1, 0x1000)
+        handle = here.friend.find(1)
+        for one in (here.owner, here.stranger):
+            one.say(READY)
+        here.friend.say(CALL, handle=handle)
+        by = here.owner if reached == 0x1000 else here.stranger
+        assert by.hear().object == reached
+        by.say(ANSWER)
+
+
+@pytest.mark.parametrize("left_out", ["", "offers"])
+def test_an_app_offers_so_many_parts_and_no_more(world, left_out):
+    here = world(left_out, (f"{FRIEND}>{OWNER}:1", f"{FRIEND}>{STRANGER}:17"))
+    for part in range(1, 18):
+        here.stranger.offer(part, 0x6000 + part * 16)
+    assert bool(here.friend.find(17)) is bool(left_out)
+    shared(here)  # and the others' offers have their own room
+
+
+@pytest.mark.parametrize("left_out", ["", "threads"])
+def test_an_app_has_so_many_threads_and_no_more(world, left_out):
+    here = world(left_out)
+    more = [Thread(here.lines[2]) for _ in range(64)]  # with the first, one too many
+    with contextlib.suppress(EOFError, OSError):
+        assert more[-1].find(1) == 0
+        assert left_out
+        return
+    assert not left_out
+
+
+@pytest.mark.parametrize("left_out", ["", "things", "table", "things,table"])
+def test_objects_handed_over_have_an_end(world, left_out):
+    """Two limits, the giver's and the taker's: each holds without the other."""
+    here = world(left_out)
+    handle = shared(here)
+    here.owner.line.settimeout(0.5)
+    taken = 0
+    for turn in range(66):
+        data = b"".join(OBJECT.pack(OWN, 0, 0x10000 + (turn * 256 + i) * 16, 0) for i in range(256))
+        here.friend.say(CALL, data, range(0, 256 * 24, 24), handle=handle)
+        with contextlib.suppress(TimeoutError):  # a refused call never comes to the owner
+            here.owner.hear()
+            here.owner.say(ANSWER)
+            here.owner.say(READY)
+        answer = here.friend.hear()
+        if answer.kind == FAILED:
+            break
+        taken += 1
+    assert taken == (66 if left_out == "things,table" else 64)
+
+
+def test_the_rules_worked_out_from_manifests_are_the_ones_obeyed(world):
+    part = policy.Part(1, "Service", exported=True, permissions=("USE",))
+    owner = policy.App("owner", OWNER, frozenset({"aa"}), (part,), defines={"USE": "signature"})
+    sees = frozenset({"owner"})
+    friend = policy.App("friend", FRIEND, frozenset({"aa"}), asks=frozenset({"USE"}), sees_packages=sees)
+    other = policy.App("other", STRANGER, frozenset({"bb"}), asks=frozenset({"USE"}), sees_packages=sees)
+    here = world("", tuple(policy.rules([owner, friend, other])))
+    here.owner.offer(1, 0x1000)
+    assert here.friend.find(1)
+    assert not here.stranger.find(1)
 
 
 def test_a_pipe_passes(world):
@@ -338,8 +421,9 @@ def test_a_flood_of_files_hurts_nobody_else(world, left_out):
     assert works is not bool(left_out)
 
 
-def test_an_app_that_never_listens_is_bounded(world):
-    here = world()
+@pytest.mark.parametrize("left_out", ["", "limits"])
+def test_an_app_that_never_listens_is_bounded(world, left_out):
+    here = world(left_out)
     handle = shared(here)
     data = bytes(8000)
     for _ in range(2000):
@@ -347,7 +431,13 @@ def test_an_app_that_never_listens_is_bounded(world):
     assert here.friend.find(1) == handle  # it has dealt with all of them
     resident = int(Path(f"/proc/{here.broker.pid}/statm").read_text().split()[1]) * 4096
     print(f"broker after 16 MB of calls nobody takes: {resident >> 20} MB with AddressSanitizer")
-    answer = here.friend.ask(data, handle=handle)
+    here.friend.say(CALL, data, handle=handle)
+    if left_out:
+        here.friend.line.settimeout(0.5)
+        with pytest.raises(TimeoutError):  # taken, and kept for an app that will never fetch it
+            here.friend.hear()
+        return
+    answer = here.friend.hear()
     assert (answer.kind, answer.code) == (FAILED, REFUSED)
 
 
@@ -400,9 +490,10 @@ def test_without_the_check_of_places_one_message_ends_the_broker(world):
     assert broken(here)
 
 
-def test_a_long_parcel_is_read_once(world):
+@pytest.mark.parametrize("left_out", ["", "once"])
+def test_a_long_parcel_is_read_once(world, left_out):
     """Its bytes lie in a file that the sender can go on writing in."""
-    here = world()
+    here = world(left_out)
     handle = shared(here)
     file = os.memfd_create("parcel")
     os.write(file, b"A" * 20000)
@@ -410,7 +501,7 @@ def test_a_long_parcel_is_read_once(world):
     time.sleep(0.1)
     os.pwrite(file, b"B" * 20000, 0)
     work = here.owner.hear()
-    assert work.data == b"A" * 20000
+    assert work.data == (b"B" if left_out else b"A") * 20000
     here.owner.say(ANSWER)
     os.close(file)
 

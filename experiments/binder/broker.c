@@ -23,8 +23,9 @@
 
 #include "wire.h"
 
-enum { MOST_APPS = 16, MOST_THREADS = 64, MOST_HANDLES = 16384, MOST_WAITING = 2 << 20 };
+enum { MOST_APPS = 16, MOST_THREADS = 65, MOST_HANDLES = 16384, MOST_WAITING = 2 << 20 };
 enum { MOST_COPIED = 8 << 20 };
+enum { THREADS = 64, OFFERS = 16 };  // an app's; the place beyond it is for the tests alone
 enum { BUCKETS = 4096 };
 // Android itself ends an app that has 25,000 objects of others: garbage collection lets them pile up.
 enum { MOST_THINGS = 16384, MOST_FILES_WAITING = 256 };  // for each app
@@ -88,7 +89,7 @@ static struct app apps[MOST_APPS];
 static struct thing *things[BUCKETS];  // so that one app's many objects cost the others no time
 static int app_count, poller;
 static char **rules;
-static struct { struct thing *thing; uint32_t part, stability; } offered[64];
+static struct { struct thing *thing; uint32_t part, stability; } offered[MOST_APPS * (OFFERS + 1)];
 static int offered_count;
 
 static int left_out(const char *check) {
@@ -252,7 +253,7 @@ static uint32_t handle_for(struct app *app, struct thing *thing) {
     }
     uint32_t empty = app->perhaps_free < app->handle_count ? app->perhaps_free + 1 : 0;
     if (!empty) {
-        if (app->handle_count == MOST_HANDLES) {
+        if (app->handle_count >= MOST_HANDLES && !left_out("table")) {
             return 0;
         }
         uint32_t more = app->handle_count ? app->handle_count * 2 : 16;
@@ -275,7 +276,7 @@ static struct thing *thing_of(struct app *app, const struct object *object, uint
         thing = thing->next;
     }
     if (!thing) {
-        if (app->thing_count == MOST_THINGS) {
+        if (app->thing_count >= MOST_THINGS && !left_out("things")) {
             return NULL;
         }
         app->thing_count++;
@@ -408,6 +409,14 @@ static int may_find(struct app *caller, struct app *owner, uint32_t part) {
     return caller == owner || left_out("rules");
 }
 
+static int offers_of(const struct app *app) {
+    int count = 0;
+    for (int i = 0; i < offered_count; i++) {
+        count += offered[i].thing->of == app;
+    }
+    return count;
+}
+
 static void ask_broker(struct thread *thread, struct message *head, const char *data, const uint64_t *places,
                        const uint32_t *serials) {
     struct message answer = {.kind = RESULT};
@@ -417,7 +426,7 @@ static void ask_broker(struct thread *thread, struct message *head, const char *
         memcpy(&part, data, 4);
     }
     if (head->code == OFFER && head->objects == 1 && head->size == 4 + sizeof(struct object) + 4 &&
-        places[0] == 4 && offered_count < 64) {
+        places[0] == 4 && offers_of(thread->app) < OFFERS + !!left_out("offers")) {
         struct object object;
         memcpy(&object, data + 4, sizeof object);
         struct thing *thing = object.type == OWN ? thing_of(thread->app, &object, serials[0]) : NULL;
@@ -459,6 +468,8 @@ static struct thread *waiting_for(struct thread *thread, struct app *app) {
 }
 
 // A parcel for `to`: a CALL or an ANSWER. Takes the files. NULL: refused.
+static int senders_own;  // for the test of what reading it once is for
+
 static struct waiting *parcel_for(struct app *from, struct app *to, struct message *head, char *rest,
                                   int *files, int file_count) {
     uint32_t length = filled_up(head->size) + head->objects * 8;
@@ -479,8 +490,8 @@ static struct waiting *parcel_for(struct app *from, struct app *to, struct messa
     }
     int at = 0;
     if (length > INLINE) {
-        int file = memfd_create("parcel", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-        if (write(file, rest, length) != (ssize_t)length) {
+        int file = left_out("once") ? senders_own : memfd_create("parcel", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+        if (!left_out("once") && write(file, rest, length) != (ssize_t)length) {
             head->size = 0;
         }
         fcntl(file, F_ADD_SEALS, F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE);
@@ -717,6 +728,7 @@ static int hear(struct thread *thread) {
         return -1;
     }
     if (first) {
+        senders_own = left_out("once") ? dup(files[0]) : -1;
         close(files[0]);
     }
     thread->idle = 0;
@@ -784,7 +796,7 @@ static void hear_app(struct app *app) {
     }
     int fd;
     memcpy(&fd, CMSG_DATA(beside), sizeof fd);
-    for (int i = 0; i < MOST_THREADS; i++) {
+    for (int i = 0; i < THREADS + !!left_out("threads"); i++) {
         if (!app->threads[i]) {
             struct thread *thread = calloc(1, sizeof *thread);
             *thread = (struct thread){.app = app, .fd = fd};
