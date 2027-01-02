@@ -189,3 +189,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M9.3; also mended from M9.2: `debugfs` was not found for a person whose PATH lacks `/usr/sbin`.
 - **2027-01-02** M9.4: licence check and NOTICE; found that a package's graphics library fits one Android build only.
 - **2027-01-02** M9: the addresses of libhwui built into the graphics library are gone; they are looked up during preparation.
+- **2027-01-02** M11.1: calls between two processes through a broker, an experiment: safe, fast and light in the tests, with what is not shown yet, in [binder.md](binder.md) (T220 to T225).
