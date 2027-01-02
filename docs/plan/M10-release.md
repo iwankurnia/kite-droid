@@ -68,7 +68,7 @@ Proof: -
 **Do**
 0. The first release does not wait for a real computer (M10.3): the owner releases once the tests pass on exactly the released version, marked as untested on real computers. M10.3 stays open for afterwards.
 1. A tag builds the packages in CI from pinned sources, and signs a checksum list.
-2. Notes: near the top, that it is an early preview, tested only in containers and never on a real computer, which leaves unproved the real camera, microphone and speakers, sleep, battery, touch screens and AMD and NVIDIA chips. Then what works, what does not (certified apps, protected films), which computers it was tried on, how to report a fault without private data.
+2. Notes: near the top, that it is an early preview, tested only in containers and never on a real computer, which leaves unproved the real camera, microphone and speakers, sleep, battery, touch screens and AMD and NVIDIA chips. Then what works, what does not (certified apps, protected films), which computers it was tried on, how to report a fault without private data. Known limits to name: an app may have 640 files open at once, in each of its processes.
 3. An update notice: only when the person asks (`kite-droid doctor --updates`), never on its own.
 
 **Watch out** Tag and publish only on the owner's word, each time.

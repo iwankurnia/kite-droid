@@ -1959,8 +1959,8 @@ class Helper:
         files = (self.settings_file, self.library.folder(app) / "settings.json")
         if not all(settings.load(file)["network"] for file in files):
             return False
-        if not network.available():
-            print("kite-droidd: no network for apps: pasta or nftables is missing", file=sys.stderr)
+        if missing := network.missing():
+            print(f"kite-droidd: no network for apps: {missing}", file=sys.stderr)
             return False
         return True
 

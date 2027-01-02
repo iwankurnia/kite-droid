@@ -158,8 +158,10 @@ computer of its own inside the test's container.
 
 `pasta` makes the app's connections from the computer, as a program of the person's. It runs outside the box, with no
 environment and no forwarded port in either direction (`-t -u -T -U none`), with no address standing for the computer
-(`--map-host-loopback none --map-guest-addr none --no-map-gw`; Ubuntu 24.04's version has neither of the first two, nor what they switch off), and the kernel ends it when the helper dies. The app
-has no right in its own network space, so it cannot change or read the rules there.
+(`--map-host-loopback none --map-guest-addr none --no-map-gw`), and the kernel ends it when the helper dies. The helper
+asks each version once which of these it knows. Ubuntu 24.04's knows only `--no-map-gw`, which closes the same way, and
+the tests below pass with it. A version that knows neither that nor the first, or that does not answer, gets no app a
+network, and `kite-droid doctor` says so. The app has no right in its own network space, so it cannot change or read the rules there.
 
 | Way to the computer itself | Closed by |
 |---|---|
