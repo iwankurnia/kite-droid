@@ -32,6 +32,8 @@ def test_a_computer_with_everything():
         ({"fsgsbase": False}, "FSGSBASE", "limited", "not offered"),
         ({"bwrap": False}, "bubblewrap", "missing", "not found"),
         ({"pasta": False}, "pasta", "limited", "not found"),
+        ({"pasta_closes": ("--no-map-gw",)}, "pasta", "ok", "older"),
+        ({"pasta_problem": "this pasta has no option"}, "pasta", "limited", "no option"),
         ({"nftables": False}, "nftables", "limited", "not found"),
         ({"render_nodes": (), "render_nodes_usable": ()}, "Graphics chip", "limited", "no render node"),
         ({"render_nodes_usable": ()}, "Graphics chip", "limited", "no permission"),

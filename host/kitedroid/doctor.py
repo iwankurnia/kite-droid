@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import box, hostlibs, images, network, paths
+from .paths import Problem
 
 KERNEL_NEEDED = (5, 9)
 GTK_NEEDED = (4, 14)
@@ -83,6 +84,9 @@ class Facts:
     fsgsbase: bool = True
     bwrap: bool = True
     pasta: bool = True
+    # How it keeps apps from the computer's loopback, or why it cannot.
+    pasta_closes: tuple[str, ...] = ("--no-map-gw", "--map-host-loopback", "none")
+    pasta_problem: str = ""
     nftables: bool = True
     # Why no user namespace could be made, or nothing.
     namespaces_refused: str = ""
@@ -197,6 +201,14 @@ def _android_older(environment: Mapping[str, str]) -> bool:
     return images.older(where.android, where.data / "android")
 
 
+def _pasta_closes() -> tuple[tuple[str, ...], str]:
+    program = network.tool("pasta")
+    try:
+        return tuple(network.closed_ways(program)) if program else (), ""
+    except Problem as problem:
+        return (), str(problem)
+
+
 def gather(environment: Mapping[str, str] = os.environ) -> Facts:
     libraries = hostlibs.find()
     own = box.OWN_BWRAP.is_file()
@@ -204,12 +216,15 @@ def gather(environment: Mapping[str, str] = os.environ) -> Facts:
     nodes = sorted(Path("/dev/dri").glob("renderD*"))
     desktop = _desktop()
     drivers = tuple(sorted(Path(p).stem for p in libraries.files if p.startswith("egl_vendor.d/")))
+    closes, problem = _pasta_closes()
     return Facts(
         kernel=platform.release(),
         machine=platform.machine(),
         fsgsbase=_fsgsbase(),
         bwrap=bwrap is not None,
         pasta=network.tool("pasta") is not None,
+        pasta_closes=closes,
+        pasta_problem=problem,
         nftables=network.has_rules(),
         namespaces_refused=_namespaces_refused(bwrap),
         apparmor_restricts=_number("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == 1,
@@ -407,8 +422,18 @@ def _nftables(facts: Facts) -> Check:
 
 
 def _pasta(facts: Facts) -> Check:
+    if facts.pasta and facts.pasta_problem:
+        return Check(
+            "pasta",
+            "limited",
+            facts.pasta_problem,
+            "It gives a sealed app its network, and must not give it this computer's own services.",
+            "Install a newer version of the package `passt`.",
+            "Apps run without network.",
+        )
     if facts.pasta:
-        return Check("pasta", "ok", "there")
+        older = "--map-host-loopback" not in facts.pasta_closes
+        return Check("pasta", "ok", "there, an older one that --no-map-gw makes safe" if older else "there")
     return Check(
         "pasta",
         "limited",

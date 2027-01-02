@@ -7,6 +7,7 @@ services by any of its addresses. Its options close the way to its loopback. The
 """
 
 import ctypes
+import functools
 import os
 import shutil
 import signal
@@ -57,8 +58,22 @@ def has_rules() -> bool:
     return True
 
 
+def missing() -> str:
+    """What keeps apps from a network here, in words for a person, or nothing."""
+    program = tool("pasta")
+    if not program:
+        return "pasta is missing: install the package `passt`"
+    if not has_rules():
+        return "nftables is missing: install the package `nftables`"
+    try:
+        closed_ways(program)
+    except Problem as problem:
+        return str(problem)
+    return ""
+
+
 def available() -> bool:
-    return bool(tool("pasta")) and has_rules()
+    return not missing()
 
 
 def _dump(kind: int, expected: int) -> Iterable[bytes]:
@@ -163,16 +178,38 @@ def _die_with_us() -> None:
     ctypes.CDLL(None).prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
 
 
-def _knows(program: str, *words: str) -> bool:
-    """T244: Ubuntu 24.04's pasta has no `--map-…` options, nor what they switch off, and refuses to start
-    with them. It reads its words in order, so an unknown one ends it before `--version` does."""
-    asked = [program, *words, "--version"]
+@functools.lru_cache(maxsize=16)
+def _asked(program: str, changed: int, words: tuple[str, ...]) -> bool:
+    """`changed` is the program's time, so that an update is asked anew. It reads its words in order: one
+    that it does not know ends it before `--version` does."""
+    command = [program, *words, "--version"]
     try:
-        done = subprocess.run(asked, capture_output=True, env={}, timeout=READY_SECONDS, check=False)
-        return done.returncode == 0
-    except subprocess.TimeoutExpired:
-        # Then it is better refused than started with a way open.
-        return True
+        done = subprocess.run(command, capture_output=True, env={}, timeout=READY_SECONDS, check=False)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        raise Problem(f"pasta did not say what it can do ({error}), so apps get no network") from error
+    return done.returncode == 0
+
+
+def knows(program: str, *words: str) -> bool:
+    return _asked(program, os.stat(program).st_mtime_ns, words)
+
+
+def closed_ways(program: str) -> list[str]:
+    """The options that keep the computer's loopback from being reached by the address of the box's gateway.
+    T244: Ubuntu 24.04's pasta has no `--map-…` options and refuses to start with them. There the older
+    `--no-map-gw` closes the same way, and what `--map-guest-addr` switches off came with that option."""
+    words = []
+    for option in (["--no-map-gw"], ["--map-host-loopback", "none"]):
+        if knows(program, *option):
+            words += option
+    if not words:
+        raise Problem(
+            "this pasta has no option that keeps apps away from this computer's own services, so apps get"
+            " no network: install a newer `passt`"
+        )
+    if knows(program, "--map-guest-addr", "none"):
+        words += ["--map-guest-addr", "none"]
+    return words
 
 
 def command(program: str, pid: int, userns: str, pidfile: Path) -> list[str]:
@@ -185,10 +222,7 @@ def command(program: str, pid: int, userns: str, pidfile: Path) -> list[str]:
     words += ["--netmask", "24"]
     # No port either way, and no address that stands for the computer.
     words += ["--tcp-ports", "none", "--udp-ports", "none", "--tcp-ns", "none", "--udp-ns", "none"]
-    words += ["--no-map-gw"]
-    for option in ("--map-host-loopback", "--map-guest-addr"):
-        if _knows(program, option, "none"):
-            words += [option, "none"]
+    words += closed_ways(program)
     # Names are asked of the desktop's side (names.py), and addresses are set, not handed out.
     words += ["--no-dhcp", "--no-dhcpv6", "--no-ra"]
     if os.getuid() == 0:

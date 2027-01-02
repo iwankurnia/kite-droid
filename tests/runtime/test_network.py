@@ -28,6 +28,7 @@ from test_box_escape import APP, PROBE, built  # noqa: F401
 
 pytestmark = pytest.mark.in_android
 CALLS = seccomp.ALLOWED | seccomp.REFUSED
+CLOSED = network.closed_ways(network.tool("pasta")) if network.tool("pasta") else []
 INSIDE = os.environ.get("KD_FAKE_COMPUTER") == "1"
 inside = pytest.mark.skipif(
     not INSIDE, reason="runs on a computer of its own (test_on_a_computer_of_its_own)"
@@ -135,6 +136,14 @@ def test_without_the_rules_it_would_be(app, monkeypatch):
     monkeypatch.setattr(network, "current_rules", lambda: "add table inet kd\n")
     for address in (there.HOME4, there.BRIDGE4, there.HOME6):
         assert app.fetch(address) == [f"{address} got computer"]
+
+
+@inside
+def test_without_pastas_options_the_gateway_would_be_the_computer(app, monkeypatch):
+    """That one no rule closes, in an old version of pasta or a new one."""
+    monkeypatch.setattr(network, "closed_ways", lambda _: [])
+    print("pasta's options here:", CLOSED)
+    assert app.fetch(network.GATEWAY[0]) == [f"{network.GATEWAY[0]} got computer"]
 
 
 def _connect_by_interface(address: str) -> list[str]:

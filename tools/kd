@@ -922,6 +922,11 @@ def test_install(systems: list[str], root: Path = ROOT) -> int:
         line += ["--device", "/dev/net/tun", "--security-opt", "unmask=ALL"]
         line += ["--sysctl", "net.unix.max_dgram_qlen=512", "--env", "PYTHONDONTWRITEBYTECODE=1"]
         line += ["--volume", f"{root}:{INSIDE}:ro", "--volume", f"{root}/cache/downloads:/downloads:ro"]
+        if system == "arch":
+            # Its archive is slow, so what came once is kept for the next run. pacman checks each signature.
+            kept = root / "cache/packages/arch"
+            kept.mkdir(parents=True, exist_ok=True)
+            line += ["--volume", f"{kept}:/var/cache/pacman/pkg"]
         print(f"== {system}", flush=True)
         start = [f"{INSIDE}/tests/package/start.sh", system]
         if subprocess.run([*line, image, "sh", *start], check=False).returncode:
