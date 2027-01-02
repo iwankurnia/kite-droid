@@ -185,3 +185,27 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 
 Which H.264, HEVC and AAC decoders may be shipped is a question for the owner before a release: see D16 in
 [DECISIONS.md](DECISIONS.md).
+
+## With real apps
+
+`tests/desk/test_real_media.py` (2027-01-02), sound taken from the silent speaker and pictures from the test screen:
+
+- Shattered Pixel Dungeon's music is heard. Fossify Music plays a made-up song with its title and cover.
+- Fossify Gallery plays the flash film with picture and sound: flashes and beeps about 40 ms apart by pictures
+  of the screen taken in turn, a way of measuring good to a tenth of a second only. The 20 ms of M5.4 is shown
+  for our `MediaPlayer` test, not for real apps.
+- VLC shows the film's flashes. Its log shows Android's surface format, so it decodes through `MediaCodec`, but
+  names no decoder: whether the chip or the processor did the work was not seen.
+- AntennaPod plays a local episode as the desktop's player, and plays on with its window closed.
+
+## Known faults
+
+Found with real apps (`tests/desk/test_real_media.py`, 2027-01-02).
+
+- **VLC plays a film without sound.** It writes the first quarter second (all our `AudioTrack` has room for) and then no
+  more, though the position goes on to the end of what was written; its log repeats `timing screwed, reset positions`.
+  Neither the effect fix (T192) nor giving no timestamp before anything is heard changed it. The picture plays, its
+  clock unsteady. The test marks this as expected to fail, and passes by itself once sound comes.
+- **An encoder used with callbacks gives nothing.** `MediaCodec.setCallback` on an encoder tells of no input buffer and
+  never fetches a packet: only the asking calls (`dequeueInputBuffer`, `dequeueOutputBuffer`) work.
+- `SoundPool` loads WAV files only. Games often ship OGG or MP3, which stay silent.

@@ -2,6 +2,7 @@ package org.kitedroid.services;
 
 import android.content.res.Configuration;
 import android.hardware.display.IDisplayManager;
+import android.hardware.display.WifiDisplayStatus;
 import android.view.Display;
 import android.view.DisplayInfo;
 import java.util.List;
@@ -27,6 +28,11 @@ final class DisplayHandler extends Handler {
 
     int[] getDisplayIds() {
         return new int[] {Display.DEFAULT_DISPLAY};
+    }
+
+    /** No wireless screens. The media router reads it as it is made, without looking for nothing. */
+    WifiDisplayStatus getWifiDisplayStatus() {
+        return new WifiDisplayStatus();
     }
 
     DisplayInfo getDisplayInfo(int id) {

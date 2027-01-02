@@ -1,13 +1,15 @@
 package org.kitedroid.media;
 
 import android.media.audiofx.AudioEffect;
+import android.os.Parcel;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
- * AudioEffect's native methods: effects are accepted and their settings remembered, though the sound is
- * not changed (T31). VLC asks for DynamicsProcessing and stops without it.
+ * AudioEffect's native methods: effects are accepted and remember whether they are on, though the sound is
+ * not changed and every setting reads as nought (T31). VLC asks for DynamicsProcessing and stops without it.
  */
 public final class Effects {
     private static final int SUCCESS = 0;
@@ -25,7 +27,7 @@ public final class Effects {
 
     public static int native_setup(Object effect, Object weak, String type, String uuid, int priority,
             int audioSession, int deviceType, String deviceAddress, int[] id, Object[] desc,
-            Object parcel, boolean probe) {
+            Parcel parcel, boolean probe) {
         if (id != null && id.length > 0) {
             id[0] = nextId();
         }
@@ -73,7 +75,10 @@ public final class Effects {
 
     public static int native_getParameter(Object effect, int psize, byte[] param, int vsize,
             byte[] value) {
-        return SUCCESS;
+        // The answer is how many bytes were read, and AudioEffect takes any other for a failure. Every
+        // setting reads as nought.
+        Arrays.fill(value, 0, vsize, (byte) 0);
+        return vsize;
     }
 
     public static int native_command(Object effect, int cmdCode, int cmdSize, byte[] command,

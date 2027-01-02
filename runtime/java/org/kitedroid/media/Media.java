@@ -30,8 +30,10 @@ public final class Media {
     /** Puts ours in place, before the app's own code runs. */
     public static void install() {
         Replace.install(AudioTrack.class);
-        Replace.install(SoundPool.class);
-        Replace.install(AudioEffect.class);
+        // These two load a library of their own as they are first used, which would put Android's methods
+        // back over ours: made ready first (T192).
+        Replace.install(ready(SoundPool.class));
+        Replace.install(ready(AudioEffect.class));
         Replace.install(android.media.AudioSystem.class);
         Replace.install(android.media.MediaCodec.class);
         Replace.install(android.media.MediaCodecList.class);
@@ -47,6 +49,14 @@ public final class Media {
     /** Whether films can be recorded here: only the graphics chip encodes them. */
     public static boolean encodesFilms() {
         return CodecFacts.chipEncode().contains("video/avc");
+    }
+
+    private static Class<?> ready(Class<?> type) {
+        try {
+            return Class.forName(type.getName(), true, type.getClassLoader());
+        } catch (ClassNotFoundException error) {
+            throw new IllegalStateException("no " + type.getName(), error);
+        }
     }
 
     /** The desktop's side, for the connection to play through. */

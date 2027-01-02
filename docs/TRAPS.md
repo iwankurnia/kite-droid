@@ -243,6 +243,15 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T191 `listAudioPorts` must give a generation that is not 0.** Android takes 0 for "never asked" and asks again at once, for
   ever: one thread of every app with a web page then used a whole processor. An answer of "nothing" from a replaced native method is
   not always harmless.
+- **T192 A replaced native method can be put back, or never replaced, without a word.** A class whose static part loads a
+  library of its own (`SoundPool`, `AudioEffect`) registers Android's methods over ours when first used: initialise it
+  before `Replace.install`. And one type of ours that differs from Android's (`Object` for `Parcel`) leaves that method
+  Android's; `tools/native_calls.py` prints every method it answers in another shape than the jar's.
+- **T193 Vorbis starts from three headers** in one layout (2, two lengths, the three). Android's extractor and apps give
+  two, without the comments: an empty comment header stands in.
+- **T194 A `MediaCodec` callback gets the buffer's `BufferInfo`**, and a change of format as a callback of its own. A
+  format passed in the info's place ends the app (`ClassCastException`), and so does an error that is not a
+  `CodecException`.
 - **T200 A `pw_stream` must be destroyed on the loop's own thread.** From another thread, also with the loop locked, a picture that waits there is
   delivered to what is gone, and the helper ends. Send it there with `pw_loop_invoke`, itself called with the thread loop's lock held.
 - **T201 FFmpeg's `av_frame_ref` copies a frame that has no `buf[0]`.** For a surface of our own on the chip that fails with a bare "Invalid argument".

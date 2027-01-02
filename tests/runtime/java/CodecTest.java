@@ -4,7 +4,11 @@ import android.media.Image;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
+import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -13,6 +17,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * MediaCodec inside Android, called as an app calls it: the list of codecs, a film decoded to memory with the
@@ -228,6 +234,82 @@ public final class CodecTest {
         codec.stop();
         codec.release();
         assert got == FRAMES : got + " pictures of " + FRAMES;
+    }
+
+    public void testCallbacksTellOfTheFormatAndThenTheBuffers() throws Exception {
+        List<byte[]> packets = h264Packets(read("h264.h264"));
+        HandlerThread thread = new HandlerThread("callbacks");
+        thread.start();
+        // A codec made on a thread with no loop has nothing to hang its callbacks on.
+        if (Looper.myLooper() == null) {
+            Looper.prepare();
+        }
+        MediaCodec codec = MediaCodec.createDecoderByType("video/avc");
+        List<String> told = new ArrayList<>();
+        CountDownLatch done = new CountDownLatch(1);
+        int[] sent = {0};
+        codec.setCallback(new MediaCodec.Callback() {
+            @Override
+            public void onInputBufferAvailable(MediaCodec c, int i) {
+                if (sent[0] > packets.size()) {
+                    return;
+                }
+                int n = sent[0]++;
+                boolean last = n == packets.size();
+                byte[] data = last ? new byte[0] : packets.get(n);
+                c.getInputBuffer(i).put(data);
+                c.queueInputBuffer(i, 0, data.length, n * 1000000L / FPS,
+                        last ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+            }
+
+            @Override
+            public void onOutputBufferAvailable(MediaCodec c, int i, MediaCodec.BufferInfo info) {
+                boolean end = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                if (!end) {
+                    told.add(String.valueOf(info.presentationTimeUs));
+                }
+                c.releaseOutputBuffer(i, false);
+                if (end) {
+                    done.countDown();
+                }
+            }
+
+            @Override
+            public void onError(MediaCodec c, MediaCodec.CodecException error) {
+                told.add("error " + error);
+                done.countDown();
+            }
+
+            @Override
+            public void onOutputFormatChanged(MediaCodec c, MediaFormat f) {
+                told.add("format " + f.getInteger("width") + " " + c.getOutputFormat().getInteger("width"));
+            }
+        }, new Handler(thread.getLooper()));
+        codec.configure(MediaFormat.createVideoFormat("video/avc", W, H), null, null, 0);
+        codec.start();
+        assert done.await(10, TimeUnit.SECONDS) : told;
+        codec.stop();
+        codec.release();
+        thread.quit();
+        assert told.get(0).equals("format " + W + " " + W) && told.size() == FRAMES + 1 : told;
+    }
+
+    public void testVorbisStartsFromTheHeadersAsAnExtractorOrAnAppGivesThem() throws IOException {
+        MediaExtractor from = new MediaExtractor();
+        from.setDataSource(new File(films(), "vorbis.ogg").getPath());
+        MediaFormat ours = from.getTrackFormat(0);
+        // Android's own extractor gives two: who it is, and the code books.
+        MediaFormat theirs = MediaFormat.createAudioFormat("audio/vorbis",
+                ours.getInteger(MediaFormat.KEY_SAMPLE_RATE), ours.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+        theirs.setByteBuffer("csd-0", ours.getByteBuffer("csd-0").duplicate());
+        theirs.setByteBuffer("csd-1", ours.getByteBuffer("csd-2").duplicate());
+        for (MediaFormat format : new MediaFormat[] {ours, theirs}) {
+            MediaCodec codec = MediaCodec.createDecoderByType("audio/vorbis");
+            codec.configure(format, null, null, 0);
+            codec.start();
+            codec.release();
+        }
+        from.release();
     }
 
     public void testFlushThenAKeyframeLandsOnTheRightPicture() throws IOException {

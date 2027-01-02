@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M6.2 and M6.5 are built**; **M6.3 and M6.4 can begin**, the way M6.2 went ([camera.md](camera.md)). M5 (sound and films) is built; its checks with real apps are still to do. **M7.1 and M7.2** (the rules of an app's life, freezing and ending) are built. **M7.5** (alarms and jobs) is built. **M7.4's six points** (notifications, media players) are built; it stays open for one line of its "Done when": AntennaPod plays nothing before M5. **M7.3's six points are built**, and it stays open for one line of its "Done when": AntennaPod cannot be heard to keep playing before M5. M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M6.2, M6.5 and M7.1 to M7.5 are built.** Camera: [camera.md](camera.md); **M6.3 and M6.4 can begin**, the same way. Sound and films (M5) were tried with real apps: a game, Fossify Music, Gallery and AntennaPod play ([media.md](media.md)). M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 **M9.1a** (Google's SDK image) was tried: it works, and the comparison and licences are in [DECISIONS.md](DECISIONS.md), D1. It stays open for the owner's word on D1.
 
@@ -38,7 +38,7 @@
 - A yes to the microphone opens nothing yet: the app holds the permission and finds no such service behind it.
 - **Cameras:** only made-up ones were tried, never a real one, one with chip buffers, or another maker's chip. No focus or light controls, no flash, no sound in films, no NDK camera. An app that insists on a back camera may refuse. The preview's cost is just under its limit, and over 15 % of a core at the processor's lowest clock ([MEASUREMENTS.md](MEASUREMENTS.md)).
 - Notifications were never shown by a real desktop's service: only a made-up one.
-- Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod and a local folder: title, artist, length and picture show, a seek from the bus moves it and Play makes it try again; it stays "Stopped" with no audio output. **M5 must show:** it goes "Playing", the position moves, Pause works, and it plays on with its window closed. It offers no next or previous.
+- Media players (`mpris.py`, `MediaSessions.java`) were never seen by a real desktop or `playerctl`: a program of ours drives them over a private bus. With AntennaPod that now passes with sound (playing, pause, on with the window closed). It offers no next or previous.
 - AntennaPod installs a crypto provider of its own: its app record's signing keys may have the same fault as the web view's had (T145).
 - Alarms and jobs were never tried with a real systemd, a real sleep or a clock that is set, logind, UPower or NetworkManager. Not tried end to end: repeating and alarm-clock alarms, a job stopped because a condition went, an alarm waking a frozen app, uninstalling or clearing data with a plan. An alarm is lost where its app cannot be started then. A job that waits for the network or the charger keeps the helper running. `JobScheduler.enqueue` is not taken.
 - A final "no" can be undone only with `kite-droid settings camera on --app ID`; the settings window does not show refusals.
@@ -166,6 +166,7 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-01** M7.3, points 5 and 6: the background question and its switch, starts without a window, start at login by one autostart file, boot completed from our side. With no screen resumed the stack looked empty to itself and ended the app (T148).
 - **2027-01-02** M7.4, points 1 to 5: notifications, with limits and permission on the desktop's side; a press on an ended app carries what it meant; the life tests are two parts of the run. T149, T150.
 - **2027-01-02** M7.4, point 6: media sessions as MPRIS players, one bus connection per app. Tried with AntennaPod and a local folder, without sound. T151.
+- **2027-01-02** M5 tried with real apps: five faults of decoding, effects and the display service fixed (T192 to T194); VLC plays without sound (media.md, "Known faults"). AntennaPod plays on with its window closed: M7.3 and M7.4 done. M7.6: `tests/long/day.py`, `kd test day`.
 - **2027-01-02** M6.5: absent hardware answers at once (location off, no Bluetooth adapter, no sensors, no fingerprint reader, Wi-Fi with nothing of the network); no accelerometer, as the desktop reports no acceleration; location stays refused without a question. Organic Maps seen only to its offline download screen. T152 to T155.
 - **2027-01-02** M7.5: alarms and jobs, the plan on the desktop's side and what they mean in the app's data. A helper class that drops unknown messages broke Tasks.org's window test once jobs were sent. T170 to T172.
 - **2027-01-02** M9.1a: the SDK's Android 17 image works unchanged (`ApiCheck`, a window); same web view, a month older, no commit list; `system_ext` not needed. `kd fetch` leaves parts marked `asked` alone. T180 to T182.

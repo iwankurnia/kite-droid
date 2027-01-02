@@ -1,5 +1,6 @@
 package org.kitedroid.media;
 
+import android.media.SoundPool;
 import android.os.ParcelFileDescriptor;
 import java.io.ByteArrayOutputStream;
 import java.io.FileDescriptor;
@@ -9,12 +10,16 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.HashMap;
 import java.util.Map;
+import org.kitedroid.Hidden;
 
 /**
  * SoundPool's native methods: short sounds played through the desktop's PipeWire (docs/sound.md). The sounds
  * are WAV files, read whole when loaded; a sound that is not WAV is not loaded.
  */
 public final class Pool {
+    private static final int SAMPLE_LOADED = 1;
+    private static final Hidden.Method<SoundPool, Void> LOADED = Hidden.method(
+            SoundPool.class, "postEventFromNative", int.class, int.class, int.class, Object.class);
     private static final int MAX_SOUND_BYTES = 8 << 20;
     private static final int AHEAD_MS = 250;
 
@@ -182,6 +187,8 @@ public final class Pool {
         synchronized (p) {
             p.sounds.put(id, sound);
         }
+        // A game waits for this before it plays anything.
+        LOADED.call((SoundPool) pool, SAMPLE_LOADED, id, 0, null);
         return id;
     }
 

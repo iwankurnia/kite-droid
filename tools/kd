@@ -642,12 +642,15 @@ IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 # Apps' lives wait on the clock for the most part, so they have two containers of their own.
 LIFE = ["tests/desk/test_life.py"]
 UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media", "alarm")]
-NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN)]
+# Real apps that play: installed, with sound recorded, so a container of its own.
+PLAYING = ["tests/desk/test_real_media.py"]
+NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN, *PLAYING)]
 
 
 def test(arguments: argparse.Namespace) -> int:
     """`lint` is the style checks, `java` the Java tests, `apps` the ten real apps, another name picks tests,
-    `life-numbers` measures what freezing is to keep (docs/MEASUREMENTS.md), no name runs all."""
+    `life-numbers` measures what freezing is to keep and `day` what an hour costs (`day-short`: four minutes
+    of it; docs/MEASUREMENTS.md), no name runs all."""
     lint = Part("style checks", ["python3", "tools/lint.py"])
     java = Part("Java tests", ["python3", "tools/java_test.py"])
     if alone := {"lint": lint, "java": java}.get(arguments.name):
@@ -672,6 +675,11 @@ def test(arguments: argparse.Namespace) -> int:
         script = "tests/desk/measure_life.py"
         where = "desk-android" if ANDROID_SYSTEM.is_dir() else "desk"
         return at_once([Part("numbers", [*pytest, script, "-s"], where, RENDER_NODE.exists())])[0]
+    if arguments.name in ("day", "day-short"):
+        # An hour of real apps (M7.6), or four minutes of it to see that it works: slots and seconds.
+        length = "60,60" if arguments.name == "day" else "12,20"
+        command = ["env", f"KD_DAY={length}", *pytest, "tests/long/day.py", "-s"]
+        return at_once([Part("a whole day", command, "desk-android", RENDER_NODE.exists())])[0]
     if arguments.name == "distros":
         return try_distros()
     # They take longest, so they have a container to themselves.
@@ -740,6 +748,13 @@ def test(arguments: argparse.Namespace) -> int:
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
             minutes=2.5,
+        ),
+        Part(
+            "real apps playing",
+            [*pytest, *PLAYING, "-s", *pick],
+            "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
+            RENDER_NODE.exists(),
+            minutes=2,
         ),
         *([] if arguments.name else [real_apps]),
         Part(
