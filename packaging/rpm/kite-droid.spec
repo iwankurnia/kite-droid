@@ -13,6 +13,8 @@ Source0:        kite-droid-%{version}.tar.xz
 ExclusiveArch:  x86_64
 AutoReqProv:    no
 Requires:       python3 >= 3.11, python3-gobject, gtk4, libglvnd-egl, libglvnd-gles, mesa-libgbm, libva
+# GTK's names for Python need those of cairo, which are here and which nothing else asks for.
+Requires:       gobject-introspection
 Requires:       pipewire-libs, bubblewrap, passt, nftables, erofs-utils, e2fsprogs, ca-certificates
 Recommends:     mesa-dri-drivers, mesa-libEGL, xdg-desktop-portal, xdg-desktop-portal-gtk, pipewire
 

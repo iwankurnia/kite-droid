@@ -220,6 +220,9 @@ def main(system: str) -> int:
     print(f"     {time.monotonic() - began:.0f} s", flush=True)
 
     root(DESKTOP[system])
+    # Arch gives it a right to run with priority, which a container may not give on. A copy has none.
+    shutil.copyfile("/usr/bin/sway", "/usr/local/bin/sway")
+    Path("/usr/local/bin/sway").chmod(0o755)
     script = person.home / "show.sh"
     script.write_text(SHOW.replace("{app}", APP_ID).replace("{patience}", str(PATIENCE)))
     shown = person.run(["dbus-run-session", "sh", str(script)])
