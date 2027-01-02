@@ -25,7 +25,16 @@ ARM64 = System(
     "arm64",
     # As Android builds itself: the version is that of "the newest there will ever be".
     "aarch64-linux-android10000",
-    ("linux", "bionic", "not_windows", "android", "android64", "android_arm64", "native_bridge"),
+    (
+        "linux",
+        "bionic",
+        "not_windows",
+        "linux_arm64",
+        "android",
+        "android64",
+        "android_arm64",
+        "native_bridge",
+    ),
     # The last one makes weak what Android expects a translator to replace.
     ("-march=armv8-a", "-mbranch-protection=standard", "-D__ANDROID_NATIVE_BRIDGE__"),
 )
@@ -33,7 +42,7 @@ X86_64 = System(
     "x86_64",
     "x86_64",
     "x86_64-linux-android10000",
-    ("linux", "bionic", "not_windows", "android", "android64", "android_x86_64"),
+    ("linux", "bionic", "not_windows", "linux_x86_64", "android", "android64", "android_x86_64"),
     # What every Android on x86-64 may count on, and nothing that an older computer lacks.
     ("-march=x86-64", "-msse3", "-mssse3", "-msse4.1", "-msse4.2", "-mpopcnt"),
 )
@@ -41,7 +50,16 @@ HOST = System(
     "host",
     "x86_64",
     "x86_64-linux-gnu",
-    ("host", "linux", "not_windows", "glibc", "host_linux", "linux_glibc", "linux_glibc_x86_64"),
+    (
+        "host",
+        "linux",
+        "not_windows",
+        "glibc",
+        "linux_x86_64",
+        "host_linux",
+        "linux_glibc",
+        "linux_glibc_x86_64",
+    ),
     android=False,
 )
 
