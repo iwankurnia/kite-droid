@@ -6,7 +6,7 @@
 
 **M0 to M6.2, M6.5 and M7.1 to M7.5 are built.** Camera: [camera.md](camera.md); **M6.3 and M6.4 can begin**, the same way. Sound and films (M5) were tried with real apps: a game, Fossify Music, Gallery and AntennaPod play ([media.md](media.md)). M8 (memory) is skipped for now on the owner's word; M9 follows M7. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
-**M9.1a** (Google's SDK image) was tried: it works, and the comparison and licences are in [DECISIONS.md](DECISIONS.md), D1. It stays open for the owner's word on D1.
+**M9.1a** (Google's SDK image) is done: all tests pass on it, and the owner kept D1 ([DECISIONS.md](DECISIONS.md)). Next is **M9.1**.
 
 ## What works
 

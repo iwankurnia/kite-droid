@@ -5,7 +5,7 @@ prepares for the day Google deletes the build. First it looks at a second place 
 if that is what the owner chooses, M9.2 to M9.4, M10.2 and M13.2 change with it.
 
 ## M9.1a The Android 17 image of Google's SDK
-Status: open (the owner kept D1; the full run on the SDK image is still to be done)
+Status: done (the owner kept D1)
 Needs: M3.8
 Model: Sonnet, then review
 Proof: -
