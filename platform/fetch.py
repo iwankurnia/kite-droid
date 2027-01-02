@@ -36,6 +36,14 @@ class Problem(Exception):
     """Something the person can act on. The message starts with the part's name."""
 
 
+class Gone(Problem):
+    """The server no longer has the file. Not for a file that is there and wrong."""
+
+
+# What a server answers for a file that it has no more.
+GONE = (404, 410)
+
+
 @dataclass(frozen=True)
 class Part:
     name: str
@@ -100,8 +108,11 @@ def address(part: Part) -> str:
     with open_url(part.url) as answer:
         page = answer.read(PAGE_LIMIT).decode("utf-8", errors="replace")
     found = re.search(r'"artifactUrl":("(?:[^"\\]|\\.)*")', page)
-    if not found or not (url := json.loads(found[1])):
-        raise Problem(
+    if not found:
+        raise Problem(f"{part.name}: the build page is not as it used to be: {part.url}")
+    if not (url := json.loads(found[1])):
+        # Google's page for a build that it has deleted: there, and naming no file.
+        raise Gone(
             f"{part.name}: the build page names no file. Google deletes old builds: take the files from your"
             f" own backup into cache/downloads, or pin a newer build. Page: {part.url}"
         )
@@ -218,6 +229,8 @@ def download(part: Part, partial: Path, pause: float) -> Member | None:
             if have == total:
                 return member
         except NETWORK_ERRORS as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code in GONE:
+                raise Gone(f"{part.name}: the server no longer has it ({error.code}): {part.url}") from None
             failure = str(error)
             print(f"{part.name}: {failure}; trying again", flush=True)
     raise Problem(f"{part.name}: not fetched after {ATTEMPTS} attempts ({failure}). Run it again to go on.")

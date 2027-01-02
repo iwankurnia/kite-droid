@@ -73,7 +73,7 @@ Proof: -
 download size and disk use are in MEASUREMENTS.md.
 
 ## M9.3 When Google deletes the build
-Status: open
+Status: done
 Needs: M9.2
 Model: Sonnet, then review
 Proof: -

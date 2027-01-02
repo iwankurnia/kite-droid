@@ -61,8 +61,21 @@ def _limits() -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (LARGEST_FILE, LARGEST_FILE))
 
 
+# The packages that bring the two unpacking tools.
+TOOLS = {"fsck.erofs": "erofs-utils", "debugfs": "e2fsprogs"}
+
+
+def tool(name: str, path: str | None = None) -> str | None:
+    """Where an unpacking tool is. debugfs lies in sbin, which a person's PATH often leaves out."""
+    path = os.environ.get("PATH", os.defpath) if path is None else path
+    return shutil.which(name, path=f"{path}:/usr/sbin:/sbin")
+
+
 def _sandboxed(image: Path, out: Path, words: list[str]) -> str:
     """The tool sees the system's programs, the one image at /image and the one folder at /out."""
+    program = tool(words[0])
+    if not program:
+        raise Problem(f"{words[0]} is not there: install the package `{TOOLS[words[0]]}`")
     command = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL"]
     command += ["--ro-bind", "/usr", "/usr"]
     for name in ("lib", "lib64", "bin", "sbin"):
@@ -77,7 +90,8 @@ def _sandboxed(image: Path, out: Path, words: list[str]) -> str:
         "--remount-ro",
         "/",
         "--",
-        *words,
+        program,
+        *words[1:],
     ]
     try:
         done = subprocess.run(
@@ -321,8 +335,12 @@ def install(
     is there already. A break leaves the download to go on from; a cancel or a full disk leaves nothing."""
     keep = listed() if keep is None else keep
     which = key(about.parts, keep)
-    downloads = android / "download"
+    # Each build's download in a folder of its own: a half one of another build is never gone on from.
+    downloads = android / "download" / which[:16]
     with _locked(android):
+        for other in (android / "download").glob("*"):
+            if other.name != downloads.name:
+                shutil.rmtree(other, ignore_errors=True)
         _clean(android, os.path.basename(os.path.realpath(android / "current")))
         if present(android, which):
             return False
@@ -351,17 +369,38 @@ def install(
             os.symlink(f"fetched/{which}", android / "current.new")
             os.replace(android / "current.new", android / "current")
             sync(android)
-        except KeyboardInterrupt:
-            shutil.rmtree(downloads, ignore_errors=True)
+        except (KeyboardInterrupt, fetch.Gone):
+            shutil.rmtree(downloads.parent, ignore_errors=True)
             raise
         except OSError as error:
             if error.errno in (errno.ENOSPC, errno.EDQUOT):
-                shutil.rmtree(downloads, ignore_errors=True)
+                shutil.rmtree(downloads.parent, ignore_errors=True)
                 raise Problem("there is not enough room on the disk for Android; nothing was kept") from None
             raise Problem(f"Android could not be fetched: {error.strerror or error}") from None
-        shutil.rmtree(downloads, ignore_errors=True)
+        shutil.rmtree(downloads.parent, ignore_errors=True)
         _clean(android, which)
     return True
+
+
+def install_first(
+    android: Path, known: list[fetch.Android], say: Progress, given: Path | None = None, **more
+) -> bool:
+    """`install` of the first build that is still there. Only a build that is gone leads to the next one:
+    whatever else goes wrong, a wrong checksum before all, stops here."""
+    if given:
+        known = [fetch.which_build(known, given)]
+    for number, about in enumerate(known):
+        if number:
+            say(f"Taking {about.name} instead ({about.download / 1e6:.0f} MB)")
+        try:
+            return install(android, about, say, given, **more)
+        except fetch.Gone as gone:
+            say(f"{about.name} is no longer at Google: {gone}")
+    raise Problem(
+        "Google has none of the builds of Android that kite-droid knows any more. With a copy of one:"
+        " `kite-droid setup --from FILE`. Otherwise update kite-droid. An Android that is here already goes"
+        " on working."
+    )
 
 
 def remove(android: Path) -> bool:

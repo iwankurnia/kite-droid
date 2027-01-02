@@ -4,6 +4,7 @@ that is not the pinned file, byte for byte. Everything before the checksum match
 The resumable download is platform/fetch.py's; here it may only speak https, also after a redirect.
 """
 
+import contextlib
 import hashlib
 import shutil
 import tomllib
@@ -22,37 +23,65 @@ CHUNK = 1 << 20
 
 @dataclass(frozen=True)
 class Android:
-    """What android.toml says."""
+    """One build that android.toml names."""
 
     name: str
     server: str
     terms: str
     parts: dict
+    build: str = ""
 
     @property
     def download(self) -> int:
         return sum(part.packed for part in self.parts.values())
 
 
-def pins(path: Path = PINS) -> Android:
+class Gone(Problem):
+    """Google has this build no more."""
+
+
+def builds(path: Path = PINS) -> list[Android]:
+    """The tested builds, newest first. Setup takes the first that is still there."""
     told = tomllib.loads(path.read_text(encoding="utf-8"))
     fetch = _platform("fetch")
-    parts = {}
-    for name in IMAGES:
-        one = told[name]
-        parts[name] = fetch.Part(
-            f"{name}.img",
-            told["url"],
-            f"{name}.img",
-            one["sha256"],
-            one["size"],
-            "",
-            "release",
-            member=one["member"],
-            via=told.get("via", ""),
-            packed=one["packed"],
-        )
-    return Android(told["name"], told["server"], told["terms"], parts)
+    found = []
+    for build in told["build"]:
+        parts = {}
+        for name in IMAGES:
+            one = build[name]
+            parts[name] = fetch.Part(
+                f"{name}.img",
+                build["url"],
+                f"{name}.img",
+                one["sha256"],
+                one["size"],
+                "",
+                "release",
+                member=one["member"],
+                via=build.get("via", ""),
+                packed=one["packed"],
+            )
+        found.append(Android(build["name"], told["server"], told["terms"], parts, build["build"]))
+    return found
+
+
+def pins(path: Path = PINS) -> Android:
+    return builds(path)[0]
+
+
+def which_build(known: list[Android], given: Path) -> Android:
+    """The build that a person's copy is of, going by the sizes; its checksums are looked at afterwards. The
+    first where none fits, so that the fault is said of it."""
+    for about in known:
+        with contextlib.suppress(OSError, KeyError, zipfile.BadZipFile):
+            if given.is_dir():
+                if all((given / part.file).stat().st_size == part.size for part in about.parts.values()):
+                    return about
+            else:
+                with zipfile.ZipFile(given) as archive:
+                    if all(archive.getinfo(p.member).file_size == p.size for p in about.parts.values()):
+                        return about
+    return known[0]
 
 
 def _only_https(url: str) -> str:
@@ -99,6 +128,8 @@ def download(part, folder: Path, secure: bool = True) -> Path:
         fetch = _downloader(secure)
         try:
             fetch.fetch(part, folder)
+        except fetch.Gone as problem:
+            raise Gone(str(problem)) from None
         except fetch.Problem as problem:
             raise Problem(str(problem)) from None
     return target

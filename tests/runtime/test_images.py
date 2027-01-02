@@ -123,6 +123,9 @@ class Server(http.server.ThreadingHTTPServer):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.lstrip("/").isdigit():
+            self.send_error(int(self.path.lstrip("/")))
+            return
         first, last = (int(one) for one in self.headers["Range"].removeprefix("bytes=").split("-"))
         data = self.server.data[first : last + 1]
         self.server.asked.append(len(data))
@@ -380,3 +383,64 @@ def test_nothing_is_fetched_without_a_yes(tmp_path, monkeypatch):
     assert called == []
     monkeypatch.setattr("builtins.input", lambda _: "y")
     assert cli.get_android(where, yes=False, as_json=False) and len(called) == 1
+
+
+def gone(about: fetch.Android, url_of: Server, how: str) -> fetch.Android:
+    """`about`, but of a build that the server has no more: `how` is the address that it was at."""
+    parts = {
+        name: dataclasses.replace(part, url=f"http://127.0.0.1:{url_of.server_address[1]}/{how}")
+        for name, part in about.parts.items()
+    }
+    return dataclasses.replace(about, name=f"gone {how}", parts=parts)
+
+
+def first(android: Path, builds: list, said: list, **more) -> bool:
+    return images.install_first(android, builds, said.append, keep=KEPT, secure=False, needed=0, **more)
+
+
+@pytest.mark.parametrize("how", ["404", "410"])
+def test_a_build_that_is_gone_gives_the_next(tmp_path, serve, how):
+    content = made_up(tmp_path / "w")
+    server = serve(content)
+    about = server.about(content)
+    said = []
+    assert first(tmp_path / "android", [gone(about, server, how), about], said)
+    assert files_of(tmp_path / "android") == KEPT
+    assert any("no longer at Google" in one for one in said)
+
+
+def test_when_all_builds_are_gone_it_says_so_and_keeps_what_is_here(tmp_path, serve):
+    content = made_up(tmp_path / "w")
+    server = serve(content)
+    about = server.about(content)
+    android = tmp_path / "android"
+    assert install(android, about)
+    other = made_up(tmp_path / "v", view=b"another")
+    newer = serve(other).about(other)
+    with pytest.raises(Problem, match="none of the builds.*--from"):
+        first(android, [gone(newer, server, "404"), gone(newer, server, "410")], [])
+    assert files_of(android) == KEPT
+    assert not (android / "download").exists()
+
+
+def test_a_wrong_checksum_never_gives_the_next(tmp_path, serve):
+    content = made_up(tmp_path / "w")
+    server = serve(content)
+    about = server.about(content)
+    wrong = dict(about.parts, system=dataclasses.replace(about.parts["system"], sha256="0" * 64))
+    with pytest.raises(Problem, match="not what is pinned"):
+        first(tmp_path / "android", [dataclasses.replace(about, parts=wrong), about], [])
+    assert not (tmp_path / "android/current").exists()
+
+
+def test_a_copy_of_an_older_build_is_taken_as_that(tmp_path, serve):
+    content = made_up(tmp_path / "w")
+    server = serve(content)
+    about = server.about(content)
+    newer = dict(about.parts, system=dataclasses.replace(about.parts["system"], size=1))
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    for name, data in content.items():
+        (copy / f"{name}.img").write_bytes(data)
+    builds = [dataclasses.replace(about, parts=newer), about]
+    assert first(tmp_path / "android", builds, [], given=copy)

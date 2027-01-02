@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "host"))
 
-from kitedroid import cli, doctor
+from kitedroid import cli, doctor, images
 
 
 def judged(**changes) -> dict[str, doctor.Check]:
@@ -77,4 +77,17 @@ def test_how_the_command_ends(monkeypatch, capsys):
     for changes, code in (({}, 0), ({"pasta": False}, 0), ({"bwrap": False}, 1)):
         monkeypatch.setattr(doctor, "gather", lambda c=changes: dataclasses.replace(doctor.Facts(), **c))
         assert cli.main(["doctor", "--json"]) == code
-        assert len(json.loads(capsys.readouterr().out)["checks"]) == 11
+        assert len(json.loads(capsys.readouterr().out)["checks"]) == 13
+
+
+def test_what_android_cannot_be_fetched_without_is_named():
+    checks = judged(unpackers_missing=("debugfs",), certificates=False)
+    assert checks["Unpacking tools"].state == "limited" and "`e2fsprogs`" in checks["Unpacking tools"].todo
+    assert "`ca-certificates`" in checks["Root certificates"].todo
+
+
+def test_a_tool_in_sbin_is_found_without_it_in_the_path(monkeypatch):
+    asked = []
+    monkeypatch.setattr(images.shutil, "which", lambda name, path: asked.append(path))
+    images.tool("debugfs", "/usr/bin")
+    assert "/usr/sbin" in asked[0].split(":")

@@ -192,7 +192,8 @@ def get_android(
     where: paths.Paths, yes: bool, as_json: bool, given: Path | None = None, metered_too: bool = False
 ) -> bool:
     """Asks, then fetches. False where the person said no or it was there already."""
-    about = fetch.pins()
+    known = fetch.builds()
+    about = known[0]
     can_ask = not as_json and sys.stdin.isatty()
     if images.present(where.data / "android", images.key(about.parts, images.listed())):
         return False
@@ -220,7 +221,7 @@ def get_android(
     try:
         # The downloader reports to the standard output, which with `--json` holds the answer alone.
         with contextlib.redirect_stdout(sys.stderr):
-            return images.install(where.data / "android", about, say, given)
+            return images.install_first(where.data / "android", known, say, given)
     finally:
         signal.signal(signal.SIGTERM, before)
 
@@ -230,8 +231,10 @@ def run_setup(yes: bool, as_json: bool, given: Path | None, metered_too: bool) -
     if (where.android / "system").is_dir():
         raise Problem(f"Android is already here, in {where.android}: nothing to fetch")
     new = get_android(where, yes, as_json, given, metered_too)
-    about = fetch.pins()
-    there = images.present(where.data / "android", images.key(about.parts, images.listed()))
+    there = any(
+        images.present(where.data / "android", images.key(one.parts, images.listed()))
+        for one in fetch.builds()
+    )
     if as_json:
         print(json.dumps({"android": there, "new": new}))
     elif there:

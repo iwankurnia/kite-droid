@@ -10,13 +10,14 @@ import platform
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import box, hostlibs, network
+from . import box, hostlibs, images, network
 
 KERNEL_NEEDED = (5, 9)
 GTK_NEEDED = (4, 14)
@@ -104,6 +105,8 @@ class Facts:
     portal_problem: str = ""
     # A portal service answered, whatever it offers.
     portal_service: bool = True
+    unpackers_missing: tuple[str, ...] = ()
+    certificates: bool = True
 
 
 @dataclass(frozen=True)
@@ -180,6 +183,14 @@ def _desktop() -> dict:
         }
 
 
+def _certificates() -> bool:
+    """Whether a secure connection can be checked at all."""
+    paths = ssl.get_default_verify_paths()
+    if paths.capath and any(Path(paths.capath).glob("*.[0-9]")):
+        return True
+    return ssl.create_default_context().cert_store_stats()["x509_ca"] > 0
+
+
 def gather(environment: Mapping[str, str] = os.environ) -> Facts:
     libraries = hostlibs.find()
     own = box.OWN_BWRAP.is_file()
@@ -216,6 +227,8 @@ def gather(environment: Mapping[str, str] = os.environ) -> Facts:
         portals=desktop["portals"],
         portal_problem=desktop["portal_problem"],
         portal_service=desktop["portal_service"],
+        unpackers_missing=tuple(name for name in images.TOOLS if not images.tool(name)),
+        certificates=_certificates(),
     )
 
 
@@ -399,6 +412,33 @@ def _pasta(facts: Facts) -> Check:
     )
 
 
+def _unpackers(facts: Facts) -> Check:
+    if not facts.unpackers_missing:
+        return Check("Unpacking tools", "ok", "fsck.erofs and debugfs are there")
+    packages = " and ".join(f"`{images.TOOLS[name]}`" for name in facts.unpackers_missing)
+    return Check(
+        "Unpacking tools",
+        "limited",
+        f"not found: {', '.join(facts.unpackers_missing)}",
+        "They unpack Android after `kite-droid setup` has fetched it.",
+        f"Install {packages}.",
+        "Apps run where Android is here already; it cannot be fetched.",
+    )
+
+
+def _roots(facts: Facts) -> Check:
+    if facts.certificates:
+        return Check("Root certificates", "ok", "there")
+    return Check(
+        "Root certificates",
+        "limited",
+        "none found",
+        "Without them no secure connection can be checked, and Android cannot be fetched.",
+        "Install the package `ca-certificates`.",
+        "Apps run where Android is here already.",
+    )
+
+
 def judge(facts: Facts) -> list[Check]:
     checks = (
         _kernel,
@@ -412,6 +452,8 @@ def judge(facts: Facts) -> list[Check]:
         _pipewire,
         _pasta,
         _nftables,
+        _unpackers,
+        _roots,
     )
     return [check(facts) for check in checks]
 
