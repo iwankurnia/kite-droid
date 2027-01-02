@@ -62,6 +62,7 @@ def logged(desk) -> str:  # noqa: F811
     return "".join(file.read_text(errors="replace") for file in logs if file.is_file())
 
 
+@pytest.mark.quiet
 def test_an_alarm_rings_within_a_second_with_app_and_helper_ended(home, desk):  # noqa: F811
     own = Path(desk.programs.environment["HOME"])
     (own / "bin/systemctl").write_text(SYSTEMCTL)

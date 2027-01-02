@@ -26,6 +26,8 @@ NEEDS = {
 def pytest_configure(config):
     for name, (path, _) in NEEDS.items():
         config.addinivalue_line("markers", f"{name}: skipped where {path.name} is missing")
+    # tools/kd runs these after everything else.
+    config.addinivalue_line("markers", "quiet: measures milliseconds, so nothing else may run beside it")
 
 
 def pytest_collection_modifyitems(items):

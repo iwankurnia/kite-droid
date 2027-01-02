@@ -650,6 +650,9 @@ UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications
 # Real apps that play: installed, with sound recorded, so a container of its own.
 PLAYING = ["tests/desk/test_real_media.py"]
 NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN, *PLAYING)]
+# The files with tests that measure milliseconds (marker `quiet`): those tests run when every other part has
+# ended, as what runs beside them is in what they measure.
+QUIET = [f"tests/desk/test_{name}.py" for name in ("film", "alarm")]
 
 
 def test(arguments: argparse.Namespace) -> int:
@@ -735,7 +738,7 @@ def test(arguments: argparse.Namespace) -> int:
         *(
             Part(
                 f"apps in windows, {queue + 1} of {WINDOW_QUEUES}",
-                [*pytest, *IN_WINDOWS[queue::WINDOW_QUEUES], "-s", *pick],
+                [*pytest, *IN_WINDOWS[queue::WINDOW_QUEUES], "-s", "-m", "not quiet", *pick],
                 # Android in the desktop's image; without Android the tests say why they are skipped.
                 "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
                 RENDER_NODE.exists(),
@@ -746,21 +749,21 @@ def test(arguments: argparse.Namespace) -> int:
         ),
         Part(
             "closed and hidden apps",
-            [*pytest, *LIFE, "-s", *pick],
+            [*pytest, *LIFE, "-s", "-m", "not quiet", *pick],
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
             minutes=2,
         ),
         Part(
             "apps in the background",
-            [*pytest, *UNSEEN, "-s", *pick],
+            [*pytest, *UNSEEN, "-s", "-m", "not quiet", *pick],
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
             minutes=2.5,
         ),
         Part(
             "real apps playing",
-            [*pytest, *PLAYING, "-s", *pick],
+            [*pytest, *PLAYING, "-s", "-m", "not quiet", *pick],
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
             minutes=2,
@@ -768,19 +771,25 @@ def test(arguments: argparse.Namespace) -> int:
         *([] if arguments.name else [real_apps]),
         Part(
             "desktop tests",
-            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "not needs_gpu", *pick],
+            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "not needs_gpu and not quiet", *pick],
             "desk",
         ),
         Part(
             "graphics chip tests",
-            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "needs_gpu", *pick],
+            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "needs_gpu and not quiet", *pick],
             "desk",
             RENDER_NODE.exists(),
         ),
         java,
     ]
+    quiet = Part(
+        "timing tests, alone",
+        [*pytest, *QUIET, "-s", "-m", "quiet", *pick],
+        "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
+        RENDER_NODE.exists(),
+    )
     # All of them run, so that one failure does not hide the next.
-    codes = at_once(tests if arguments.name else [lint, *tests])
+    codes = at_once(tests if arguments.name else [lint, *tests]) + at_once([quiet])
     if arguments.name and set(codes) != {NO_TESTS}:
         # A name usually picks tests from only one of them; that the others have none is no failure.
         codes = [code for code in codes if code != NO_TESTS]
