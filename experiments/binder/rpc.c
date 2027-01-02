@@ -1,5 +1,6 @@
-// AOSP's RPC binder between two of our processes (M11.1, an experiment): a server and a session of libbinder's
-// own over a socket pair, and the way from them to Java's objects. Android has no Java API for it.
+// AOSP's RPC binder between two of our processes (M11.1, an experiment): a server and a session of
+// libbinder's own over a socket pair, and the way from them to Java's objects. Android has no Java
+// API for it.
 //
 // libbinder is C++ without headers here. Its functions are called by their mangled names: `sp<T>` is one
 // pointer, and what is not plain data is passed, and given back, by address.
@@ -28,7 +29,8 @@ void session_make(sp *made) RPC("10RpcSession4makeEv");
 void session_files(void *session, uint8_t mode) RPC(
     "10RpcSession30setFileDescriptorTransportModeENS0_27FileDescriptorTransportModeE");
 void session_incoming(void *session, size_t count) RPC("10RpcSession21setMaxIncomingThreadsEm");
-int session_socket(void *session, int *fd) RPC("10RpcSession36setupUnixDomainSocketBootstrapClient" UNIQUE_FD);
+int session_socket(void *session, int *fd) RPC(
+    "10RpcSession36setupUnixDomainSocketBootstrapClient" UNIQUE_FD);
 void session_root(sp *root, void *session) RPC("10RpcSession13getRootObjectEv");
 
 void *to_java(void *env, const sp *binder) RPC("20javaObjectForIBinderEP7_JNIEnvRKNS_2spINS_7IBinderEEE");
@@ -45,7 +47,8 @@ static int *owned(int *fd) {
     return fd;
 }
 
-KD_EXPORT int Java_org_kitedroid_experiment_Rpc_serve(void *env, void *type, int fd, void *root, int threads) {
+KD_EXPORT int Java_org_kitedroid_experiment_Rpc_serve(void *env, void *type, int fd, void *root,
+                                                      int threads) {
     (void)type;
     static const uint8_t modes[] = {UNIX};
     struct vector files = {modes, modes + 1, modes + 1};

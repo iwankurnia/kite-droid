@@ -24,6 +24,18 @@ def load(name: str, path: str):
     return module
 
 
+def library(out: Path, source: Path, *beside: Path) -> None:
+    """As runtime/native/Makefile does it, but what Android's libraries need themselves is not looked for."""
+    include = subprocess.run(["gcc", "-print-file-name=include"], capture_output=True, text=True, check=True)
+    native = ROOT / "runtime/native"
+    gcc = ["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", f"-I{native}", f"-I{native}/include"]
+    gcc += ["-ffreestanding", "-nostdinc", "-isystem", include.stdout.strip(), "-fno-builtin"]
+    gcc += ["-fno-stack-protector", "-U_FORTIFY_SOURCE", "-mfsgsbase", "-fPIC", "-fvisibility=hidden"]
+    gcc += ["-nostdlib", "-shared", "-Wl,--hash-style=both,-z,max-page-size=16384,-z,defs"]
+    gcc += ["-Wl,--allow-shlib-undefined", f"-Wl,-soname,{out.name}"]
+    subprocess.run([*gcc, source, *beside, "-o", out], check=True)
+
+
 def make(folder: Path, careful: bool) -> dict[str, str]:
     """The broker, our driver with the broker in it, and the two ends; gives the environment to run them."""
     build = load("kd_build", "runtime/java/build.py")
@@ -33,25 +45,11 @@ def make(folder: Path, careful: bool) -> dict[str, str]:
     native = folder / "native"
     shutil.copytree(os.environ["KD_NATIVE"], native, ignore=shutil.ignore_patterns("libkd_binder.so"))
     bionic = ROOT / "cache/android/apex/com.android.runtime/lib64/bionic"
-    include = subprocess.run(["gcc", "-print-file-name=include"], capture_output=True, text=True, check=True)
-    source = ROOT / "runtime/native"
-    # As runtime/native/Makefile does.
-    subprocess.run(
-        ["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", f"-I{source}", f"-I{source}/include",
-         "-ffreestanding", "-nostdinc", "-isystem", include.stdout.strip(), "-fno-builtin",
-         "-fno-stack-protector", "-U_FORTIFY_SOURCE", "-mfsgsbase", "-fPIC", "-fvisibility=hidden", "-nostdlib",
-         "-Wl,--hash-style=both,-z,max-page-size=16384,-z,defs", "-shared", "-Wl,-soname,libkd_binder.so",
-         HERE / "driver.c", bionic / "libc.so", bionic / "libdl.so", "-o", native / "libkd_binder.so"],
-        check=True,
-    )  # fmt: skip
-    rpc = ["gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", f"-I{source}/include", "-ffreestanding"]
-    rpc += ["-nostdinc", "-isystem", include.stdout.strip(), "-fno-stack-protector", "-U_FORTIFY_SOURCE"]
-    rpc += ["-fPIC", "-fvisibility=hidden", "-nostdlib", "-shared", "-Wl,-soname,libkd_rpc.so", HERE / "rpc.c"]
-    rpc += [f"/system/lib64/lib{name}.so" for name in ("binder", "android_runtime")]
-    rpc += ["-Wl,--allow-shlib-undefined", "-o", native / "libkd_rpc.so"]
-    subprocess.run(rpc, check=True)
-    for library in native.glob("*.so"):
-        library.chmod(0o555)
+    library(native / "libkd_binder.so", HERE / "driver.c", bionic / "libc.so", bionic / "libdl.so")
+    system = [Path(f"/system/lib64/lib{name}.so") for name in ("binder", "android_runtime")]
+    library(native / "libkd_rpc.so", HERE / "rpc.c", *system, bionic / "libc.so")
+    for one in native.glob("*.so"):
+        one.chmod(0o555)
     build.compile_java([HERE / "Ends.java", HERE / "Rpc.java"], folder / "classes", lint="none")
     build.dex(folder / "classes", folder / "ends.jar")
     # Android's own libraries are open only to what is loaded before the app's: so is libkd_rpc.
@@ -60,7 +58,12 @@ def make(folder: Path, careful: bool) -> dict[str, str]:
     (folder / "start.sh").write_text(start.replace("libkd_encode.so;", "libkd_encode.so libkd_rpc.so;"))
     (folder / "start.sh").chmod(0o755)
     # Apps do not share a folder; here each has its own, apart from what nobody writes.
-    return {**os.environ, "CLASSPATH": str(folder / "ends.jar"), "KD_NATIVE": str(native), "KD_START": str(folder / "start.sh")}
+    return {
+        **os.environ,
+        "CLASSPATH": str(folder / "ends.jar"),
+        "KD_NATIVE": str(native),
+        "KD_START": str(folder / "start.sh"),
+    }
 
 
 class Two:
@@ -162,7 +165,8 @@ def measure(two: Two) -> int:
     everyone = {"owner": two.owner.pid, "caller": two.caller.pid}
     if two.broker:
         everyone["broker"] = two.broker.pid
-        print("broker before the first call:", own_memory(two.broker.pid), "KB of its own")
+        print("broker as it starts:", own_memory(two.broker.pid), "KB of its own")
+    print("owner before the first call:", own_memory(two.owner.pid), "KB of its own")
     try:
         for line in two.caller.stdout:
             print(line, end="", flush=True)
@@ -170,11 +174,13 @@ def measure(two: Two) -> int:
                 break
         time.sleep(3)
         before = {name: spent(pid) for name, pid in everyone.items()}
-        time.sleep(15)
+        time.sleep(10)
         for name, pid in everyone.items():
             after = spent(pid)
-            print(f"{name}: {after[0] - before[name][0]:.2f} s of processor and woken "
-                  f"{after[1] - before[name][1]} times in 15 s without calls; {own_memory(pid)} KB of its own")
+            print(
+                f"{name}: {after[0] - before[name][0]:.2f} s of processor and woken "
+                f"{after[1] - before[name][1]} times in 10 s without calls; {own_memory(pid)} KB of its own"
+            )
         return 0
     finally:
         two.end()

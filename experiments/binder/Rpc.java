@@ -115,7 +115,8 @@ public final class Rpc {
             window.setNumColumns(1);
             window.allocRow();
             window.putString("a row of a provider", 0, 0);
-            return ask(Ends.WINDOW, p -> window.writeToParcel(p, 0)).readString().equals("a row of a provider");
+            String row = ask(Ends.WINDOW, p -> window.writeToParcel(p, 0)).readString();
+            return row.equals("a row of a provider");
         });
         check("own object comes back as itself", () -> {
             ask(Ends.KEEP, p -> p.writeStrongBinder(back));

@@ -397,7 +397,7 @@ public final class Ends {
     }
 
     static void numbers(IBinder service) throws Exception {
-        for (int size : new int[] {16, 4096, 65536, 1_000_000}) {
+        for (int size : new int[] {16, 4096, 65536, 300_000}) {
             measure(service, size, size < 65536 ? 30_000 : 2_000);
         }
         measureOneWay(service);
@@ -425,7 +425,8 @@ public final class Ends {
             if (round == 1) {
                 long took = System.nanoTime() - start;
                 Arrays.sort(each);
-                System.out.printf("%d bytes there and back: %d calls a second, half within %d us, 99 %% in %d us%n",
+                System.out.printf(
+                        "%d bytes there and back: %d calls a second, half within %d us, 99 %% in %d us%n",
                         size, calls * 1_000_000_000L / took, each[calls / 2] / 1000,
                         each[calls * 99 / 100] / 1000);
             }
@@ -441,7 +442,9 @@ public final class Ends {
             sent += service.transact(NOTE, data, null, IBinder.FLAG_ONEWAY) ? 1 : 0;
         }
         service.pingBinder();
-        System.out.printf("one-way: %d calls a second%n", sent * 1_000_000_000L / (System.nanoTime() - start));
+        long took = System.nanoTime() - start;
+        long rate = sent * 1_000_000_000L / took;
+        System.out.printf("one-way: %d of %d taken, %d a second%n", sent, 20_000, rate);
         data.recycle();
     }
 }

@@ -34,8 +34,20 @@ def program():
 
 class Message:
     def __init__(self, packet: bytes, files: list[int]):
-        (self.kind, self.flags, self.handle, self.code, self.object, self.cookie, _, self.uid, self.pid,
-         self.serial, self.size, self.objects) = HEAD.unpack_from(packet)
+        (
+            self.kind,
+            self.flags,
+            self.handle,
+            self.code,
+            self.object,
+            self.cookie,
+            _,
+            self.uid,
+            self.pid,
+            self.serial,
+            self.size,
+            self.objects,
+        ) = HEAD.unpack_from(packet)
         rest = packet[HEAD.size :]
         if self.flags & LONG and self.kind in (WORK, RESULT):
             rest = os.pread(files[0], 1 << 21, 0)
@@ -54,8 +66,24 @@ class Thread:
         other.close()
         self.line.settimeout(3)
 
-    def say(self, kind, data=b"", places=(), files=(), *, flags=0, handle=0, code=0, object_=0, cookie=0,
-            call_flags=0, claimed=0, serial=0, size=None, objects=None):
+    def say(
+        self,
+        kind,
+        data=b"",
+        places=(),
+        files=(),
+        *,
+        flags=0,
+        handle=0,
+        code=0,
+        object_=0,
+        cookie=0,
+        call_flags=0,
+        claimed=0,
+        serial=0,
+        size=None,
+        objects=None,
+    ):
         size = len(data) if size is None else size
         objects = len(places) if objects is None else objects
         numbers = (flags, handle, code, object_, cookie, call_flags, claimed, 1, serial, size, objects)
@@ -289,8 +317,9 @@ def test_a_flood_of_files_hurts_nobody_else(world, left_out):
     flooder = Thread(here.lines[0])
     for count in (*[32] * 31, *[1] * 40):
         try:
-            flooder.say(CALL, one * count, range(0, count * 24, 24), [null] * count, handle=victim,
-                        call_flags=ONE_WAY)
+            flooder.say(
+                CALL, one * count, range(0, count * 24, 24), [null] * count, handle=victim, call_flags=ONE_WAY
+            )
         except OSError:
             break
     time.sleep(0.3)
