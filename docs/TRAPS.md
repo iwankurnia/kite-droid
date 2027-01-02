@@ -279,3 +279,5 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T212 `debugfs rdump` writes outside its target** when a folder in the image holds an entry named like `../x`. Images are only ever unpacked inside bubblewrap, and the tree is checked afterwards (`images.py`).
 - **T213 A module's `etc` is not only configuration:** without `com.android.virt/etc`'s flag files every package check ends in `ExceptionInInitializerError`, although nothing starts a virtual machine. Leave files out by name, and run an install after.
 - **T214 The unpacked tree holds absolute links** (`/system/...`), which point at the desktop's own folders outside the box: never follow a link when walking it (`library.sync_tree`). Android's folders also carry modes for its own users (0750, 0751); they are set to 0755.
+- **T215 A share's virtual display asks `getDisplayInfo` for its own number.** `createVirtualDisplay` answering a number that the display service then does not know gives the app a `null` display. And `new MediaProjection` calls `IMediaProjection.start` at once: refuse there what is to fail in `getMediaProjection`.
+

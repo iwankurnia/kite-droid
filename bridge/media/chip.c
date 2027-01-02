@@ -268,7 +268,8 @@ int kd_chip_draw(const AVFrame *f, const struct kd_draw *how) {
                         : degrees == 270 ? VA_ROTATION_270
                                          : VA_ROTATION_NONE;
     VARectangle from = {(int16_t)how->x, (int16_t)how->y, (uint16_t)how->across, (uint16_t)how->down};
-    VARectangle to = {0, 0, (uint16_t)how->width, (uint16_t)how->height};
+    VARectangle to = {(int16_t)how->side, (int16_t)how->edge, (uint16_t)(how->width - 2 * how->side),
+                      (uint16_t)(how->height - 2 * how->edge)};
     VAProcPipelineParameterBuffer q = {0};
     q.surface = (VASurfaceID)(uintptr_t)f->data[3];
     q.surface_region = &from;

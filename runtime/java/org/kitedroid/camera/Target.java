@@ -3,6 +3,7 @@ package org.kitedroid.camera;
 import android.util.Log;
 import android.util.Size;
 import android.view.Surface;
+import java.nio.IntBuffer;
 import java.util.concurrent.TimeUnit;
 import org.kitedroid.Hidden;
 
@@ -77,6 +78,17 @@ final class Target {
                     + width + "x" + height + " of kind " + kind + ": " + problem);
         }
         return problem == 0;
+    }
+
+    /** Draws all of the picture, with black where its shape is another than the surface's. */
+    synchronized boolean showWhole(Picture picture) {
+        if (handle == 0) {
+            return false;
+        }
+        // Bit 1 of the last word: nothing cut, black around (media/camera.c).
+        IntBuffer words = Framing.ALL.words();
+        words.put(5, 2);
+        return Pictures.nativeShow(handle, picture.handle(), words, picture.ns()) == 0;
     }
 
     /** A photo will follow: whoever closes the camera right after taking it still gets it. */

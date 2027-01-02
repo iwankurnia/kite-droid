@@ -4,6 +4,7 @@ registered under its desktop entry's name, so that the desktop knows which app a
 All of it is asynchronous on the main loop: a portal that hangs holds nothing up.
 """
 
+import os
 import secrets
 from collections.abc import Callable
 
@@ -14,6 +15,11 @@ PATH = "/org/freedesktop/portal/desktop"
 CHOOSER = "org.freedesktop.portal.FileChooser"
 OPEN_URI = "org.freedesktop.portal.OpenURI"
 EMAIL = "org.freedesktop.portal.Email"
+SCREEN_CAST = "org.freedesktop.portal.ScreenCast"
+SESSION = "org.freedesktop.portal.Session"
+# ScreenCast's words: what may be picked (a monitor or a window), and a cursor that is part of the picture.
+MONITOR_OR_WINDOW = 1 | 2
+CURSOR_IN_PICTURE = 2
 # How long the portal has to take a request. The person's answer to it may take as long as it likes.
 CALL_SECONDS = 30
 MISSING = "there is no file window on this desktop (install xdg-desktop-portal and one of its back ends)"
@@ -51,6 +57,132 @@ class _Request:
         """Takes the window away; `done` is not called."""
         if self._end() and self.handle:
             self.portal.close_request(self.handle)
+
+
+class Cast:
+    """One share of the screen: a session of the portal's, from the question until it is closed."""
+
+    def __init__(self, portal: "Portal", closed: Callable[[], None]) -> None:
+        self.portal, self.closed = portal, closed
+        self.over = False
+        self.session = ""
+        self.step: _Request | None = None
+        self.watch = 0
+        # The connection to PipeWire that sees what was picked and nothing else, and its number there.
+        self.pipewire = -1
+        self.node = 0
+
+    def close(self) -> None:
+        """Ends the session, and takes away a question that is open. May be called again."""
+        if self.over:
+            return
+        self.over = True
+        if self.step:
+            self.step.withdraw()
+        bus = self.portal.bus
+        if self.watch:
+            bus.signal_unsubscribe(self.watch)
+        if self.session and bus and not bus.is_closed():
+            self.portal._call(self.session, SESSION, "Close", None, None, lambda *_: None)
+        if self.pipewire >= 0:
+            os.close(self.pipewire)
+            self.pipewire = -1
+
+    def take_pipewire(self) -> int:
+        """The connection, which is the caller's from here on."""
+        handle, self.pipewire = self.pipewire, -1
+        return handle
+
+    def begin(self, parent: str, done: Callable[["Cast | None", str], None]) -> None:
+        def fail(problem: str) -> None:
+            self.close()
+            done(None, problem)
+
+        def ask(method: str, params: Callable[[str], GLib.Variant], then: Callable[[dict], None]) -> None:
+            def answered(code: int, results: dict, problem: str) -> None:
+                self.step = None
+                if problem or code not in (0, 1):
+                    fail(problem or "the desktop could not share the screen")
+                elif code == 1:
+                    fail("")
+                else:
+                    then(results)
+
+            self.step = _Request(self.portal, answered)
+            self.portal.requests.add(self.step)
+            self.portal._send(self.step, SCREEN_CAST, method, params)
+
+        def created(results: dict) -> None:
+            self.session = results.get("session_handle", "")
+            if not self.session:
+                fail("the desktop's answer was not understood")
+                return
+            # The desktop may end the session at any time from now on.
+            flags = Gio.DBusSignalFlags.NONE
+            self.watch = self.portal.bus.signal_subscribe(
+                NAME, SESSION, "Closed", self.session, None, flags, lambda *_: self._closed()
+            )
+            # No restore token and no persisting: the next share is asked about again.
+            ask("SelectSources", lambda token: self._words("(oa{sv})", (), token, sources), selected)
+
+        sources = {"types": GLib.Variant("u", MONITOR_OR_WINDOW), "multiple": GLib.Variant("b", False)}
+
+        def selected(_: dict) -> None:
+            ask("Start", lambda token: self._words("(osa{sv})", (parent,), token, {}), started)
+
+        def started(results: dict) -> None:
+            streams = results.get("streams")
+            if not streams:
+                fail("")
+                return
+            self.node = streams[0][0]
+            params = GLib.Variant("(oa{sv})", (self.session, {}))
+            flags = Gio.DBusCallFlags.NONE
+            kind = GLib.VariantType("(h)")
+            self.portal.bus.call_with_unix_fd_list(
+                NAME, PATH, SCREEN_CAST, "OpenPipeWireRemote", params, kind, flags,
+                CALL_SECONDS * 1000, None, None, opened,
+            )
+
+        def opened(bus: Gio.DBusConnection, result: Gio.AsyncResult) -> None:
+            try:
+                given, files = bus.call_with_unix_fd_list_finish(result)
+                handle = files.get(given.unpack()[0])
+            except GLib.Error as error:
+                if not self.over:
+                    fail(f"the desktop gave no pictures: {error.message}")
+                return
+            if self.over:
+                os.close(handle)
+                return
+            self.pipewire = handle
+            done(self, "")
+
+        def connected(problem: str) -> None:
+            if self.over:
+                return
+            if problem:
+                fail(problem)
+                return
+            token = GLib.Variant("s", f"kd{secrets.token_hex(8)}")
+
+            def params(request_token: str) -> GLib.Variant:
+                options = {"handle_token": GLib.Variant("s", request_token), "session_handle_token": token}
+                return GLib.Variant("(a{sv})", (options,))
+
+            ask("CreateSession", params, created)
+
+        self.portal._connected(connected)
+
+    def _words(self, kind: str, between: tuple, token: str, options: dict) -> GLib.Variant:
+        options = options | {"handle_token": GLib.Variant("s", token)}
+        return GLib.Variant(kind, (self.session, *between, options))
+
+    def _closed(self) -> None:
+        if not self.over:
+            self.session = ""
+            self.close()
+            self.closed()
 
 
 class Portal:
@@ -207,6 +339,15 @@ class Portal:
         self._connected(connected)
 
     def _ask(self, request: _Request, method: str, parent: str, title: str, options: dict) -> None:
+        params = lambda token: GLib.Variant(
+            "(ssa{sv})", (parent, title, options | {"handle_token": GLib.Variant("s", token)})
+        )
+        self._send(request, CHOOSER, method, params)
+
+    def _send(
+        self, request: _Request, interface: str, method: str, params: Callable[[str], GLib.Variant]
+    ) -> None:
+        """A call whose answer comes later as a `Response`; `params` gets the token to name it with."""
         token = f"kd{secrets.token_hex(8)}"
         sender = self.bus.get_unique_name()[1:].replace(".", "_")
         expected = f"{PATH}/request/{sender}/{token}"
@@ -218,14 +359,14 @@ class Portal:
                 request.finish(problem="the desktop's answer was not understood")
 
         def owner_changed(*_: object) -> None:
-            request.finish(problem="the desktop's portal ended while the file window was open")
+            request.finish(problem="the desktop's portal ended while its window was open")
 
         def listen(path: str) -> None:
             request.watch(NAME, "org.freedesktop.portal.Request", "Response", path, None, response)
 
         def taken(given: object, error: str) -> None:
             if error:
-                request.finish(problem=f"the desktop did not show its file window: {error}")
+                request.finish(problem=f"the desktop did not show its window: {error}")
                 return
             if request.over:
                 # Withdrawn before the portal had said where the request is.
@@ -245,10 +386,22 @@ class Portal:
             NAME,
             owner_changed,
         )
-        params = GLib.Variant(
-            "(ssa{sv})", (parent, title, options | {"handle_token": GLib.Variant("s", token)})
-        )
-        self._call(PATH, CHOOSER, method, params, "(o)", taken)
+        self._call(PATH, interface, method, params(token), "(o)", taken)
+
+    # --- the screen ---
+
+    def screen_cast(
+        self,
+        parent: str,
+        done: Callable[["Cast | None", str], None],
+        closed: Callable[[], None],
+    ) -> Callable[[], None]:
+        """The desktop's own question of what to share, asked anew each time. `done(cast, problem)` gets what
+        the person picked, or None: with "" where they said no. `closed` is heard when the desktop ends the
+        share later. Gives back what takes the question away; `done` is not called then."""
+        cast = Cast(self, closed)
+        cast.begin(parent, done)
+        return cast.close
 
     def close_request(self, handle: str) -> None:
         if self.bus and not self.bus.is_closed():

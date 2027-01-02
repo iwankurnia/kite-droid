@@ -48,6 +48,7 @@ A handler is a class in `runtime/java/org/kitedroid/services/`, listed in `Regis
 | audio | focus 1, greatest volume 15, current volume, ringer mode | M5 | T33 |
 | media metrics | `get*SessionId` | any new text | T32 |
 | camera | the list of cameras with a listener, characteristics, `connectDevice`, ready-made requests, sessions (`CameraHandler.java`, `CameraDeviceHandler.java`). Torch and extensions are refused | M6.2, [camera.md](camera.md) | no camera; every `CameraMetadata` logs two errors (T202) |
+| media_projection (screen sharing) | the consent screen is ours; `IMediaProjection`; one virtual display a share, through `IDisplayManager` (`Projections.java`, `ProjectionHandler.java`, `DisplayHandler.java`). No sound, no `Presentation` | M6.4, [screen.md](screen.md) | `getMediaProjection` throws |
 | thermal | registering listeners: true | | WebView stops |
 | WebView update | which package provides web pages | the image's own | no web pages |
 | autofill | the `ResultReceiver` gets an answer | 0 | the first text field waits five seconds |

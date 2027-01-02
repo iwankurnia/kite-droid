@@ -40,6 +40,7 @@ import android.view.Display;
 import android.window.ActivityWindowInfo;
 import android.window.SizeConfigurationBuckets;
 import com.android.internal.content.ReferrerIntent;
+import java.util.function.Consumer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -91,6 +92,7 @@ public final class ScreenStack {
     private Runnable whenAway = () -> {};
     /** Null until the app is shown: then no intent leaves the app. */
     private Elsewhere elsewhere;
+    private Consumer<BiConsumer<Integer, Intent>> share;
     private String toldTitle = "";
     private int toldColour;
     /** Who waits to hear that every screen has stopped and said what it saves; null for nobody. */
@@ -276,6 +278,9 @@ public final class ScreenStack {
         if (PackageManager.ACTION_REQUEST_PERMISSIONS.equals(copy.getAction())) {
             return answerPermissions(copy, screen(from), resultWho, requestCode);
         }
+        if (share != null && asksToShare(copy.getComponent())) {
+            return askToShare(copy, screen(from), resultWho, requestCode);
+        }
         Intent handedOut = elsewhere == null ? null : elsewhere.handedOut(copy, app.name());
         if (handedOut != null) {
             return ask(handedOut, screen(from), resultWho, requestCode);
@@ -356,6 +361,28 @@ public final class ScreenStack {
         return new Intent(asked.getAction())
                 .putExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_NAMES, names)
                 .putExtra(PackageManager.EXTRA_REQUEST_PERMISSIONS_RESULTS, results);
+    }
+
+    /**
+     * Android's question before the screen is shared is a screen of the system's. Here {@code share} has the
+     * person asked, and answers later on the main thread.
+     */
+    public synchronized void sharing(Consumer<BiConsumer<Integer, Intent>> share) {
+        this.share = share;
+    }
+
+    private static boolean asksToShare(ComponentName component) {
+        return component != null && component.getPackageName().equals("com.android.systemui")
+                && component.getClassName().endsWith("MediaProjectionPermissionActivity");
+    }
+
+    private int askToShare(Intent intent, Screen source, String resultWho, int requestCode) {
+        if (source == null || source.closing || requestCode < 0) {
+            return ActivityManager.START_INTENT_NOT_RESOLVED;
+        }
+        Screen screen = outside(intent, source, resultWho, requestCode);
+        share.accept((code, data) -> finish(screen.token, code, data, 0));
+        return ActivityManager.START_SUCCESS;
     }
 
     /** A screen that only waits for what the desktop's side says, on top of who asked. */

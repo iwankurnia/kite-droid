@@ -429,21 +429,30 @@ static int draw_soft(struct picture *p, const struct kd_draw *how, enum AVPixelF
 }
 
 // how = {x, y, across, down: the part, in millionths of the picture's size; turn: 0, 90, 180 or 270 degrees
-// clockwise; mirrored: 1, before it is turned}
+// clockwise; bit 0: mirrored, before it is turned; bit 1: all of the part is shown, with black around it, and
+// nothing of it turned or cut (a shared screen, into an RGBA buffer)}
 static int part_of(const struct picture *p, const int *how, int width, int height, struct kd_draw *draw) {
     const AVFrame *f = p->surface ? p->surface : p->memory;
     const int whole = 1000000;
     if (!f || width < 1 || height < 1) return 0;
     for (int i = 0; i < 4; i++)
         if (how[i] < 0 || how[i] > whole) return 0;
-    *draw = (struct kd_draw){.turn = how[4], .mirrored = how[5] != 0, .width = width, .height = height};
+    *draw = (struct kd_draw){.turn = how[4], .mirrored = how[5] & 1, .width = width, .height = height};
     draw->x = (int)((int64_t)f->width * how[0] / whole);
     draw->y = (int)((int64_t)f->height * how[1] / whole);
     draw->across = (int)((int64_t)f->width * how[2] / whole);
     draw->down = (int)((int64_t)f->height * how[3] / whole);
     if (draw->x + draw->across > f->width) draw->across = f->width - draw->x;
     if (draw->y + draw->down > f->height) draw->down = f->height - draw->y;
-    return draw->across >= 16 && draw->down >= 16;
+    if (draw->across < 16 || draw->down < 16) return 0;
+    if (how[5] & 2) {
+        if ((int64_t)draw->across * height > (int64_t)width * draw->down) {
+            draw->edge = (height - (int)((int64_t)width * draw->down / draw->across)) / 2;
+        } else {
+            draw->side = (width - (int)((int64_t)height * draw->across / draw->down)) / 2;
+        }
+    }
+    return 1;
 }
 
 // The picture into a window's buffer: b as for kd_media_show, or with NV12 as its kind for memory with the
@@ -468,6 +477,16 @@ EXPORT int kd_camera_draw(void *picture, const int *how, const int64_t *b) {
     if (!at) return -6;
     uint8_t *out[2] = {at, nv12 ? at + colours_at(b) : NULL};
     sync_memory(b, DMA_BUF_SYNC_START);
+    if (draw.side || draw.edge) {
+        // Black first, then the picture in the middle of it.
+        for (int y = 0; y < draw.height; y++) {
+            uint32_t *row = (uint32_t *)(void *)(at + (size_t)y * (size_t)b[5]);
+            for (int x = 0; x < draw.width; x++) row[x] = 0xff000000u;
+        }
+        out[0] += (size_t)draw.edge * (size_t)b[5] + (size_t)draw.side * 4;
+        draw.width -= 2 * draw.side;
+        draw.height -= 2 * draw.edge;
+    }
     r = draw_soft(p, &draw, nv12 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_RGBA, out, (int)b[5]);
     sync_memory(b, DMA_BUF_SYNC_END);
     munmap(at, size);
