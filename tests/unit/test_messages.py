@@ -189,3 +189,9 @@ def test_a_media_picture_that_nobody_would_close_is_refused():
             parse(good | wrong, [handle])
         with pytest.raises(OSError):
             os.fstat(handle)
+
+
+def test_half_a_letter_does_not_reach_the_desktops_programs():
+    line = b'{"id":1,"do":"share","text":"a\\ud800","subject":"\\udfff","files":[]}'
+    message = messages.parse(line, deque())
+    assert (message.text, message.subject) == ("a\ufffd", "\ufffd")

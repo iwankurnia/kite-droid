@@ -206,6 +206,18 @@ def test_only_files_of_this_computer_are_taken_from_a_list():
     assert clipboard.uri_paths(listed) == ["/a/b c"]
 
 
+def test_a_line_that_is_no_address_is_passed_over():
+    assert clipboard.uri_paths("file://[\nfile:///a") == ["/a"]
+
+
+def test_half_a_letter_from_the_app_does_not_break_the_clipboard():
+    handle = clipboard.words_file({"text": "a\ud800b", "html": "\udfff"})
+    words = clipboard.read_words(handle)
+    os.close(handle)
+    assert words == {"text": "a\ufffdb", "html": "\ufffd"}
+    assert clipboard.offered(words, [], False)
+
+
 def test_too_many_words_from_the_app_are_refused(monkeypatch):
     rig = Rig({})
     rig.clipboard.pressed()
