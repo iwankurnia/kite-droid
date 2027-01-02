@@ -7,6 +7,7 @@ import android.media.MediaCrypto;
 import android.media.MediaFormat;
 import android.os.PersistableBundle;
 import android.view.Surface;
+import java.io.ByteArrayOutputStream;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -52,6 +53,9 @@ public final class Codec {
 
     private static final Hidden.Method<MediaCodec, Void> POST = Hidden.method(
             MediaCodec.class, "postEventFromNative", int.class, int.class, int.class, Object.class);
+    // What a callback's onError is given; only the platform may make one.
+    private static final Hidden.Constructor<MediaCodec.CodecException> CODEC_ERROR =
+            Hidden.constructor(MediaCodec.CodecException.class, int.class, int.class, String.class);
     private static final Hidden.Constructor<Object> IMAGE_NEW = Hidden.constructor(
             Hidden.type("android.media.MediaCodec$MediaImage"),
             ByteBuffer[].class,
@@ -265,18 +269,7 @@ public final class Codec {
             return csd.get(0);
         }
         if (mime.equals("audio/vorbis")) {
-            byte[] a = csd.get(0);
-            byte[] b = csd.size() > 1 ? csd.get(1) : new byte[0];
-            byte[] all = new byte[11 + a.length + b.length];
-            all[0] = 2;
-            all[1] = (byte) a.length;
-            all[2] = (byte) (a.length >> 8);
-            System.arraycopy(a, 0, all, 3, a.length);
-            all[3 + a.length] = 1;
-            all[4 + a.length] = (byte) b.length;
-            all[5 + a.length] = (byte) (b.length >> 8);
-            System.arraycopy(b, 0, all, 6 + a.length, b.length);
-            return all;
+            return vorbis(csd);
         }
         if (mime.equals("audio/flac")) {
             byte[] a = csd.get(0);
@@ -298,6 +291,40 @@ public final class Codec {
             at += b.length;
         }
         return all;
+    }
+
+    /**
+     * The three headers of a Vorbis stream as the decoder takes them: 2, the lengths of the first two, then
+     * all three. An app gives them as csd-0, csd-1 and so on, and as Android's extractor does, without the
+     * comments, which say nothing to a decoder: an empty set stands in (T193).
+     */
+    private static byte[] vorbis(List<byte[]> given) {
+        byte[] who = null;
+        byte[] comments = {3, 'v', 'o', 'r', 'b', 'i', 's', 0, 0, 0, 0, 0, 0, 0, 0, 1};
+        byte[] books = null;
+        for (byte[] header : given) {
+            // Each header begins with which one it is.
+            switch (header.length == 0 ? 0 : header[0]) {
+                case 1 -> who = header;
+                case 3 -> comments = header;
+                case 5 -> books = header;
+                default -> { }
+            }
+        }
+        if (who == null || books == null) {
+            return new byte[0];
+        }
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        all.write(2);
+        for (byte[] header : new byte[][] {who, comments}) {
+            for (int left = header.length; left >= 0; left -= 255) {
+                all.write(Math.min(left, 255));
+            }
+        }
+        for (byte[] header : new byte[][] {who, comments, books}) {
+            all.write(header, 0, header.length);
+        }
+        return all.toByteArray();
     }
 
     private void open() {
@@ -761,7 +788,7 @@ public final class Codec {
         System.out.println("decoder " + name + ": " + error);
         broken = true;
         if (async) {
-            post(ERROR, 0, error);
+            post(ERROR, 0, CODEC_ERROR.call(-1, 0, String.valueOf(error.getMessage())));
         }
         synchronized (this) {
             notifyAll();
@@ -793,7 +820,15 @@ public final class Codec {
                 return;
             }
             if (async) {
-                post(OUT, i, o.format != null ? o.format : null);
+                // Android's handler wants the change of format on its own, then what the buffer holds.
+                if (o.format != null) {
+                    shownFormat = o.format;
+                    o.format = null;
+                    post(FORMAT, 0, new HashMap<>(shownFormat));
+                }
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                info.set(0, o.n, o.pts, o.flags);
+                post(OUT, i, info);
             } else {
                 ready.add(i);
                 notifyAll();

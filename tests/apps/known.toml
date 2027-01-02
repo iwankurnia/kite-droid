@@ -143,3 +143,13 @@ size = 11115855
 sha256 = "bdc2adc4e75399838eebda71b53906902ab7db2df8674d9f8700bb85b17c7b92"
 signer = "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"
 for = "tests/desk/test_media_store.py"
+
+[[app]]
+name = "VLC"
+id = "org.videolan.vlc"
+version = "3.7.2"
+version_code = 13070208
+size = 51460280
+sha256 = "727693d59c4d678c046386812a103209a25423460c9d22e38e12460f12402ab6"
+signer = "80535be61eedb9a03b0476a6f493d496c3498770404339ea7a8000f5e61d22c0"
+for = "tests/desk/test_real_media.py"

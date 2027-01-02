@@ -183,3 +183,15 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 
 Which H.264, HEVC and AAC decoders may be shipped is a question for the owner before a release: see D16 in
 [DECISIONS.md](DECISIONS.md).
+
+## Known faults
+
+Found with real apps (`tests/desk/test_real_media.py`, 2027-01-02).
+
+- **VLC plays a film without sound.** It writes the first quarter second (all our `AudioTrack` has room for) and then no
+  more, though the position goes on to the end of what was written; its log repeats `timing screwed, reset positions`.
+  Neither the effect fix (T192) nor giving no timestamp before anything is heard changed it. The picture plays, its
+  clock unsteady. The test marks this as expected to fail, and passes by itself once sound comes.
+- **An encoder used with callbacks gives nothing.** `MediaCodec.setCallback` on an encoder tells of no input buffer and
+  never fetches a packet: only the asking calls (`dequeueInputBuffer`, `dequeueOutputBuffer`) work.
+- `SoundPool` loads WAV files only. Games often ship OGG or MP3, which stay silent.

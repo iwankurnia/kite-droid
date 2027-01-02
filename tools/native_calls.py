@@ -174,7 +174,12 @@ def answer_for(android_name: str, ours, name: str, descriptor: str) -> str | Non
     exact = _answer(android_name, ours, name, descriptor, True)
     if exact is not None:
         return exact
-    return _answer(android_name, ours, name, descriptor, False)
+    other = _answer(android_name, ours, name, descriptor, False)
+    if other is not None:
+        # Said aloud: a type of ours that is merely wrong leaves Android's own method in place, silently
+        # (T192). This is right only where the image's method differs from the jar's.
+        print(f"native calls: {android_name}.{name} is answered in another shape than the jar's")
+    return other
 
 
 def wrapper(index: int, method: int, answer: Answer) -> list[str]:

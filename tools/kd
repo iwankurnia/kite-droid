@@ -641,7 +641,9 @@ IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 # Apps' lives wait on the clock for the most part, so they have two containers of their own.
 LIFE = ["tests/desk/test_life.py"]
 UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media", "alarm")]
-NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN)]
+# Real apps that play: installed, with sound recorded, so a container of its own.
+PLAYING = ["tests/desk/test_real_media.py"]
+NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN, *PLAYING)]
 
 
 def test(arguments: argparse.Namespace) -> int:
@@ -739,6 +741,13 @@ def test(arguments: argparse.Namespace) -> int:
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
             minutes=2.5,
+        ),
+        Part(
+            "real apps playing",
+            [*pytest, *PLAYING, "-s", *pick],
+            "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
+            RENDER_NODE.exists(),
+            minutes=2,
         ),
         *([] if arguments.name else [real_apps]),
         Part(
