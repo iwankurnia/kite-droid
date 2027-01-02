@@ -269,6 +269,8 @@ class Generator:
     def toolchain(self, name: str, system: System) -> list[str] | None:
         """Android takes these from the compiler's own package, and so does this."""
         folder = f"{self.compiler}/android_libc++/platform/{'aarch64' if system is ARM64 else 'x86_64'}/lib"
+        # Built without exceptions, for the linker.
+        plain = folder.replace("/platform/", "/platform_noexcept/")
         unwind = f"{self.runtime}/{'aarch64' if system is ARM64 else 'x86_64'}/libunwind.a"
         builtins = (
             f"{self.runtime}/libclang_rt.builtins-{'aarch64' if system is ARM64 else 'x86_64'}-android.a"
@@ -276,9 +278,12 @@ class Generator:
         return {
             "libc++": [f"{folder}/libc++.so"],
             "libc++_static": [f"{folder}/libc++_static.a", f"{folder}/libc++abi.a"],
-            "libc++_static_noexcept": [f"{folder}/libc++_static_noexcept.a"],
+            "libc++_static_noexcept": [
+                f"{plain}/libc++_static_noexcept.a",
+                f"{plain}/libc++abi_noexcept.a",
+            ],
             "libc++demangle": [f"{folder}/libc++demangle.a"],
-            "libc++demangle_noexcept": [f"{folder}/libc++demangle_noexcept.a"],
+            "libc++demangle_noexcept": [f"{plain}/libc++demangle_noexcept.a"],
             "libunwind": [unwind],
             "libunwind-exported": [unwind],
             "libclang_rt.builtins": [builtins],
@@ -514,8 +519,9 @@ class Generator:
                 names.append("libc++")
             system_libraries = parts.get("system_shared_libs")
             names += ["libc", "libm", "libdl"] if system_libraries is None else system_libraries
-            own = parts.get("name", "")
-            shared = once(self.shared(name, module, system) for name in names if name != own)
+            # libm is asked for by every library, itself included, and under another name than its module's.
+            found = [self.shared(name, module, system) for name in names]
+            shared = once(other for other in found if other != path)
             statics += self.toolchain("libunwind", system) or []
             statics += self.toolchain("libclang_rt.builtins", system) or []
             if not parts.get("nocrt"):
