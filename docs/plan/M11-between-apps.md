@@ -42,19 +42,22 @@ Needs: M11.2
 Model: Opus
 Proof: -
 
-**Goal** Apps that need Google's libraries for maps, location or push can use microG, if the person installs it.
+**Goal** Apps that need Google's libraries for maps, location or push find microG, which comes with kite-droid (D17).
 
-**Read** microG's documentation; DECISIONS D10 and D12
+**Read** microG's documentation and its current release page; DECISIONS D12 and D17
 
-**Files** `host/kitedroid/microg.py`, `runtime/java/org/kitedroid/services/PackageHandler.java`, `docs/microg.md`
+**Files** `host/kitedroid/microg.py`, `runtime/java/org/kitedroid/services/PackageHandler.java`, `platform/pins.toml`, `packaging/NOTICE`, `tools/licences.py`, `docs/microg.md`
 
 **Do**
-1. Off at first. A switch per app: "Use microG instead of Google Play services".
-2. Only for those apps, the package manager shows microG under Google's package name with the signature it needs. This is the known "signature spoofing" of microG; explain it in `docs/microg.md` in plain words.
-3. **Integrity checks are not answered as passed.** An app that insists on them does not work, and the person is told why.
-4. No account is needed for maps and push registration; signing in is the person's own decision.
+1. Licences first: may each part be passed on? What may not is left out and named. The rest goes into `NOTICE` and `tools/licences.py`.
+2. The whole stack of microG's own release (Services, Companion, and the Services Framework proxy if still needed): unmodified, signature checked, pinned by version and SHA-256, fetched when a package is built, never in the repository.
+3. Ready after installing, free until needed: started only when an app asks for Google's services, ended by the life rules, no connection to Google before the first such app.
+4. Google's signature is shown for microG's pinned packages alone, decided on the desktop's side by their signing key. Explain this "signature spoofing" in `docs/microg.md` in plain words.
+5. **Integrity checks are not answered as passed.** An app that insists on them does not work, and the person is told why. Certification is never faked.
+6. `kite-droid settings` switches it off or removes it; apps then see a phone without Google's services.
+7. No account is needed for maps and push registration; signing in is the person's own decision, and no test does it.
 
-**Done when** an open-source test app gets a push token and a message with microG on, and a clean "not available" with it off. (The owner tests with accounts, if at all.)
+**Done when** an open-source test app gets a push token and a message, and a clean "not available" with microG off; another app that claims Google's signature is refused; memory, wake-ups and traffic with no such app running are the same as without microG. (The owner tests with accounts, if at all.)
 
 ## M11.4 Push without Google
 Status: open

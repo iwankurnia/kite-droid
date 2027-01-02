@@ -150,7 +150,7 @@ def spent(pid: int) -> tuple[float, int]:
 
 def own_memory(pid: int) -> int:
     lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
-    return sum(int(line.split()[1]) for line in lines if line.startswith("Private_Dirty"))
+    return sum(int(line.split()[1]) for line in lines if line.startswith(("Private_Dirty", "Swap:")))
 
 
 def numbers(folder: Path, settings: dict[str, str]) -> int:

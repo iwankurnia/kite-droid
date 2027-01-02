@@ -15,13 +15,14 @@ when it starts to be expensive to change.
 | D7 | First computers | Proposed | x86-64 with FSGSBASE (Intel from 2012, AMD from Zen 1 at the latest), Mesa drivers, glibc 2.36 or later, kernel 5.9 or later. NVIDIA's own driver falls back to drawing on the processor at first. Tested on Debian 13, Ubuntu 24.04, current Fedora and Arch | M2 |
 | D8 | Packages | Proposed | .deb and a plain archive first, then RPM and AUR. No Flatpak: our box cannot be started safely inside another one | M10 |
 | D9 | Where permissions are stored | Proposed | Our own file per app under `$XDG_DATA_HOME/kite-droid`. On KiteOS the desktop's store, so Settings shows them | M6.1 |
-| D10 | microG | Proposed | Optional, off at first, chosen per app. Never presented as Google's own services | M11 |
+| D10 | microG | Replaced by D17 | Optional, off at first, chosen per app. Never presented as Google's own services | M11 |
 | D11 | ARM translator | Proposed | Teto (open source, based on Google's Berberis, Apache-2.0), a separate optional download | M12 |
 | D12 | Certified device | Decided | Never imitated | |
 | D13 | Lower memory | Decided | Planned as its own milestone (M8), measured before and after each step | |
 | D14 | How light is light enough | **Proposed, needs the owner** | Six real apps in 600 MB together, 100 MB each (948 and 158 in the proof). M8.1 shows whether that is realistic | M8.2 |
 | D15 | One shared parent process | Open | Saves memory, but all apps then share one memory layout, as on a phone. Decided on the figures of M8.3 | M8.4 |
 | D16 | Which H.264, HEVC and AAC decoders may be shipped | **Proposed, needs the owner** | FFmpeg 7.1 (LGPL-2.1) and dav1d 1.5.0 (BSD-2) decode on the processor; VA-API on the chip. Whether shipping these decoders is acceptable, and which ones, is the owner's call before a release | M5.3 |
+| D17 | microG comes with kite-droid | **Decided 2027-01-02** (the owner, passed on by the starting session); replaces D10 | By default all of the stack microG publishes, ready after installing. It waits for M11.1's three conditions. Conditions [below](#d17-microg-comes-with-kite-droid) | M11.3 |
 
 ## D1: the ways to get Android, compared (30 December 2026)
 
@@ -96,6 +97,19 @@ of Android". What is open source is free of both (3.5); what is not, or not clea
 
 **Recommendation:** keep D1 as it is. Do not put the SDK image's files in our package. Keep the SDK image as the place to turn to when Google deletes the build (M9.3), asking each person to accept its licence.
 The owner kept D1 on 2027-01-01, before this test; what it found gives no reason to change it.
+
+## D17: microG comes with kite-droid
+
+The owner's words, 2 January 2027: "by default make our kite-droid include all microg stack". What goes with it:
+
+1. **The official release files, unmodified:** Services, the Companion, and the Services Framework proxy if the current release still needs it. Signature checked, version and SHA-256 in `platform/pins.toml`,
+   fetched when a package is built, never in this repository.
+2. **Licences first.** Each part is checked for being passed on and added to `packaging/NOTICE` and `tools/licences.py`. A part that may not be passed on is left out, and we say so.
+3. **It costs nothing until needed.** It starts when an app asks for Google's services, ends by the rules of [life.md](life.md), and makes no connection to Google before. Measured: the same memory, wake-ups and traffic as
+   without it while no such app runs.
+4. **Google's signature is shown for microG's own pinned packages alone,** decided on the desktop's side by their signing key, never by what an app says. A test shows another app refused.
+5. **Certification stays off and is never faked** (D12). No sign-in with Google in any test; signing in is the person's own choice, in microG's settings.
+6. **The person can switch it off or remove it** (`kite-droid settings`). Apps then see a phone without Google's services.
 
 ## How to add one
 
