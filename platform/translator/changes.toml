@@ -1,0 +1,71 @@
+# What is changed in the fetched sources, each with its reason (docs/translator.md). `fetch.py` makes these
+# once, right after a project is fetched, and stops when a text is not there as often as `times` says.
+
+# In a phone the translator is part of /system. Here /system is the user's own, unchanged and read-only, so
+# the translator has a folder of its own. Android's linker takes libraries from /data as well (T57).
+[[change]]
+project = "teto"
+old = "/system/lib64/arm64"
+new = "/data/translator/lib64/arm64"
+files = { "kernel_api/open_emulation.cc" = 2, "native_bridge/native_bridge.cc" = 9 }
+
+[[change]]
+project = "teto"
+old = "/system/bin/arm64"
+new = "/data/translator/bin/arm64"
+files = { "kernel_api/open_emulation.cc" = 4 }
+
+[[change]]
+project = "teto"
+old = "/system/lib64/libberberis_exec_region.so"
+new = "/data/translator/lib64/libberberis_exec_region.so"
+files = { "runtime_primitives/exec_region_elf_backed.cc" = 1 }
+
+[[change]]
+project = "teto"
+old = 'result("/system")'
+new = 'result("/data/translator")'
+files = { "guest_loader/guest_loader.cc" = 1 }
+
+[[change]]
+project = "frameworks/libs/native_bridge_support"
+old = '"/system/lib64/arm64/'
+new = '"/data/translator/lib64/arm64/'
+[change.files]
+"android_api/linker/linker_translate_path.cpp" = 2
+"android_api/linker/include/native_bridge_support/linker/guest_arch_constant.h" = 1
+
+[[change]]
+project = "frameworks/libs/native_bridge_support"
+old = '"/system/bin/arm64/'
+new = '"/data/translator/bin/arm64/'
+files = { "android_api/linker/include/native_bridge_support/linker/guest_arch_constant.h" = 2 }
+
+# Only the ARM64 linker is built from this: Android's own stays as it is.
+[[change]]
+project = "bionic"
+old = '"/system/etc/ld.config." ABI_STRING ".txt"'
+new = '"/data/translator/etc/ld.config.arm64.txt"'
+files = { "linker/linker.cpp" = 1 }
+
+[[change]]
+project = "bionic"
+old = 'kSystemLibDir        = "/system/lib64"'
+new = 'kSystemLibDir        = "/data/translator/lib64/arm64"'
+files = { "linker/linker.cpp" = 1 }
+
+# Android's launcher tells a forked app's runtime which processor the app is for. Ours starts the runtime
+# directly, which then passes its own, "x86_64", and the translator would refuse. It is only started for ARM64
+# apps.
+[[change]]
+project = "teto"
+old = "GetAppEnvByIsa(instruction_set);"
+new = "GetAppEnvByIsa(berberis::kGuestIsa);"
+files = { "native_bridge/native_bridge.cc" = 2 }
+
+# The ARM64 linker starts inside this process and would read these too: they name x86-64 libraries.
+[[change]]
+project = "teto"
+old = "  berberis::InitBerberis();\n"
+new = "  unsetenv(\"LD_PRELOAD\");\n  unsetenv(\"LD_LIBRARY_PATH\");\n  berberis::InitBerberis();\n"
+files = { "native_bridge/native_bridge.cc" = 1 }

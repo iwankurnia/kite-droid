@@ -59,7 +59,7 @@
 - Clipboard and drag were never tried with a real app, by touch, or between two Android apps.
 - A file refused when the desktop opens it with an app is only said in the helper's log. "Save to a folder", "Copy" and "E-mail" of the share window were never pressed, nor a real mail program.
 - No content providers: every read of a setting logs `Failed to find provider info for settings` (M7).
-- No YUV buffers (video, camera: M4, M5). No ARM apps (M12).
+- No YUV buffers (video, camera: M4, M5). ARM64 apps: the translator is built and runs our test app (M12.1, `kd run --translated`, [translator.md](translator.md)); nothing offers it yet, and its graphics and sound were never tried (M12.2).
 - Nothing puts Android's parts where the command looks for them (`paths.android`: `system/`, `apex/`, `product/`, `kite-droid.jar`, `native/`, `bridge/`, and `prepared/` only if carried); where they come from is D1, M9 and M10. The layout is our choice, not the plan's.
 - Nothing installs the systemd units (`packaging/systemd/`), nothing goes back to `previous` after a failed start, `passt` and `nftables` are not yet packaging dependencies (M10).
 - A `SurfaceView` on top of its window with `setAlpha` below 1 is drawn solid. The cursor's place is exact only in Android's own text fields.

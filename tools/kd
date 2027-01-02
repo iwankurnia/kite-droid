@@ -33,6 +33,7 @@ DOCKERFILES = {
     "desk": "tools/container/desk.Dockerfile",
     "rpm": "tools/container/rpm.Dockerfile",
     "makepkg": "tools/container/makepkg.Dockerfile",
+    "translator": "platform/translator/Dockerfile",
 }
 # `kd test distros`: other systems, whose libraries are tried inside Android. One Dockerfile each.
 DISTROS = "tests/distros"
@@ -52,6 +53,12 @@ DESKTOP_LIBRARIES = "/host"
 BRIDGE_PROGRAM = "build/bridge/kd_host"
 # Where the one app's package is inside the container.
 APP_PACKAGE = "/data/app/base.apk"
+# The translator for ARM64 apps, once `kd translator` has built it, and where it is inside
+# (docs/translator.md).
+TRANSLATOR = "build/translator"
+TRANSLATOR_INSIDE = "/data/translator"
+# Its biggest files take some 700 MB each to compile: this many at once, in so much memory.
+TRANSLATOR_LIMITS = ("4", "3g")
 # Where the runtime writes the picture of `kd run --picture`: one file, and all that it can write outside.
 APP_PICTURE = "/data/picture.png"
 PICTURE_LIMIT = 64 * 1024 * 1024
@@ -198,6 +205,8 @@ class Engine:
         line += ["--volume", f"{prepared}/linkerconfig:/linkerconfig:ro"]
         line += ["--volume", f"{prepared}/boot:/data/boot:ro"]
         line += ["--volume", f"{prepared}/properties:/dev/__properties__:ro"]
+        if (root / TRANSLATOR).is_dir():
+            line += ["--volume", f"{root / TRANSLATOR}:{TRANSLATOR_INSIDE}:ro"]
         if package:
             line += ["--volume", f"{package}:{APP_PACKAGE}:ro"]
         if picture:
@@ -526,6 +535,21 @@ def fetch(arguments: argparse.Namespace) -> int:
     # Only the download has a network; unpacking what came from outside does not.
     code = in_container(["python3", "platform/fetch.py"], online=True)
     return code or in_container(["python3", "platform/unpack.py"])
+
+
+def translator(arguments: argparse.Namespace, root: Path = ROOT) -> int:
+    """The translator for ARM64 apps (docs/translator.md), from its pinned sources into TRANSLATOR."""
+    engine, jobs, memory = find_engine(), *TRANSLATOR_LIMITS
+    place = "platform/translator"
+    # Only the download has a network; building does not.
+    code = in_container(
+        ["python3", f"{place}/fetch.py", "cache/translator/src"], online=True, kind="translator"
+    )
+    if code:
+        return code
+    line = command_line(engine, ["python3", f"{place}/build.py", "--jobs", jobs], kind="translator")
+    line[2:2] = ["--memory", memory]
+    return subprocess.run(line, check=False).returncode
 
 
 def module(name: str, path: Path):
@@ -1051,6 +1075,10 @@ def run(arguments: argparse.Namespace, root: Path = ROOT) -> int:
     name = f"{PREFIX}run-{os.getpid()}"
     shown = ("platform", "build", str(prepared.relative_to(root)))
     settings = (*(["KD_CALLS=1"] if arguments.calls else []), *(["KD_WIFI=1"] if has_wifi() else []))
+    if arguments.translated:
+        if not (root / TRANSLATOR).is_dir():
+            raise Problem("the translator is not built: run tools/kd translator")
+        settings += (f"KD_TRANSLATOR={TRANSLATOR_INSIDE}",)
     with tempfile.TemporaryDirectory(prefix=PREFIX) as scratch:
         written = None
         if wanted:
@@ -1106,6 +1134,7 @@ def parser() -> argparse.ArgumentParser:
         help="install the packages made before in containers of these systems (default: all four)",
     )
     add("fetch", fetch, "download the pinned parts and unpack Android")
+    add("translator", translator, "build the translator for ARM64 apps (long, and 5 GB of sources)")
     add("shell", shell, "open a shell in the build container")
     add("clean", clean, "remove everything that was downloaded or built").add_argument(
         "--yes", action="store_true", help="do not ask"
@@ -1126,6 +1155,11 @@ def parser() -> argparse.ArgumentParser:
         "--no-chip",
         action="store_true",
         help="draw on the processor, as on a computer without a graphics chip",
+    )
+    starting.add_argument(
+        "--translated",
+        action="store_true",
+        help="the app is for ARM64 processors: run it through the translator that `kd translator` built",
     )
     starting.add_argument(
         "--calls",

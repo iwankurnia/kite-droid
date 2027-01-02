@@ -1,0 +1,116 @@
+# What the translator's package holds, and the choices Android's own build would make for it
+# (docs/translator.md).
+
+# The compiler Android 17 itself is built with: ClangDefaultVersion in build/soong/cc/config/global.go.
+compiler = "prebuilts/clang/host/linux-x86/clang-r596125"
+# Folders whose Android.bp files are not read.
+skip = ["prebuilts/", "ours/"]
+
+# Values for `soong_config_variables`. A variable that is not named takes its "conditions_default".
+[variables]
+translation_arch = "arm64_to_x86_64"
+
+# Values for `product_variables`. One that is not named does not apply: this is a "user" build, not a debug
+# one.
+[product]
+platform_sdk_version = 37
+
+# Android's release flags that select() asks for. One that is not named takes the "default" branch.
+[release]
+
+# Libraries of Android that are only asked for by name: where their headers for others are. Reading it
+# from their own Android.bp would take in all that they are made of.
+[headers]
+# Their proxies include runtime_library.h without naming the library that it belongs to.
+libEGL = ["ours/include", "teto/runtime_primitives/include"]
+libvulkan = ["ours/include", "teto/runtime_primitives/include"]
+libOpenMAXAL = ["frameworks/wilhelm/include"]
+libOpenSLES = ["frameworks/wilhelm/include"]
+libaaudio = ["frameworks/av/media/libaaudio/include"]
+libamidi = ["frameworks/base/media/native/midi/include"]
+libandroid = ["frameworks/native/libs/arect/include", "frameworks/native/libs/nativewindow/include"]
+libbinder_ndk = [
+    "frameworks/native/libs/binder/ndk/include_ndk",
+    "frameworks/native/libs/binder/ndk/include_cpp",
+    "frameworks/native/libs/binder/ndk/include_platform",
+]
+libcamera2ndk = [
+    "frameworks/av/camera/ndk/include",
+    "frameworks/av/media/ndk/include",
+    "frameworks/native/libs/nativewindow/include",
+    "frameworks/native/libs/arect/include",
+]
+libjnigraphics = ["frameworks/native/libs/arect/include"]
+libmediandk = [
+    "frameworks/av/media/ndk/include",
+    "frameworks/native/libs/nativewindow/include",
+    "frameworks/native/libs/arect/include",
+]
+libnativewindow = ["frameworks/native/libs/nativewindow/include", "frameworks/native/libs/arect/include"]
+
+# Code for the computer itself: the translator, and one library for each of Android's that an ARM64 app may
+# call.
+[x86_64]
+libraries = [
+    "libberberis_arm64",
+    "libberberis_exec_region",
+    "libberberis_proxy_libEGL",
+    "libberberis_proxy_libGLESv1_CM",
+    "libberberis_proxy_libGLESv2",
+    "libberberis_proxy_libGLESv3",
+    "libberberis_proxy_libOpenMAXAL",
+    "libberberis_proxy_libOpenSLES",
+    "libberberis_proxy_libaaudio",
+    "libberberis_proxy_libamidi",
+    "libberberis_proxy_libandroid",
+    "libberberis_proxy_libandroid_runtime",
+    "libberberis_proxy_libbinder_ndk",
+    "libberberis_proxy_libc",
+    "libberberis_proxy_libcamera2ndk",
+    "libberberis_proxy_libjnigraphics",
+    "libberberis_proxy_libm",
+    "libberberis_proxy_libmediandk",
+    "libberberis_proxy_libnativehelper",
+    "libberberis_proxy_libnativewindow",
+    "libberberis_proxy_libneuralnetworks",
+    "libberberis_proxy_libvulkan",
+    "libberberis_proxy_libwebviewchromium_plat_support",
+]
+
+# ARM64 code: Android's linker and the libraries an app finds. What they need themselves is added to the
+# package.
+[arm64]
+programs = ["native_bridge_guest_linker", "native_bridge_guest_app_process"]
+libraries = [
+    "libnative_bridge_vdso",
+    "ld-android",
+    "libdl",
+    "libdl_android",
+    "libstdc++",
+    "liblog",
+    "libz",
+    "libsync",
+    "libcutils",
+    "libutils",
+    "libnative_bridge_guest_libEGL",
+    "libnative_bridge_guest_libGLESv1_CM",
+    "libnative_bridge_guest_libGLESv2",
+    "libnative_bridge_guest_libGLESv3",
+    "libnative_bridge_guest_libOpenMAXAL",
+    "libnative_bridge_guest_libOpenSLES",
+    "libnative_bridge_guest_libaaudio",
+    "libnative_bridge_guest_libamidi",
+    "libnative_bridge_guest_libandroid",
+    "libnative_bridge_guest_libandroid_runtime",
+    "libnative_bridge_guest_libbinder_ndk",
+    "libnative_bridge_guest_libc",
+    "libnative_bridge_guest_libcamera2ndk",
+    "libnative_bridge_guest_libjnigraphics",
+    "libnative_bridge_guest_libm",
+    "libnative_bridge_guest_libmediandk",
+    "libnative_bridge_guest_libnativehelper",
+    "libnative_bridge_guest_libnativewindow",
+    "libnative_bridge_guest_libneuralnetworks",
+    "libnative_bridge_guest_libvulkan",
+    "libnative_bridge_guest_libwebviewchromium_plat_support",
+]

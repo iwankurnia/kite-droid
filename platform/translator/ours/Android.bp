@@ -1,0 +1,78 @@
+// What kite-droid puts in place of parts of Android that need a Rust compiler. Read after all the others, so
+// that these win over modules of the same name.
+
+// What bionic asks about characters, answered by ICU for C instead of ICU4X. Both hold the same Unicode
+// tables.
+cc_library_static {
+    name: "libicu4x_bionic",
+    srcs: [
+        "characters.cpp",
+        "../external/icu/icu4c/source/common/ucase.cpp",
+        "../external/icu/icu4c/source/common/uchar.cpp",
+        "../external/icu/icu4c/source/common/utrie2.cpp",
+    ],
+    cflags: [
+        "-DU_COMMON_IMPLEMENTATION",
+        // An app may bring its own ICU: libc must neither offer these names nor take them from elsewhere.
+        "-fvisibility=hidden",
+        "-DU_STATIC_IMPLEMENTATION",
+        // Android's settings for ICU refuse anybody who does not say that they use the shared one. Theirs is
+        // about its data file, and nothing here reads that.
+        "-DANDROID_LINK_SHARED_ICU4C",
+    ],
+    include_dirs: [
+        "external/icu/android_icu4c/include",
+        "external/icu/icu4c/source/common",
+    ],
+    header_libs: ["libc_headers"],
+    system_shared_libs: [],
+}
+
+// Only Rust code would call these two.
+cc_library_static {
+    name: "libbionic_panic_abort",
+}
+
+cc_library_static {
+    name: "liblibc_alloc_rust",
+}
+
+// Android's sources and Teto's are from slightly different days: this header has moved in between.
+cc_library_headers {
+    name: "libberberis_runtime_library_headers",
+    export_include_dirs: ["include"],
+    header_libs: ["libberberis_runtime_primitives_headers"],
+    export_header_lib_headers: ["libberberis_runtime_primitives_headers"],
+}
+
+// These three are only linked with, and are in the user's Android already: of their own build files, which
+// ask for half of Android, only the headers matter here.
+cc_library_shared {
+    name: "libandroid_runtime",
+    export_include_dirs: ["../frameworks/base/core/jni/include"],
+}
+
+cc_library_shared {
+    name: "libneuralnetworks",
+    export_include_dirs: ["../packages/modules/NeuralNetworks/runtime/include"],
+}
+
+cc_library_shared {
+    name: "libvulkan",
+    header_libs: ["vulkan_headers"],
+    export_header_lib_headers: ["vulkan_headers"],
+}
+
+// Choices of Android's own build that mean nothing here.
+cc_defaults {
+    name: "linux_bionic_supported",
+}
+
+cc_defaults {
+    name: "apex-lowest-min-sdk-version",
+}
+
+// libhardware's headers offer those for sound as well, which the Vulkan library does not look at.
+cc_library_headers {
+    name: "libaudio_system_headers",
+}

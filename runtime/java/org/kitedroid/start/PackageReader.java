@@ -220,10 +220,12 @@ public final class PackageReader {
         app.dataDir = app.credentialProtectedDataDir = "/data/user/0/" + name;
         app.deviceProtectedDataDir = "/data/user_de/0/" + name;
         // An installed app has its libraries unpacked beside it; else they are loaded from inside it.
-        File unpacked = new File(apk.getParentFile(), "lib/" + Build.SUPPORTED_ABIS[0]);
+        // start.sh names it when the app is for another processor and the translator runs its code.
+        String abi = System.getProperty("kitedroid.translated", Build.SUPPORTED_ABIS[0]);
+        File unpacked = new File(apk.getParentFile(), "lib/" + abi);
         app.nativeLibraryDir = app.nativeLibraryRootDir =
                 unpacked.isDirectory() ? unpacked.getPath() : "/data/app-lib/" + name;
-        app.primaryCpuAbi = Build.SUPPORTED_ABIS[0];
+        app.primaryCpuAbi = abi;
         if (app.processName == null) {
             app.processName = name;
         }

@@ -285,6 +285,9 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T223 Bionic ends the process when a descriptor changes hands without saying so:** before handing a plain one to a C++ `unique_fd`, give it the owner's tag with `android_fdsan_exchange_owner_tag`.
 - **T224 Objects of another process are let go only when the garbage collector runs:** 10,000 handed over are 10,000 held. A limit of 4,096 handles broke an honest app; Android itself warns at 5,000.
 - **T225 The reply to handle 0 in our binder stand-in is a constant:** freeing it, as every other reply, ends the process.
+- **T230 The runtime drops a translator without a word** in a program that Android's launcher did not start: `-XX:NativeBridge=` loads it, and the start unloads it again. `-Xforce-nb-testing` keeps it. What shows is only `is for EM_AARCH64 (183)` when the app loads its library.
+- **T231 The runtime tells the translator its own processor,** `x86_64`, when no launcher named the app's; Teto refuses that, so ours takes the kind it was built for (`platform/translator/changes.toml`).
+- **T232 `LD_PRELOAD` reaches the ARM64 linker too,** which cannot load our x86-64 libraries: the translator takes it and `LD_LIBRARY_PATH` out of the environment before its ARM64 side starts.
 
 ## Packages
 
