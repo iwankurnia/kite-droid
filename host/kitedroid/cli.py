@@ -6,6 +6,7 @@ import dataclasses
 import fcntl
 import json
 import os
+import signal
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -14,7 +15,9 @@ from . import (
     autostart,
     client,
     doctor,
+    fetch,
     icons,
+    images,
     incoming,
     install,
     logs,
@@ -63,6 +66,11 @@ def parser() -> Parser:
     command.add_argument("--keep-data", action="store_true", help="keep its data for a later install")
     add("list", "list the installed apps")
     add("info", "show what is known about an app").add_argument("app", metavar="ID")
+    command = add("setup", "fetch Android from Google, check it and unpack it")
+    command.add_argument("--yes", action="store_true", help="do not ask before fetching")
+    command.add_argument("--metered-too", action="store_true", help="fetch on a metered connection as well")
+    command.add_argument("--from", dest="given", metavar="PATH", type=Path, help="a copy you already have")
+    add("remove-android", "delete Android to free the room; apps and their data stay")
     add("doctor", "check what this computer has of what kite-droid needs")
     command = add("settings", "show or change settings, or open an app's settings window")
     command.add_argument("name", metavar="NAME or ID", nargs="?", help="the setting to change, or an app")
@@ -150,6 +158,103 @@ def describe(summary: install.Summary) -> str:
     return "\n".join(lines)
 
 
+def _asked(question: str) -> bool:
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def _metered() -> bool:
+    """What NetworkManager says; False where nothing says."""
+    try:
+        from . import connectivity
+
+        monitor = connectivity.Monitor(lambda: None)
+    except (ImportError, ValueError, OSError):
+        return False
+    try:
+        return monitor.state().metered
+    finally:
+        monitor.close()
+
+
+def describe_android(about: fetch.Android) -> str:
+    return "\n".join(
+        [
+            f"kite-droid needs Android to run apps: {about.name}.",
+            f"It comes from Google ({about.server}), not from kite-droid, and is not part of it.",
+            f"Google's terms: {about.terms} (open-source parts: their own licences).",
+            f"Download: {about.download / 1e6:.0f} MB.",
+            f"Room needed on the disk: {images.NEEDED / 1e9:.1f} GB, of which 1.2 GB stay.",
+        ]
+    )
+
+
+def get_android(
+    where: paths.Paths, yes: bool, as_json: bool, given: Path | None = None, metered_too: bool = False
+) -> bool:
+    """Asks, then fetches. False where the person said no or it was there already."""
+    known = fetch.builds()
+    about = known[0]
+    can_ask = not as_json and sys.stdin.isatty()
+    if images.present(where.data / "android", images.key(about.parts, images.listed())):
+        return False
+    if not given:
+        if not can_ask and not yes:
+            raise Problem("Android has to be fetched and nobody can be asked: `kite-droid setup --yes`")
+        if not as_json:
+            if images.older(where.android, where.data / "android"):
+                print("The Android here is older: this takes its place. Your apps and their data stay.")
+            print(describe_android(about), flush=True)
+        if not yes and not _asked("Fetch it now?"):
+            return False
+        if not metered_too and _metered():
+            # `--yes` was not a yes to this.
+            if not can_ask:
+                raise Problem("this connection is metered: add `--metered-too` to fetch all the same")
+            if not _asked(f"This connection is metered. Fetch {about.download / 1e6:.0f} MB over it?"):
+                return False
+
+    def say(what: str) -> None:
+        print(f"kite-droid: {what}", file=sys.stderr, flush=True)
+
+    def ended(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    before = signal.signal(signal.SIGTERM, ended)
+    try:
+        # The downloader reports to the standard output, which with `--json` holds the answer alone.
+        with contextlib.redirect_stdout(sys.stderr):
+            return images.install_first(where.data / "android", known, say, given)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
+def run_setup(yes: bool, as_json: bool, given: Path | None, metered_too: bool) -> int:
+    where = paths.find()
+    if (where.android / "system").is_dir():
+        raise Problem(f"Android is already here, in {where.android}: nothing to fetch")
+    new = get_android(where, yes, as_json, given, metered_too)
+    there = any(
+        images.present(where.data / "android", images.key(one.parts, images.listed()))
+        for one in fetch.builds()
+    )
+    if as_json:
+        print(json.dumps({"android": there, "new": new}))
+    elif there:
+        print("Android is ready." if new else "Android is here already.")
+    else:
+        print("Nothing was fetched.")
+    return 0 if there else 1
+
+
+def run_remove_android(as_json: bool) -> int:
+    removed = images.remove(paths.find().data / "android")
+    if as_json:
+        print(json.dumps({"removed": removed}))
+    else:
+        print("Removed Android; your apps and their data stay." if removed else "Android was not there.")
+    return 0
+
+
 def run_install(file: Path, yes: bool, as_json: bool) -> int:
     where = paths.find()
     if not yes and (as_json or not sys.stdin.isatty()):
@@ -166,6 +271,9 @@ def run_install(file: Path, yes: bool, as_json: bool) -> int:
     def said(step: int, total: int, what: str) -> None:
         print(f"kite-droid: {what} ({step + 1} of {total})", file=sys.stderr, flush=True)
 
+    if not (where.android_files / "system").is_dir():
+        # `--yes` is a yes to installing the app, not to fetching Android.
+        get_android(where, False, as_json)
     parts = setup.ensure(where, said)
     setup.hold(parts)
     toolbox = Toolbox(parts, language())
@@ -185,6 +293,10 @@ def run_list(as_json: bool) -> int:
     else:
         for app in apps:
             print(f"{app['id']}  {app['version_name']}  {app['label']}")
+    where = paths.find()
+    if images.older(where.android, where.data / "android"):
+        # Beside the answer, which with --json a program reads.
+        print(images.OLDER, file=sys.stderr)
     return 0
 
 
@@ -356,6 +468,10 @@ def main(words: list[str]) -> int:
             return run_doctor(as_json)
         if arguments.command == "settings":
             return run_settings(arguments.name, arguments.value, arguments.app, as_json)
+        if arguments.command == "setup":
+            return run_setup(arguments.yes, as_json, arguments.given, arguments.metered_too)
+        if arguments.command == "remove-android":
+            return run_remove_android(as_json)
         if arguments.command == "install":
             return run_install(arguments.file, arguments.yes, as_json)
         if arguments.command == "list":
@@ -374,6 +490,8 @@ def main(words: list[str]) -> int:
         if arguments.command == "logs":
             return run_logs(arguments.app, as_json)
         return run_remove(arguments.app, arguments.keep_data, as_json)
+    except KeyboardInterrupt:
+        return 130
     except Problem as problem:
         if as_json:
             print(json.dumps({"error": str(problem)}))

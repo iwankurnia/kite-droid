@@ -24,6 +24,12 @@ Any current Linux desktop with an x86-64 processor and an Intel or AMD graphics 
 host among others: nothing here may need it. Closer KiteOS integration comes last, as a separate back end
 ([M13](docs/plan/M13-kiteos.md)).
 
+## Android comes from Google
+
+kite-droid does not contain Android and is not made by Google. `kite-droid setup` fetches Google's own build onto your
+computer, after telling you what it is and asking. Its terms are between you and Google
+(<https://policies.google.com/terms>); they are not kite-droid's to give.
+
 ## What it will not do
 
 - run apps that insist on a certified device (most banking apps) or play protected films (Netflix and similar); it will never pretend to be certified
@@ -46,3 +52,4 @@ host among others: nothing here may need it. Closer KiteOS integration comes las
 
 MIT for the code in this repository ([LICENSE](LICENSE)). Android's own parts keep their licences (mostly Apache-2.0) and
 are not in this repository.
+What a package holds besides our code: [packaging/NOTICE](packaging/NOTICE).

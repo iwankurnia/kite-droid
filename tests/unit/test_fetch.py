@@ -150,8 +150,9 @@ class DownloadTest(ServerTest):
         self.assertEqual(self.server.asked, [])
 
     def test_a_server_that_has_nothing(self):
-        with self.assertRaisesRegex(fetch.Problem, r"some\.part: not fetched after 5 attempts"):
+        with self.assertRaisesRegex(fetch.Gone, r"some\.part: the server no longer has it \(404\)"):
             self.fetch(self.part(path="/gone"))
+        self.assertEqual(len(self.server.asked), 1)
 
 
 class MemberTest(ServerTest):

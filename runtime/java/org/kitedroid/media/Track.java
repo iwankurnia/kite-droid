@@ -1,5 +1,6 @@
 package org.kitedroid.media;
 
+import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.PlaybackParams;
 import android.media.VolumeShaper;
@@ -35,6 +36,9 @@ public final class Track {
     private static final int AHEAD_MS = 250;
     // A track that plays nothing for this long gives its stream back.
     private static final long IDLE_MS = 3000;
+    // A waiting write looks for room again after this part of what may be written ahead: no gap comes of it,
+    // and the processor sleeps longer than if it were called for each bit that was played.
+    private static final int LOOKS = 5;
 
     private static final Map<Object, Track> TRACKS = Collections.synchronizedMap(new IdentityHashMap<>());
     private static final Timer IDLE = new Timer("sound idle", true);
@@ -48,6 +52,8 @@ public final class Track {
     private final int frames;
     private final int mode;
     private final int session;
+    // Held by whoever writes, one at a time; taken before this track's own lock.
+    private final Object pen = new Object();
     private ByteBuffer buffer;
     private long stream;
     private float left = 1;
@@ -147,31 +153,40 @@ public final class Track {
         return heardBase + (stream != 0 ? nativeHeard(stream) : 0);
     }
 
+    /**
+     * Called with `pen`, and without this track's own lock while it waits for room: pausing and asking for
+     * the position must not wait for a write.
+     */
     private int writeFrames(ByteBuffer data, int offsetBytes, int count, boolean blocking) {
         int done = 0;
-        if (!open()) {
-            return ERROR;
-        }
         while (done < count) {
-            if (released) {
-                return done > 0 ? done : ERROR_INVALID_OPERATION;
-            }
-            int took = nativeWrite(stream, data, offsetBytes + done * bytes, count - done, blocking);
-            if (took < 0) {
-                // The computer's sound was started anew: players make a new track at this answer.
-                return done > 0 ? done : ERROR_DEAD_OBJECT;
-            }
-            done += took;
-            if (!blocking || took > 0) {
-                if (!blocking) {
-                    break;
+            int took;
+            synchronized (this) {
+                if (released) {
+                    return done > 0 ? done : ERROR_INVALID_OPERATION;
                 }
-                continue;
+                if (!open()) {
+                    return done > 0 ? done : ERROR;
+                }
+                took = nativeWrite(stream, data, offsetBytes + done * bytes, count - done, false);
+                if (took < 0) {
+                    // The computer's sound was started anew: players make a new track at this answer.
+                    return done > 0 ? done : ERROR_DEAD_OBJECT;
+                }
+                done += took;
+                written += took;
+                // Paused or stopped: Android's write returns what it wrote so far.
+                if (done == count || !blocking || !playing) {
+                    return done;
+                }
+                try {
+                    wait(frames * 1000L / rate / LOOKS);
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    return done;
+                }
             }
-            // Paused or stopped: Android's write returns what it wrote so far.
-            break;
         }
-        written += done;
         return done;
     }
 
@@ -180,10 +195,6 @@ public final class Track {
             buffer = ByteBuffer.allocateDirect(frames * bytes).order(ByteOrder.LITTLE_ENDIAN);
         }
         return buffer;
-    }
-
-    private static int framesOf(int elements, int perFrame) {
-        return elements / perFrame;
     }
 
     // ---- Android's native methods ----
@@ -252,6 +263,7 @@ public final class Track {
             t.released = true;
             t.playing = false;
             t.paused = false;
+            t.notifyAll();
             t.idleStop();
             if (t.stream != 0) {
                 nativeClose(t.stream);
@@ -296,6 +308,7 @@ public final class Track {
             if (t.mode == MODE_STATIC) {
                 t.heardBase = 0;
             }
+            t.notifyAll();
             t.idleLater();
         }
     }
@@ -311,6 +324,7 @@ public final class Track {
             }
             t.playing = false;
             t.paused = true;
+            t.notifyAll();
             t.idleLater();
         }
     }
@@ -326,6 +340,40 @@ public final class Track {
             }
             t.written = 0;
             t.heardBase = 0;
+            t.notifyAll();
+        }
+    }
+
+    /** Puts the app's sound from there on, so many frames, into the room between. */
+    private interface Copier {
+        void copy(ByteBuffer into, int from, int count);
+    }
+
+    /**
+     * An app's array, as much at a time as there is room for. Without waiting it takes what fits, and an app
+     * that gives more than that gets the number back (VLC).
+     */
+    private int writeAll(int count, boolean blocking, Copier copier) {
+        if (count <= 0) {
+            return 0;
+        }
+        synchronized (pen) {
+            int done = 0;
+            while (done < count) {
+                int part = Math.min(count - done, frames);
+                ByteBuffer data = buffer();
+                data.clear();
+                copier.copy(data, done, part);
+                int took = writeFrames(data, 0, part, blocking);
+                if (took < 0) {
+                    return done > 0 ? done : took;
+                }
+                done += took;
+                if (took < part) {
+                    break;
+                }
+            }
+            return done;
         }
     }
 
@@ -335,14 +383,9 @@ public final class Track {
         if (t == null) {
             return ERROR_INVALID_OPERATION;
         }
-        synchronized (t) {
-            int count = sizeInBytes / t.bytes;
-            ByteBuffer data = t.buffer();
-            data.clear();
-            data.put(audioData, offsetInBytes, count * t.bytes);
-            int done = t.writeFrames(data, 0, count, blocking);
-            return done < 0 ? done : done * t.bytes;
-        }
+        int done = t.writeAll(sizeInBytes / t.bytes, blocking, (into, from, count) ->
+                into.put(audioData, offsetInBytes + from * t.bytes, count * t.bytes));
+        return done < 0 ? done : done * t.bytes;
     }
 
     public static int native_write_short(Object track, short[] audioData, int offsetInShorts,
@@ -351,14 +394,9 @@ public final class Track {
         if (t == null) {
             return ERROR_INVALID_OPERATION;
         }
-        synchronized (t) {
-            int count = framesOf(sizeInShorts, t.channels);
-            ByteBuffer data = t.buffer();
-            data.clear();
-            data.asShortBuffer().put(audioData, offsetInShorts, count * t.channels);
-            int done = t.writeFrames(data, 0, count, blocking);
-            return done < 0 ? done : done * t.channels;
-        }
+        int done = t.writeAll(sizeInShorts / t.channels, blocking, (into, from, count) ->
+                into.asShortBuffer().put(audioData, offsetInShorts + from * t.channels, count * t.channels));
+        return done < 0 ? done : done * t.channels;
     }
 
     public static int native_write_float(Object track, float[] audioData, int offsetInFloats,
@@ -367,14 +405,9 @@ public final class Track {
         if (t == null) {
             return ERROR_INVALID_OPERATION;
         }
-        synchronized (t) {
-            int count = framesOf(sizeInFloats, t.channels);
-            ByteBuffer data = t.buffer();
-            data.clear();
-            data.asFloatBuffer().put(audioData, offsetInFloats, count * t.channels);
-            int done = t.writeFrames(data, 0, count, blocking);
-            return done < 0 ? done : done * t.channels;
-        }
+        int done = t.writeAll(sizeInFloats / t.channels, blocking, (into, from, count) ->
+                into.asFloatBuffer().put(audioData, offsetInFloats + from * t.channels, count * t.channels));
+        return done < 0 ? done : done * t.channels;
     }
 
     public static int native_write_native_bytes(Object track, ByteBuffer audioData, int offsetInBytes,
@@ -383,9 +416,8 @@ public final class Track {
         if (t == null) {
             return ERROR_INVALID_OPERATION;
         }
-        synchronized (t) {
-            int count = sizeInBytes / t.bytes;
-            int done = t.writeFrames(audioData, offsetInBytes, count, blocking);
+        synchronized (t.pen) {
+            int done = t.writeFrames(audioData, offsetInBytes, sizeInBytes / t.bytes, blocking);
             return done < 0 ? done : done * t.bytes;
         }
     }
@@ -587,7 +619,8 @@ public final class Track {
 
     public static void native_disableDeviceCallback(Object track) {}
 
-    public static int native_applyVolumeShaper(Object track, Object configuration, Object operation) {
+    public static int native_applyVolumeShaper(Object track, VolumeShaper.Configuration configuration,
+            VolumeShaper.Operation operation) {
         return SUCCESS;
     }
 
@@ -631,8 +664,8 @@ public final class Track {
         return 0;
     }
 
-    public static int native_getFlushWrittenFramesFromPositionSupport(Object streamType, int stream,
-            Object channelMasks, Object attributes) {
+    public static int native_getFlushWrittenFramesFromPositionSupport(Object type, int format, int rate,
+            AudioFormat.ChannelMasks channelMasks, AudioAttributes attributes) {
         return 0;
     }
 
@@ -646,8 +679,8 @@ public final class Track {
         return new PersistableBundle();
     }
 
-    public static boolean native_is_direct_output_supported(Object streamType, int stream,
-            Object channelMasks, int rate, int channels, int format) {
+    public static boolean native_is_direct_output_supported(Object type, int format, int rate,
+            Object channelMasks, int content, int usage, int flags) {
         return false;
     }
 

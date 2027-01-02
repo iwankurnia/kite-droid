@@ -5,7 +5,7 @@ prepares for the day Google deletes the build. First it looks at a second place 
 if that is what the owner chooses, M9.2 to M9.4, M10.2 and M13.2 change with it.
 
 ## M9.1a The Android 17 image of Google's SDK
-Status: open (the owner kept D1; the full run on the SDK image is still to be done)
+Status: done (the owner kept D1)
 Needs: M3.8
 Model: Sonnet, then review
 Proof: -
@@ -29,7 +29,7 @@ reading. It is a reading, not legal advice: say so to the owner. Nothing of the 
 **Done when** all tests have run on the image, each difference is explained, and D1 has the comparison and the owner's word.
 
 ## M9.1 The list of files we really need
-Status: open
+Status: done
 Needs: M9.1a
 Model: Sonnet
 Proof: scripts/setup.sh
@@ -49,7 +49,7 @@ Proof: scripts/setup.sh
 **Done when** all tests pass on the reduced tree; its size is in the hand-off (the whole image unpacked is over 2 GB).
 
 ## M9.2 Fetching Android on the user's computer
-Status: open
+Status: done
 Needs: M9.1
 Model: Sonnet, then review
 Proof: -
@@ -73,7 +73,7 @@ Proof: -
 download size and disk use are in MEASUREMENTS.md.
 
 ## M9.3 When Google deletes the build
-Status: open
+Status: done
 Needs: M9.2
 Model: Sonnet, then review
 Proof: -
@@ -93,7 +93,7 @@ Proof: -
 **Done when** a made-up server that has lost the first build gives the second; one that has lost all gives the plain message; `newer_build.py` has been run once against the real server.
 
 ## M9.4 Licences and keeping up
-Status: open
+Status: open (built; waits for: the owner has read NOTICE)
 Needs: M9.3
 Model: Sonnet
 Proof: -

@@ -5,6 +5,7 @@ import contextlib
 import errno
 import fcntl
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2] / name) for name in ("ho
 import boxed
 import test_launch
 from desk import wait_for
-from kitedroid import cli, icons, paths, progress, setup, toolbox
+from kitedroid import cli, fetch, icons, images, paths, progress, setup, toolbox
 from test_launch import APP, HELLO, ROOT, Home, app_ids, box_processes, desk  # noqa: F401
 
 pytestmark = test_launch.pytestmark
@@ -295,3 +296,49 @@ def test_closing_the_window_cancels(desk):  # noqa: F811
         desk.run(["swaymsg", '[app_id="kite-droid.test"]', "kill"])
     assert running.wait(timeout=30) == 0
     assert "cancelled" in desk.log("job")
+
+
+def test_on_the_package_alone_android_is_fetched_and_the_app_opens(tmp_path, desk, monkeypatch):  # noqa: F811
+    """As after installing the package: our own parts and nothing of Android's. The images are the pinned
+    ones, taken from a copy (tests/runtime/test_images.py has the fetching over a network)."""
+    home = Home(tmp_path, desk)
+    ours = home.data / "kite-droid/android"
+    for name in ("system", "apex", "prepared"):
+        (ours / name).unlink()
+    for name, value in (("HOME", tmp_path), ("XDG_DATA_HOME", home.data)):
+        monkeypatch.setenv(name, str(value))
+    monkeypatch.setattr(progress, "_gtk", lambda: None)
+    where = paths.find()
+    assert not (where.android_files / "system").exists()
+    assert images.install(ours, fetch.pins(), lambda _: None, given=ROOT / "cache/downloads")
+    assert where.android_files == ours / "current"
+    home.parts = setup.ensure(where, change=boxed.for_a_container)
+    home.install(HELLO)
+    home.start_helper()
+    home.open_entry(APP)
+    wait_for(lambda: icons.name_of(APP) in app_ids(desk), "the app's window")
+    assert box_processes(desk, APP)
+
+
+def test_hwui_s_functions_are_looked_up_here_and_a_wrong_place_is_refused(desk, installed):  # noqa: F811
+    """Of the build that is here (platform/symbols.py). With a place outside its code, as of another build,
+    the app says so in one line and nothing jumps (frames.c)."""
+    environment = installed.parts.prepared / "environment"
+    written = environment.read_text()
+    looked_up = f"KD_HWUI={setup._platform('symbols').setting(Path('/'))}"
+    assert looked_up in written.splitlines()
+    # The same length: a made file of another size is made again.
+    wrong = re.sub(r"0x[0-9a-f]+", lambda found: "0x" + "f" * (len(found[0]) - 2), looked_up)
+    environment.chmod(0o600)
+    environment.write_text(written.replace(looked_up, wrong))
+    installed.start_helper()
+    assert "did not start" in installed.open_entry(APP, fails=True)
+    # The helper's logs: its environment has folders of its own.
+    logged = Path(desk.programs.environment["XDG_STATE_HOME"])
+
+    def said() -> str:
+        return "".join(one.read_text(errors="replace") for one in logged.rglob("*") if one.is_file())
+
+    wait_for(lambda: "KD_HWUI does not fit this Android's libhwui" in said(), "the refusal")
+    assert "Fatal signal" not in said()
+    assert not box_processes(desk, APP)

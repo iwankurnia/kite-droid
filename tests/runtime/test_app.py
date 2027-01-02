@@ -128,6 +128,7 @@ def test_every_stage_is_logged_in_order(started):
         # prepare: the same for every app
         "stand-in services",
         "sound",
+        "cameras",
         "shared settings block",
         "compatibility rules",
         "graphics",

@@ -92,6 +92,8 @@ of Android". What is open source is free of both (3.5); what is not, or not clea
   narrower than the build server's page; older patches; no commit list; unpacking a disk image must be written.
 - **Fetched from the build server** (present choice): newer, documented to the commit; will be deleted.
 
+**All tests, 2027-01-02:** the whole `kd test` passes on the SDK image as on ours, but for one alarm that rang 1.1 s late instead of within 1 s while every part ran at once; alone it passes.
+
 **Recommendation:** keep D1 as it is. Do not put the SDK image's files in our package. Keep the SDK image as the place to turn to when Google deletes the build (M9.3), asking each person to accept its licence.
 The owner kept D1 on 2027-01-01, before this test; what it found gives no reason to change it.
 

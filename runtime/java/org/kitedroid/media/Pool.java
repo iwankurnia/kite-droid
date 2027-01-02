@@ -1,5 +1,11 @@
 package org.kitedroid.media;
 
+import android.media.AudioFormat;
+import android.media.MediaCodec;
+import android.media.MediaDataSource;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.SoundPool;
 import android.os.ParcelFileDescriptor;
 import java.io.ByteArrayOutputStream;
 import java.io.FileDescriptor;
@@ -7,29 +13,61 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import org.kitedroid.Hidden;
 
 /**
  * SoundPool's native methods: short sounds played through the desktop's PipeWire (docs/sound.md). The sounds
- * are WAV files, read whole when loaded; a sound that is not WAV is not loaded.
+ * are read whole when loaded: WAV as it is, anything else (OGG, MP3) through our decoders, on a thread
+ * of their own.
  */
 public final class Pool {
+    private static final int SAMPLE_LOADED = 1;
+    private static final Hidden.Method<SoundPool, Void> LOADED = Hidden.method(
+            SoundPool.class, "postEventFromNative", int.class, int.class, int.class, Object.class);
     private static final int MAX_SOUND_BYTES = 8 << 20;
     private static final int AHEAD_MS = 250;
+    private static final float SLOWEST = 0.5f;
+    private static final float FASTEST = 2;
+    // What one decoded sound may take, as in Android: longer ones are cut there.
+    private static final int MAX_DECODED_BYTES = 1 << 20;
+    private static final int BAD_SOUND = -1;
+    private static final long DECODE_WAIT_US = 10_000;
+    private static final long DECODE_MOST_MS = 10_000;
+    private static final int LOADER_REST_S = 5;
+    private static final ThreadPoolExecutor LOADER = new ThreadPoolExecutor(1, 1, LOADER_REST_S,
+            TimeUnit.SECONDS, new LinkedBlockingQueue<>(), work -> {
+        Thread thread = new Thread(work, "sound pool loader");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    static {
+        LOADER.allowCoreThreadTimeOut(true);
+    }
 
     private static final Map<Object, Pool> POOLS = new HashMap<>();
     private static int lastSound;
     private static int lastStream;
 
     private final Map<Integer, Sound> sounds = new HashMap<>();
-    private final Map<Integer, Playing> streams = new HashMap<>();
+    // In the order they began.
+    private final Map<Integer, Playing> streams = new LinkedHashMap<>();
+    private int most = 1;
     private boolean muted;
 
     private Pool() {}
 
-    private static synchronized Pool of(Object pool) {
-        return POOLS.computeIfAbsent(pool, key -> new Pool());
+    private static Pool of(Object pool) {
+        synchronized (POOLS) {
+            return POOLS.computeIfAbsent(pool, key -> new Pool());
+        }
     }
 
     private static synchronized int nextSound() {
@@ -55,17 +93,21 @@ public final class Pool {
         volatile boolean paused;
         volatile boolean stopped;
         volatile boolean ended;
+        final int priority;
         int done;
         Thread thread;
 
-        Playing(int id, Sound sound, int loops, float left, float right) {
+        Playing(int id, Sound sound, int priority, int loops, float rate, float left, float right) {
             this.id = id;
             this.sound = sound;
+            this.priority = priority;
             this.loops = loops;
             this.left = left;
             this.right = right;
+            // The desktop's side brings any rate to the speaker's: faster is higher, as Android's is.
+            int faster = Math.round(sound.rate() * Math.max(SLOWEST, Math.min(rate, FASTEST)));
             int frames = Math.max(sound.frames(), sound.rate() * AHEAD_MS / 1000);
-            this.stream = Track.openStream(sound.rate(), sound.channels(), sound.format(), frames);
+            this.stream = Track.openStream(faster, sound.channels(), sound.format(), frames);
             this.buffer = ByteBuffer.allocateDirect(sound.data().length);
             this.buffer.put(sound.data());
             this.buffer.flip();
@@ -114,6 +156,9 @@ public final class Pool {
             Track.stopStream(stream);
             Track.closeStream(stream);
             ended = true;
+            synchronized (Pool.this) {
+                streams.remove(id);
+            }
         }
 
         void pause() {
@@ -147,7 +192,7 @@ public final class Pool {
     }
 
     public static int native_setup(Object pool, int maxStreams, Object attributes, String opPackageName) {
-        of(pool);
+        of(pool).most = Math.max(maxStreams, 1);
         return 0;
     }
 
@@ -174,15 +219,125 @@ public final class Pool {
         if (data == null) {
             return 0;
         }
+        int id = nextSound();
+        LOADER.execute(() -> load(pool, p, id, data));
+        return id;
+    }
+
+    private static void load(Object pool, Pool p, int id, byte[] data) {
         Sound sound = wav(data);
         if (sound == null) {
-            return 0;
+            sound = decoded(data);
         }
-        int id = nextSound();
-        synchronized (p) {
-            p.sounds.put(id, sound);
+        synchronized (POOLS) {
+            if (POOLS.get(pool) != p) {
+                return;
+            }
         }
-        return id;
+        if (sound != null) {
+            synchronized (p) {
+                p.sounds.put(id, sound);
+            }
+        }
+        // A game waits for this before it plays anything.
+        LOADED.call((SoundPool) pool, SAMPLE_LOADED, id, sound != null ? 0 : BAD_SOUND, null);
+    }
+
+    /** A sound in any form our decoders know, or null. */
+    private static Sound decoded(byte[] data) {
+        MediaExtractor file = new MediaExtractor();
+        MediaCodec codec = null;
+        try {
+            file.setDataSource(new Bytes(data));
+            MediaFormat format = null;
+            for (int i = 0; i < file.getTrackCount() && format == null; i++) {
+                MediaFormat one = file.getTrackFormat(i);
+                if (one.getString(MediaFormat.KEY_MIME).startsWith("audio/")) {
+                    format = one;
+                    file.selectTrack(i);
+                }
+            }
+            if (format == null) {
+                return null;
+            }
+            codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
+            codec.configure(format, null, null, 0);
+            codec.start();
+            return decoded(file, codec);
+        } catch (IOException | RuntimeException error) {
+            System.out.println("sound pool: " + error);
+            return null;
+        } finally {
+            if (codec != null) {
+                codec.release();
+            }
+            file.release();
+        }
+    }
+
+    private static Sound decoded(MediaExtractor file, MediaCodec codec) {
+        ByteArrayOutputStream pcm = new ByteArrayOutputStream();
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        long end = System.nanoTime() + DECODE_MOST_MS * 1_000_000;
+        boolean fed = false;
+        while (pcm.size() < MAX_DECODED_BYTES && System.nanoTime() < end) {
+            int in = fed ? -1 : codec.dequeueInputBuffer(0);
+            if (in >= 0) {
+                int size = file.readSampleData(codec.getInputBuffer(in), 0);
+                fed = size < 0;
+                codec.queueInputBuffer(in, 0, Math.max(size, 0), fed ? 0 : file.getSampleTime(),
+                        fed ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+                file.advance();
+            }
+            int out = codec.dequeueOutputBuffer(info, in >= 0 ? 0 : DECODE_WAIT_US);
+            if (out < 0) {
+                continue;
+            }
+            byte[] part = new byte[info.size];
+            codec.getOutputBuffer(out).get(part);
+            pcm.write(part, 0, part.length);
+            codec.releaseOutputBuffer(out, false);
+            if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                break;
+            }
+        }
+        MediaFormat made = codec.getOutputFormat();
+        int channels = made.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+        int format = made.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
+        int bytes = Track.bytesPerFrame(channels, format);
+        int frames = Math.min(pcm.size(), MAX_DECODED_BYTES) / bytes;
+        if (frames <= 0) {
+            return null;
+        }
+        return new Sound(Arrays.copyOf(pcm.toByteArray(), frames * bytes),
+                made.getInteger(MediaFormat.KEY_SAMPLE_RATE), channels, format, bytes, frames);
+    }
+
+    /** A file that was read already. */
+    private static final class Bytes extends MediaDataSource {
+        private final byte[] data;
+
+        Bytes(byte[] data) {
+            this.data = data;
+        }
+
+        @Override
+        public int readAt(long at, byte[] into, int offset, int size) {
+            if (at >= data.length) {
+                return -1;
+            }
+            int took = (int) Math.min(size, data.length - at);
+            System.arraycopy(data, (int) at, into, offset, took);
+            return took;
+        }
+
+        @Override
+        public long getSize() {
+            return data.length;
+        }
+
+        @Override
+        public void close() {}
     }
 
     private static byte[] read(FileDescriptor fd, long offset, long length) {
@@ -288,12 +443,37 @@ public final class Pool {
             return 0;
         }
         int id = nextStream();
-        Playing playing = p.new Playing(id, sound, loop, leftVolume, rightVolume);
         synchronized (p) {
+            if (!p.makeRoom(priority)) {
+                return 0;
+            }
+            Playing playing = p.new Playing(id, sound, priority, loop, rate, leftVolume, rightVolume);
             p.streams.put(id, playing);
+            playing.start();
+            if (playing.ended) {
+                p.streams.remove(id);
+                return 0;
+            }
         }
-        playing.start();
-        return playing.ended ? 0 : id;
+        return id;
+    }
+
+    /** Ends the least important sound, the oldest of them, when as many play as the app asked for at most. */
+    private boolean makeRoom(int priority) {
+        while (streams.size() >= most) {
+            Playing least = null;
+            for (Playing one : streams.values()) {
+                if (least == null || one.priority < least.priority) {
+                    least = one;
+                }
+            }
+            if (least.priority > priority) {
+                return false;
+            }
+            streams.remove(least.id);
+            least.stop();
+        }
+        return true;
     }
 
     public static void _setVolume(Object pool, int streamID, float leftVolume, float rightVolume) {

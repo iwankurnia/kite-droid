@@ -121,6 +121,7 @@ def across(picture: Picture) -> str:
     return said
 
 
+@pytest.mark.quiet
 def test_flash_and_beep_are_under_20_ms_apart(tmp_path: Path) -> None:
     from test_launch import Home
 

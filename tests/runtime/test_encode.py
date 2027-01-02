@@ -532,9 +532,11 @@ def test_android_lists_encoders(lib, java_in_android, tmp_path):
 @pytest.mark.in_android
 @pytest.mark.needs_desktop
 def test_android_records_a_tone_with_mediacodec_and_mediamuxer(lib, java_in_android, tmp_path):
+    # With callbacks too, and it takes both tests.
     out = run_android(java_in_android, tmp_path, "testAToneIsRecorded")
     for name, mime, rate, channels in (
         ("tone-aac.m4a", "audio/mp4a-latm", 48000, 1),
+        ("tone-async.m4a", "audio/mp4a-latm", 48000, 1),
         ("tone-opus.ogg", "audio/opus", 48000, 1),
         ("tone-opus.webm", "audio/opus", 48000, 1),
     ):

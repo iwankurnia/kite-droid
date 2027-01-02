@@ -112,7 +112,9 @@ def sync(path: Path) -> None:
 def sync_tree(folder: Path) -> None:
     for root, _, files in os.walk(folder):
         for name in files:
-            sync(Path(root, name))
+            # A link has nothing of its own to write, and where it leads is not ours to open.
+            if not os.path.islink(os.path.join(root, name)):
+                sync(Path(root, name))
         sync(Path(root))
 
 

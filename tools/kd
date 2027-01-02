@@ -238,7 +238,10 @@ def drawing(root: Path, chip: bool = True) -> dict:
 
 
 def android_folders(root: Path) -> list[str]:
-    android = root / "cache/android"
+    # The files of platform/files.toml alone, once `kd build` has made that tree (M9.1).
+    android = root / "cache/android-used"
+    if not (android / "system").is_dir():
+        android = root / "cache/android"
     # What was unpacked before the web view was taken has no `product`; `kd fetch` makes it anew.
     parts = ["system", "apex", *(["product"] if (android / "product").is_dir() else [])]
     return [word for part in parts for word in ("--volume", f"{android}/{part}:/{part}:ro")]
@@ -489,6 +492,8 @@ def build(arguments: argparse.Namespace) -> int:
         " && python3 tests/apps/build.py"
         # -B: from scratch, like the Java. Android's files are dated 1970: make cannot see that one changed.
         " && make -B -j4 --no-print-directory -C runtime/native"
+        # cache/android-used: what the tests run Android from (M9.1).
+        " && python3 tools/files_used.py tree"
     )
     # The desktop's side is compiled against the oldest glibc we support, and then checked for it.
     desktop = f"gcc --version | head -n 1 > build/tools-bridge.txt && {BUILD_BRIDGE} -B"
@@ -642,12 +647,18 @@ IN_WINDOWS = [f"tests/desk/test_{name}.py" for name in WINDOW_TESTS]
 # Apps' lives wait on the clock for the most part, so they have two containers of their own.
 LIFE = ["tests/desk/test_life.py"]
 UNSEEN = [f"tests/desk/test_{name}.py" for name in ("background", "notifications", "media", "alarm")]
-NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN)]
+# Real apps that play: installed, with sound recorded, so a container of its own.
+PLAYING = ["tests/desk/test_real_media.py"]
+NOT_IN_WINDOWS = [f"--ignore={file}" for file in (*IN_WINDOWS, *LIFE, *UNSEEN, *PLAYING)]
+# The files with tests that measure milliseconds (marker `quiet`): those tests run when every other part has
+# ended, as what runs beside them is in what they measure.
+QUIET = [f"tests/desk/test_{name}.py" for name in ("film", "alarm")]
 
 
 def test(arguments: argparse.Namespace) -> int:
     """`lint` is the style checks, `java` the Java tests, `apps` the ten real apps, another name picks tests,
-    `life-numbers` measures what freezing is to keep (docs/MEASUREMENTS.md), no name runs all."""
+    `life-numbers` measures what freezing is to keep and `day` what an hour costs (`day-short`: four minutes
+    of it; docs/MEASUREMENTS.md), no name runs all."""
     lint = Part("style checks", ["python3", "tools/lint.py"])
     java = Part("Java tests", ["python3", "tools/java_test.py"])
     if alone := {"lint": lint, "java": java}.get(arguments.name):
@@ -672,6 +683,11 @@ def test(arguments: argparse.Namespace) -> int:
         script = "tests/desk/measure_life.py"
         where = "desk-android" if ANDROID_SYSTEM.is_dir() else "desk"
         return at_once([Part("numbers", [*pytest, script, "-s"], where, RENDER_NODE.exists())])[0]
+    if arguments.name in ("day", "day-short"):
+        # An hour of real apps (M7.6), or four minutes of it to see that it works: slots and seconds.
+        length = "60,60" if arguments.name == "day" else "12,20"
+        command = ["env", f"KD_DAY={length}", *pytest, "tests/long/day.py", "-s"]
+        return at_once([Part("a whole day", command, "desk-android", RENDER_NODE.exists())])[0]
     if arguments.name == "distros":
         return try_distros()
     # They take longest, so they have a container to themselves.
@@ -679,7 +695,11 @@ def test(arguments: argparse.Namespace) -> int:
     escapes = "tests/runtime/test_box_escape.py"
     installs = "tests/runtime/test_inspect.py"
     network = "tests/runtime/test_network.py"
-    others = ["tests/runtime", *(f"--ignore={alone}" for alone in (apps, escapes, installs, network))]
+    fetching = "tests/runtime/test_images.py"
+    others = [
+        "tests/runtime",
+        *(f"--ignore={alone}" for alone in (apps, escapes, installs, network, fetching)),
+    ]
     tests = [
         Part(
             "tests",
@@ -704,7 +724,7 @@ def test(arguments: argparse.Namespace) -> int:
         # while. Not one for each: a container more at the same time slows the tests that watch the clock.
         Part(
             "installing and network",
-            [*pytest, installs, network, *pick],
+            [*pytest, installs, network, fetching, *pick],
             "box" if ANDROID_SYSTEM.is_dir() else "build",
             minutes=4,
         ),
@@ -718,7 +738,7 @@ def test(arguments: argparse.Namespace) -> int:
         *(
             Part(
                 f"apps in windows, {queue + 1} of {WINDOW_QUEUES}",
-                [*pytest, *IN_WINDOWS[queue::WINDOW_QUEUES], "-s", *pick],
+                [*pytest, *IN_WINDOWS[queue::WINDOW_QUEUES], "-s", "-m", "not quiet", *pick],
                 # Android in the desktop's image; without Android the tests say why they are skipped.
                 "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
                 RENDER_NODE.exists(),
@@ -729,34 +749,47 @@ def test(arguments: argparse.Namespace) -> int:
         ),
         Part(
             "closed and hidden apps",
-            [*pytest, *LIFE, "-s", *pick],
+            [*pytest, *LIFE, "-s", "-m", "not quiet", *pick],
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
             minutes=2,
         ),
         Part(
             "apps in the background",
-            [*pytest, *UNSEEN, "-s", *pick],
+            [*pytest, *UNSEEN, "-s", "-m", "not quiet", *pick],
             "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
             RENDER_NODE.exists(),
             minutes=2.5,
         ),
+        Part(
+            "real apps playing",
+            [*pytest, *PLAYING, "-s", "-m", "not quiet", *pick],
+            "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
+            RENDER_NODE.exists(),
+            minutes=2,
+        ),
         *([] if arguments.name else [real_apps]),
         Part(
             "desktop tests",
-            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "not needs_gpu", *pick],
+            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "not needs_gpu and not quiet", *pick],
             "desk",
         ),
         Part(
             "graphics chip tests",
-            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "needs_gpu", *pick],
+            [*pytest, "tests/desk", *NOT_IN_WINDOWS, "-m", "needs_gpu and not quiet", *pick],
             "desk",
             RENDER_NODE.exists(),
         ),
         java,
     ]
+    quiet = Part(
+        "timing tests, alone",
+        [*pytest, *QUIET, "-s", "-m", "quiet", *pick],
+        "desk-android" if ANDROID_SYSTEM.is_dir() else "desk",
+        RENDER_NODE.exists(),
+    )
     # All of them run, so that one failure does not hide the next.
-    codes = at_once(tests if arguments.name else [lint, *tests])
+    codes = at_once(tests if arguments.name else [lint, *tests]) + at_once([quiet])
     if arguments.name and set(codes) != {NO_TESTS}:
         # A name usually picks tests from only one of them; that the others have none is no failure.
         codes = [code for code in codes if code != NO_TESTS]

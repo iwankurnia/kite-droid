@@ -70,7 +70,7 @@ Proof: kite_media.c, Codec.java, Codecs.java, Facts.java
 **Done when** made-up films in each format: right pictures (checked by number codes in the film), right count, seeking lands on the right one; 1080p60 H.264 on the chip with none late and under 20 % of one core.
 
 ## M5.4 Reading files and playing them
-Status: done
+Status: done (real apps measured to a tenth of a second only, docs/media.md "With real apps")
 Needs: M5.2, M5.3
 Model: Sonnet, then review
 Proof: Reader.java, Player.java, Media.java
@@ -92,7 +92,7 @@ Proof: Reader.java, Player.java, Media.java
 **Done when** flash and beep films: picture and sound under 20 ms apart in `MediaPlayer`, VLC and Fossify Gallery; Fossify Music plays with title and cover; a local HLS stream plays.
 
 ## M5.5 The native media interfaces
-Status: done
+Status: open (all built; which decoder VLC gets, chip or processor, is not seen in its log)
 Needs: M5.3
 Model: Sonnet, then review
 Proof: Ndk.java, ndk.h

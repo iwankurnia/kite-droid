@@ -168,6 +168,14 @@ static void memory(const char *path) {
     printf("memory %d\n", count);
 }
 
+#define LATER 100000000  // ns
+
+static int64_t now_ns(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+}
+
 // Decodes the film's video track to a window made by AImageReader, and reads the pictures back from it.
 static void surface(const char *path) {
     AImageReader *reader = NULL;
@@ -227,9 +235,23 @@ static void surface(const char *path) {
                 output_done = 1;
                 break;
             }
-            check(AMediaCodec_releaseOutputBuffer(codec, (size_t)out, true) == AMEDIA_OK, "release render");
             AImage *image = NULL;
-            r = AImageReader_acquireNextImage(reader, &image);
+            if (count % 4 == 3) {
+                // With a time it is shown then, and not before (VLC gives pictures half a second early).
+                int64_t due = now_ns() + LATER, seen;
+                check(AMediaCodec_releaseOutputBufferAtTime(codec, (size_t)out, due) == AMEDIA_OK,
+                      "release at a time");
+                while ((r = AImageReader_acquireNextImage(reader, &image)) != AMEDIA_OK &&
+                       now_ns() < due + LATER)
+                    usleep(1000);
+                seen = now_ns();
+                check(seen >= due && seen < due + LATER, "shown %lld ms after its time",
+                      (long long)(seen - due) / 1000000);
+            } else {
+                check(AMediaCodec_releaseOutputBuffer(codec, (size_t)out, true) == AMEDIA_OK,
+                      "release render");
+                r = AImageReader_acquireNextImage(reader, &image);
+            }
             check(r == AMEDIA_OK && image != NULL, "acquire image: %d", r);
             AHardwareBuffer *buffer = NULL;
             check(AImage_getHardwareBuffer(image, &buffer) == AMEDIA_OK && buffer != NULL,

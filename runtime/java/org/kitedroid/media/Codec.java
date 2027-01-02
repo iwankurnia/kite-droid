@@ -7,6 +7,7 @@ import android.media.MediaCrypto;
 import android.media.MediaFormat;
 import android.os.PersistableBundle;
 import android.view.Surface;
+import java.io.ByteArrayOutputStream;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -42,6 +43,8 @@ public final class Codec {
     private static final int CONFIG = 2;
     private static final int TRY = -1;
     private static final int CHANGED = -2;
+    // How often an encoder that waits is asked whether a picture came to its surface.
+    private static final long LOOK_MS = 10;
     /** For tests: what became of each picture. */
     private static boolean tells() {
         return System.getenv("KD_MEDIA_TELL") != null || System.getProperty("kd.player.tell") != null;
@@ -52,6 +55,9 @@ public final class Codec {
 
     private static final Hidden.Method<MediaCodec, Void> POST = Hidden.method(
             MediaCodec.class, "postEventFromNative", int.class, int.class, int.class, Object.class);
+    // What a callback's onError is given; only the platform may make one.
+    private static final Hidden.Constructor<MediaCodec.CodecException> CODEC_ERROR =
+            Hidden.constructor(MediaCodec.CodecException.class, int.class, int.class, String.class);
     private static final Hidden.Constructor<Object> IMAGE_NEW = Hidden.constructor(
             Hidden.type("android.media.MediaCodec$MediaImage"),
             ByteBuffer[].class,
@@ -265,16 +271,7 @@ public final class Codec {
             return csd.get(0);
         }
         if (mime.equals("audio/vorbis")) {
-            // csd-0 is the identification header and the last one the setup header; a comment header between
-            // them is not read. T207: the decoder wants the three laced as Ogg does, the middle one empty.
-            byte[] a = csd.get(0);
-            byte[] b = csd.get(csd.size() - 1);
-            byte[] all = new byte[3 + a.length + b.length];
-            all[0] = 2;
-            all[1] = (byte) a.length;
-            System.arraycopy(a, 0, all, 3, a.length);
-            System.arraycopy(b, 0, all, 3 + a.length, b.length);
-            return all;
+            return vorbis(csd);
         }
         if (mime.equals("audio/flac")) {
             byte[] a = csd.get(0);
@@ -296,6 +293,40 @@ public final class Codec {
             at += b.length;
         }
         return all;
+    }
+
+    /**
+     * The three headers of a Vorbis stream as the decoder takes them: 2, the lengths of the first two, then
+     * all three. An app gives them as csd-0, csd-1 and so on, and as Android's extractor does, without the
+     * comments, which say nothing to a decoder: an empty set stands in (T193).
+     */
+    private static byte[] vorbis(List<byte[]> given) {
+        byte[] who = null;
+        byte[] comments = {3, 'v', 'o', 'r', 'b', 'i', 's', 0, 0, 0, 0, 0, 0, 0, 0, 1};
+        byte[] books = null;
+        for (byte[] header : given) {
+            // Each header begins with which one it is.
+            switch (header.length == 0 ? 0 : header[0]) {
+                case 1 -> who = header;
+                case 3 -> comments = header;
+                case 5 -> books = header;
+                default -> { }
+            }
+        }
+        if (who == null || books == null) {
+            return new byte[0];
+        }
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        all.write(2);
+        for (byte[] header : new byte[][] {who, comments}) {
+            for (int left = header.length; left >= 0; left -= 255) {
+                all.write(Math.min(left, 255));
+            }
+        }
+        for (byte[] header : new byte[][] {who, comments, books}) {
+            all.write(header, 0, header.length);
+        }
+        return all.toByteArray();
     }
 
     private void open() {
@@ -416,6 +447,7 @@ public final class Codec {
             }
             c.inputEnded = true;
             c.enc.end();
+            c.notifyAll();
         }
     }
 
@@ -462,6 +494,14 @@ public final class Codec {
                 }
                 c.encoderFormatSent = false;
                 c.enc.start();
+                if (c.async) {
+                    while (c.inputSurface == null && !c.freeIn.isEmpty()) {
+                        c.post(IN, c.freeIn.poll(), null);
+                    }
+                    c.worker = new Thread(c::encodeLoop, "encoder-" + ++count);
+                    c.worker.setDaemon(true);
+                    c.worker.start();
+                }
                 return;
             }
             if (c.worker == null) {
@@ -535,6 +575,10 @@ public final class Codec {
     public static void native_stop(Object s) {
         Codec c = of(s);
         if (c.encoder) {
+            synchronized (c) {
+                c.running = false;
+                c.notifyAll();
+            }
             return;
         }
         c.close(false);
@@ -561,6 +605,8 @@ public final class Codec {
             inputEnded = false;
             encoderFormatSent = false;
             running = false;
+            worker = null;
+            notifyAll();
             for (int i = 0; i < in.length; i++) {
                 in[i] = null;
             }
@@ -759,7 +805,7 @@ public final class Codec {
         System.out.println("decoder " + name + ": " + error);
         broken = true;
         if (async) {
-            post(ERROR, 0, error);
+            post(ERROR, 0, CODEC_ERROR.call(-1, 0, String.valueOf(error.getMessage())));
         }
         synchronized (this) {
             notifyAll();
@@ -791,7 +837,15 @@ public final class Codec {
                 return;
             }
             if (async) {
-                post(OUT, i, o.format != null ? o.format : null);
+                // Android's handler wants the change of format on its own, then what the buffer holds.
+                if (o.format != null) {
+                    shownFormat = o.format;
+                    o.format = null;
+                    post(FORMAT, 0, new HashMap<>(shownFormat));
+                }
+                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                info.set(0, o.n, o.pts, o.flags);
+                post(OUT, i, info);
             } else {
                 ready.add(i);
                 notifyAll();
@@ -895,14 +949,20 @@ public final class Codec {
                     c.encoderFormatSent = true;
                     return CHANGED;
                 }
-                if (c.ready.isEmpty()) {
-                    c.pollEncoder();
+                long end = us < 0 ? Long.MAX_VALUE : System.nanoTime() + us * 1000;
+                Integer i;
+                while ((i = c.nextPacket()) == null) {
+                    long left = end - System.nanoTime();
+                    if (left <= 0 || !c.running) {
+                        return TRY;
+                    }
+                    try {
+                        c.wait(Math.max(1, Math.min(left / 1_000_000, LOOK_MS)));
+                    } catch (InterruptedException error) {
+                        Thread.currentThread().interrupt();
+                        return TRY;
+                    }
                 }
-                Integer i = c.ready.peek();
-                if (i == null) {
-                    return TRY;
-                }
-                c.ready.poll();
                 Slot o = c.out[i];
                 b.set(0, o.n, o.pts, o.flags);
                 return i;
@@ -921,6 +981,45 @@ public final class Codec {
             c.ready.poll();
             b.set(0, o.n, o.pts, o.flags);
             return i;
+        }
+    }
+
+    /** The next packet of an encoder, or null. */
+    private Integer nextPacket() {
+        if (ready.isEmpty() && waitingOut < out.length) {
+            pollEncoder();
+        }
+        return ready.poll();
+    }
+
+    /** An encoder with callbacks: hands out its packets as they come, until its end. */
+    private void encodeLoop() {
+        try {
+            synchronized (this) {
+                while (running && worker == Thread.currentThread()) {
+                    Integer i = nextPacket();
+                    if (i == null) {
+                        // Pictures come to an input surface without a word to us.
+                        wait(inputSurface != null ? LOOK_MS : 0);
+                        continue;
+                    }
+                    if (!encoderFormatSent) {
+                        encoderFormatSent = true;
+                        post(FORMAT, 0, encodedFormat());
+                    }
+                    Slot o = out[i];
+                    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                    info.set(0, o.n, o.pts, o.flags);
+                    post(OUT, i, info);
+                    if ((o.flags & EOS) != 0) {
+                        return;
+                    }
+                }
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException error) {
+            fail(error);
         }
     }
 
@@ -980,7 +1079,14 @@ public final class Codec {
                 if (r < 0) {
                     throw wrong("the encoder refused a buffer (" + r + ")");
                 }
-                c.freeIn.add(i);
+                if (c.async) {
+                    if (c.running) {
+                        c.post(IN, i, null);
+                    }
+                } else {
+                    c.freeIn.add(i);
+                }
+                c.notifyAll();
                 return;
             }
             if (n > 0) {
@@ -1034,34 +1140,39 @@ public final class Codec {
                 return new HashMap<>(c.asked);
             }
             if (c.encoder) {
-                Map<String, Object> m = new HashMap<>(c.asked);
-                m.put("mime", c.mime);
-                if (c.video) {
-                    m.put("width", c.w);
-                    m.put("height", c.h);
-                } else {
-                    m.put("sample-rate", c.rate);
-                    m.put("channel-count", c.ch);
-                }
-                byte[] extra = c.enc != null ? c.enc.extra() : new byte[0];
-                if (extra.length > 0) {
-                    if (c.mime.equals("video/avc")) {
-                        // SPS and PPS, each with its start code, as Android's encoders give them.
-                        int second = startCodeAt(extra, 4);
-                        if (second > 0) {
-                            m.put("csd-0", ByteBuffer.wrap(extra, 0, second).slice());
-                            m.put("csd-1", ByteBuffer.wrap(extra, second, extra.length - second).slice());
-                        } else {
-                            m.put("csd-0", ByteBuffer.wrap(extra));
-                        }
-                    } else {
-                        m.put("csd-0", ByteBuffer.wrap(extra));
-                    }
-                }
-                return m;
+                return c.encodedFormat();
             }
             return new HashMap<>(c.shownFormat != null ? c.shownFormat : c.asked);
         }
+    }
+
+    /** What an encoder makes, with what a player needs before the first packet. */
+    private Map<String, Object> encodedFormat() {
+        Map<String, Object> m = new HashMap<>(asked);
+        m.put("mime", mime);
+        if (video) {
+            m.put("width", w);
+            m.put("height", h);
+        } else {
+            m.put("sample-rate", rate);
+            m.put("channel-count", ch);
+        }
+        byte[] extra = enc != null ? enc.extra() : new byte[0];
+        if (extra.length > 0) {
+            if (mime.equals("video/avc")) {
+                // SPS and PPS, each with its start code, as Android's encoders give them.
+                int second = startCodeAt(extra, 4);
+                if (second > 0) {
+                    m.put("csd-0", ByteBuffer.wrap(extra, 0, second).slice());
+                    m.put("csd-1", ByteBuffer.wrap(extra, second, extra.length - second).slice());
+                } else {
+                    m.put("csd-0", ByteBuffer.wrap(extra));
+                }
+            } else {
+                m.put("csd-0", ByteBuffer.wrap(extra));
+            }
+        }
+        return m;
     }
 
     private static int startCodeAt(byte[] b, int from) {

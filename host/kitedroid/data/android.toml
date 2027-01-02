@@ -1,0 +1,28 @@
+# The Android that kite-droid fetches: Google's own build, not ours and not in our package (docs/DECISIONS.md,
+# D1). Only what matches these checksums is ever unpacked. `packed` is what is downloaded, `size` what it
+# becomes.
+#
+# One [[build]] for each that has passed all our tests, newest first: setup takes the first that Google still
+# has (docs/updating-android.md; tools/newer_build.py adds one).
+server = "ci.android.com"
+terms = "https://policies.google.com/terms"
+
+[[build]]
+build = "17174557"
+name = "Android 17 (Google's build 17174557)"
+url = """\
+https://ci.android.com/builds/submitted/17174557/aosp_cf_x86_64_only_phone-userdebug/latest/view/\
+aosp_cf_x86_64_only_phone-target_files-17174557.zip"""
+via = "build-page"
+
+[build.system]
+member = "IMAGES/system.img"
+sha256 = "a38f852ed2014de49703bb58f75dc36c323434a010192089a03207e164940a67"
+size = 1_195_532_288
+packed = 826_831_301
+
+[build.product]
+member = "IMAGES/product.img"
+sha256 = "d64c891dad16e556137b36b921242619ac227d52c9cc32bde9672bc2b4656cb2"
+size = 292_982_784
+packed = 244_346_239

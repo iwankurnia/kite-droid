@@ -1,5 +1,8 @@
 package org.kitedroid.media;
 
+import android.media.AudioAttributes;
+import android.media.AudioDeviceAttributes;
+import android.media.AudioFormat;
 import java.util.ArrayList;
 
 /**
@@ -7,6 +10,7 @@ import java.util.ArrayList;
  * There is one output, the desktop's, at 48 kHz and stereo; the volume is 10 of 15.
  */
 public final class SystemAudio {
+    private static final int ERROR = -1;
     private static final int MAX_VOLUME = 15;
     private static final int VOLUME = 10;
     private static int lastSession;
@@ -74,15 +78,15 @@ public final class SystemAudio {
         return VOLUME;
     }
 
-    public static int getVolumeIndexForAttributes(Object self, Object attributes, int device) {
+    public static int getVolumeIndexForAttributes(Object self, AudioAttributes attributes, int device) {
         return VOLUME;
     }
 
-    public static int getMinVolumeIndexForAttributes(Object self, Object attributes) {
+    public static int getMinVolumeIndexForAttributes(Object self, AudioAttributes attributes) {
         return 0;
     }
 
-    public static int getMaxVolumeIndexForAttributes(Object self, Object attributes) {
+    public static int getMaxVolumeIndexForAttributes(Object self, AudioAttributes attributes) {
         return MAX_VOLUME;
     }
 
@@ -142,7 +146,7 @@ public final class SystemAudio {
         return 0;
     }
 
-    public static int getDirectPlaybackSupport(Object self, Object format, Object attributes, int uid) {
+    public static int getDirectPlaybackSupport(Object self, AudioFormat format, AudioAttributes attributes) {
         return 0;
     }
 
@@ -171,13 +175,13 @@ public final class SystemAudio {
         return false;
     }
 
-    public static boolean canBeSpatialized(Object self, Object attributes, Object format,
-            Object[] devices) {
+    public static boolean canBeSpatialized(Object self, AudioAttributes attributes, AudioFormat format,
+            AudioDeviceAttributes[] devices) {
         return false;
     }
 
-    public static boolean setSurroundFormatEnabled(Object self, int format, boolean enabled) {
-        return false;
+    public static int setSurroundFormatEnabled(Object self, int format, boolean enabled) {
+        return ERROR;
     }
 
     public static int checkAudioFlinger(Object self) {

@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LINE_LENGTH = 110
 # Not ours to judge: the proof is never edited; the rest is downloaded, built or kept by tools.
 SKIPPED_AT_TOP = ("proof", "build", "cache", "out", ".worktrees")
+# Written by tools/files_used.py: a line holds one of Android's file names, however long.
+LISTS = ("platform/files.toml", "platform/files.tsv")
 SKIPPED_ANYWHERE = (".git", ".claude", "__pycache__", ".pytest_cache", ".ruff_cache")
 # A path into somebody's home folder gives their name away, and works on one computer only.
 HOME_PATH = re.compile(r"(?<![\w.])/home/[\w.-]+")
@@ -67,7 +69,7 @@ def sources(root: Path) -> Iterator[Source]:
 
 
 def long_lines(source: Source) -> Iterator[str]:
-    if not source.name.endswith(".md"):
+    if not source.name.endswith(".md") and source.name not in LISTS:
         for number, line in source.lines:
             if len(line) > LINE_LENGTH:
                 yield f"{source.name}:{number}: {len(line)} characters, the most is {LINE_LENGTH}"

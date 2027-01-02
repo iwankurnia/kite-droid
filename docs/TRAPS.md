@@ -243,6 +243,21 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T191 `listAudioPorts` must give a generation that is not 0.** Android takes 0 for "never asked" and asks again at once, for
   ever: one thread of every app with a web page then used a whole processor. An answer of "nothing" from a replaced native method is
   not always harmless.
+- **T192 A replaced native method can be put back, or never replaced, without a word.** A class whose static part loads a
+  library of its own (`SoundPool`, `AudioEffect`) registers Android's methods over ours when first used: initialise it
+  before `Replace.install`. And one type of ours that differs from Android's (`Object` for `Parcel`) leaves that method
+  Android's; `tools/native_calls.py` prints every method it answers in another shape than the jar's.
+- **T193 Vorbis starts from three headers** in one layout (2, two lengths, the three). Android's extractor and apps give
+  two, without the comments: an empty comment header stands in.
+- **T194 A `MediaCodec` callback gets the buffer's `BufferInfo`**, and a change of format as a callback of its own. A
+  format passed in the info's place ends the app (`ClassCastException`), and so does an error that is not a
+  `CodecException`.
+- **T195 An app may give `AudioTrack.write` more than fits.** Without waiting it expects a smaller number back, not an exception.
+  And no lock may be held while a write waits: VLC asks for the position from another thread.
+- **T196 A codec is fed on one thread and fetched from on another.** What looks at a free slot, lets the lock go and then fills
+  the slot needs a lock for the whole way, or two pictures land in one slot: VLC then showed 2.0, 2.7, 3.5, 2.8 s in turn.
+- **T197 One refused `RegisterNatives` writes the whole class into the log**, 300 lines and more: eleven wrong types of ours made
+  3,900 lines at each app's start. Write the image's own types (`AudioAttributes`, not `Object`).
 - **T200 A `pw_stream` must be destroyed on the loop's own thread.** From another thread, also with the loop locked, a picture that waits there is
   delivered to what is gone, and the helper ends. Send it there with `pw_loop_invoke`, itself called with the thread loop's lock held.
 - **T201 FFmpeg's `av_frame_ref` copies a frame that has no `buf[0]`.** For a surface of our own on the chip that fails with a bare "Invalid argument".
@@ -259,3 +274,8 @@ Found when the proof was moved from the community build (first Android 17) to Go
   comment header in the middle. Lace the first and the last, the middle one empty; FFmpeg otherwise says "Third header is not the setup header".
 - **T208 `pw-cat --playback --target=<a source>` plays to the speaker instead.** To speak into a made-up microphone start it with `--target=0` and link its
   ports into the node's `input_` ports with `pw-link` (`tests/desk/test_sound_door.py`).
+- **T210 The files under `apex/` come out of the packages in `system/apex`,** which Android never opens at run time and `files.toml` does not list: whoever unpacks on a user's computer (M9.2) needs them once. The virtual machine module cannot be left out whole: its jar is on the boot class path.
+- **T211 A library loaded by name shows in no `DT_NEEDED`** (NDK ones in `public.libraries.txt`, the framework's `*_jni.so`), and a missing font or language shows only as wrong text: `tools/files_used.py` has a rule for each.
+- **T212 `debugfs rdump` writes outside its target** when a folder in the image holds an entry named like `../x`. Images are only ever unpacked inside bubblewrap, and the tree is checked afterwards (`images.py`).
+- **T213 A module's `etc` is not only configuration:** without `com.android.virt/etc`'s flag files every package check ends in `ExceptionInInitializerError`, although nothing starts a virtual machine. Leave files out by name, and run an install after.
+- **T214 The unpacked tree holds absolute links** (`/system/...`), which point at the desktop's own folders outside the box: never follow a link when walking it (`library.sync_tree`). Android's folders also carry modes for its own users (0750, 0751); they are set to 0755.

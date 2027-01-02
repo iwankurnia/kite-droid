@@ -184,3 +184,29 @@ app -> MediaCodec (Java) -> libkd_media.so (bridge/media) -> FFmpeg + dav1d on t
 
 Which H.264, HEVC and AAC decoders may be shipped is a question for the owner before a release: see D16 in
 [DECISIONS.md](DECISIONS.md).
+
+## With real apps
+
+`tests/desk/test_real_media.py` (2027-01-02), sound taken from the silent speaker and pictures from the test screen:
+
+- Shattered Pixel Dungeon's music is heard. Fossify Music plays a made-up song with its title and cover.
+- Fossify Gallery plays the flash film with picture and sound: flashes and beeps about 40 ms apart by pictures
+  of the screen taken in turn, a way of measuring good to a tenth of a second only. The 20 ms of M5.4 is shown
+  for our `MediaPlayer` test, not for real apps.
+- VLC plays the flash film with picture and sound, 13 to 31 ms apart by the same way of measuring. Its log shows
+  Android's surface format, so it decodes through `MediaCodec`, but names no decoder: whether the chip or the
+  processor did the work was not seen.
+- AntennaPod plays a local episode as the desktop's player, and plays on with its window closed.
+
+## What real apps found
+
+Three faults of ours, mended on 2027-01-02:
+
+- **VLC had no sound.** Without waiting, an app may give `AudioTrack` more than there is room for and gets back how much
+  was taken; ours threw `BufferOverflowException` at such a write (T195). A write that waits also held the track's lock, so
+  that pausing and asking for the position waited for it.
+- **VLC's pictures came in the wrong order.** It feeds its decoder on one thread and fetches on another, and both could take
+  the same output slot (T196). `AMediaCodec_releaseOutputBufferAtTime` also threw the time away.
+- **`SoundPool` loaded WAV only, and an encoder with callbacks gave nothing.** Both work now. As in Android one decoded sound is
+  cut at 1 MB, and at most as many play as the app asked for. `SoundPool.setRate` on a sound that plays does nothing; the rate
+  given to `play` counts.

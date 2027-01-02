@@ -24,7 +24,7 @@ app -> AudioTrack / SoundPool / AAudio / OpenSL ES        |
 | `runtime/native/aaudio.c` | `libaaudio.so` for apps in C and C++: builders, streams, data callbacks |
 | `runtime/native/opensl.c` | `libOpenSLES.so`: engine, output mix, audio player with a buffer queue |
 | `runtime/java/org/kitedroid/media/Track.java` | `AudioTrack`'s native methods: both modes, all rates and formats |
-| `runtime/java/org/kitedroid/media/Pool.java` | `SoundPool`: short sounds, WAV files, a stream of its own |
+| `runtime/java/org/kitedroid/media/Pool.java` | `SoundPool`: short sounds, WAV as it is and anything else through our decoders, a stream each |
 | `runtime/java/org/kitedroid/media/Effects.java` | `AudioEffect`: accepted and remembered, they do nothing yet (T31) |
 | `runtime/java/org/kitedroid/media/SystemAudio.java` | `AudioSystem`'s native methods: volume 10 of 15, 48 kHz stereo |
 | `runtime/java/org/kitedroid/services/AudioHandler.java` | the audio service: focus granted, volume, ringer mode (T33) |

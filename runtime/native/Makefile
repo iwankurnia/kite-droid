@@ -72,14 +72,10 @@ $(BUILD)/test/redirect_test: LIBRARIES = $(BUILD)/libkd_redirect.so $(BUILD)/lib
 # Android's drawing: its buffers, its driver and its windows (docs/graphics.md).
 GRAPHICS := buffers.c egl_config.c egl_driver.c frames.c layers.c native_window.c
 ANDROID_LIBRARIES := $(ANDROID)/system/lib64
-$(BUILD)/include/hwui_symbols.h: $(ANDROID_LIBRARIES)/libhwui.so $(REPO)/tools/symbols.py
-	python3 $(REPO)/tools/symbols.py $< $@
-
-HWUI := $(BUILD)/include/hwui_symbols.h
-$(BUILD)/libkd_graphics.so: $(GRAPHICS) graphics.h bridge.h $(HWUI) $(BUILD)/libkd_bridge.so \
+$(BUILD)/libkd_graphics.so: $(GRAPHICS) graphics.h bridge.h $(BUILD)/libkd_bridge.so \
 		include/bionic.h Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -I$(BUILD)/include $(LDFLAGS) -shared -Wl,-soname,$(@F) \
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -Wl,-soname,$(@F) \
 		-Wl,-rpath-link,$(BIONIC):$(ANDROID_LIBRARIES) $(GRAPHICS) $(BUILD)/libkd_bridge.so \
 		$(ANDROID_LIBRARIES)/liblog.so $(LIBC) $(BIONIC)/libdl.so -o $@
 

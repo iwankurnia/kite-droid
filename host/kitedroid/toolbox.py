@@ -41,15 +41,18 @@ class Parts:
     web: Path | None = None
 
     @classmethod
-    def find(cls, folder: Path, prepared: Path | None = None) -> "Parts":
-        """In `folder`; `prepared` is where what was made on this computer lies (setup.py)."""
+    def find(cls, folder: Path, prepared: Path | None = None, files: Path | None = None) -> "Parts":
+        """In `folder`; `prepared` is where what was made on this computer lies (setup.py), and `files` where
+        Android's own folders are if not in `folder` (images.py)."""
+        # As it is now: a newer Android fetched meanwhile does not change this one under an app.
+        files = files.resolve() if files else folder
         parts = cls(
-            folder / "system",
-            folder / "apex",
+            files / "system",
+            files / "apex",
             prepared or folder / "prepared",
             folder / "kite-droid.jar",
             folder / "native",
-            web=folder / "product/app/webview" if (folder / "product/app/webview").is_dir() else None,
+            web=files / "product/app/webview" if (files / "product/app/webview").is_dir() else None,
         )
         for needed in (parts.system, parts.apex, parts.prepared / "environment", parts.jar, parts.libraries):
             if not needed.exists():

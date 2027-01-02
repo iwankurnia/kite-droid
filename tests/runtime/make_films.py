@@ -158,6 +158,21 @@ def make_flash(out: Path):
     (out / "flash.ok").write_text("made\n")
 
 
+def make_long_song(out: Path):
+    """A minute of one tone with a title and a plain magenta cover: what a real player plays in a test."""
+    tone, cover = out / "long.wav", out / "long.png"
+    make_tone(tone, 60.0)
+    picture = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=magenta:s=256x256"]
+    subprocess.run([*picture, "-frames:v", "1", str(cover)], check=True)
+    song = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(tone), "-i", str(cover), "-map", "0:a"]
+    song += ["-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic", "-c:a", "libmp3lame"]
+    song += ["-b:a", "64k", "-id3v2_version", "3", "-metadata", "title=Long Kite Song"]
+    song += ["-metadata", "artist=Kite Test", "-metadata", "album=Long Made Up", str(out / "long.mp3")]
+    subprocess.run(song, check=True)
+    tone.unlink()
+    cover.unlink()
+
+
 def make_containers(out: Path):
     """The same film in the containers Android reads, a local HLS playlist, and songs with tags and covers."""
     cover = out / "cover.png"
@@ -277,8 +292,9 @@ def make_containers(out: Path):
     ):
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *song, *codec, str(out / name)], check=True)
     cover.unlink()
+    make_long_song(out)
     # Goes up when a film is added, so that they are made anew.
-    (out / "films.3").write_text("made\n")
+    (out / "films.4").write_text("made\n")
 
 
 def main():
@@ -289,7 +305,7 @@ def main():
         and (out / "opus.ogg").exists()
         and (out / "flash.ok").exists()
         and (out / "silent.mp4").exists()
-        and (out / "films.3").exists()
+        and (out / "films.4").exists()
     ):
         print(f"films: already in {out}")
         return

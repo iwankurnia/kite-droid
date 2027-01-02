@@ -31,7 +31,7 @@ from .paths import Paths, Problem
 
 PLATFORM = Path(__file__).resolve().parents[2] / "platform"
 # Our own version, as far as what is made depends on it.
-SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py")
+SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py", "symbols.py")
 # The app id of the box the tools run in. It is no app's.
 PREPARER = "kitedroid.prepare"
 LINKERCONFIG = "/apex/com.android.runtime/bin/linkerconfig"
@@ -75,8 +75,13 @@ class _Inputs:
             self.boot, self.image = classpath.classpaths(android, sdk)
             # What an update of Android changes: the build's own words, and its jars and tools.
             sizes = [(one, os.stat(android / one.lstrip("/")).st_size) for one in self.boot]
-            tools = [os.stat(android / one.lstrip("/")).st_size for one in (toolbox.DEX2OAT, LINKERCONFIG)]
+            tools = [
+                os.stat(android / one.lstrip("/")).st_size
+                for one in (toolbox.DEX2OAT, LINKERCONFIG, "/system/lib64/libhwui.so")
+            ]
         except (props.Problem, classpath.Problem, OSError, KeyError) as problem:
+            if not (android / "system").is_dir():
+                raise Problem("Android is not here yet: run `kite-droid setup` to fetch it") from None
             raise Problem(f"Android's files in {android} cannot be read: {problem}") from None
         self.area = props.area
         said = json.dumps([self.settings, self.image, sizes, tools], sort_keys=True)
@@ -104,19 +109,19 @@ def version(where: Paths) -> str:
     carried = where.android / "prepared"
     if (carried / "environment").is_file():
         return carried.resolve().name
-    return _Inputs(where.android).key
+    return _Inputs(where.android_files).key
 
 
 def ready(where: Paths) -> toolbox.Parts | None:
     """Android's parts, or None where something has to be made first. Makes nothing."""
-    android = where.android
+    android, files = where.android, where.android_files
     if (android / "prepared/environment").is_file():
-        return toolbox.Parts.find(android)
-    folder = made(where) / _Inputs(android).key
+        return toolbox.Parts.find(android, files=files)
+    folder = made(where) / _Inputs(files).key
     if not _whole(folder):
         return None
     _tidy(folder.parent, folder.name)
-    return toolbox.Parts.find(android, folder)
+    return toolbox.Parts.find(android, folder, files)
 
 
 def _tidy(folder: Path, current: str) -> None:
@@ -192,10 +197,10 @@ def ensure(
 ) -> toolbox.Parts:
     """Android's parts, made first where they are not there. Cancelled: toolbox.Cancelled, and nothing of it
     stays."""
-    android = where.android
+    android, files = where.android, where.android_files.resolve()
     if (android / "prepared/environment").is_file():
-        return toolbox.Parts.find(android)
-    inputs = _Inputs(android)
+        return toolbox.Parts.find(android, files=files)
+    inputs = _Inputs(files)
     folder = made(where)
     target = folder / inputs.key
     try:
@@ -207,31 +212,36 @@ def ensure(
                 # Before, because the tools say nothing of a full disk, and remove what they had begun.
                 if shutil.disk_usage(folder).free < NEEDED:
                     raise _no_room()
-                _make(inputs, android, folder, target, progress, cancel, change)
+                _make(inputs, (android, files), folder, target, progress, cancel, change)
     except OSError as error:
         if error.errno in (errno.ENOSPC, errno.EDQUOT):
             raise _no_room() from None
         raise Problem(f"Android could not be prepared: {error.strerror or error}") from None
-    return toolbox.Parts.find(android, target)
+    return toolbox.Parts.find(android, target, files)
 
 
 def _no_room() -> Problem:
     return Problem("there is not enough room on the disk to prepare Android (it needs about 100 MB)")
 
 
-def _make(inputs, android: Path, folder: Path, target: Path, progress, cancel, change) -> None:
+def _make(inputs, where: tuple[Path, Path], folder: Path, target: Path, progress, cancel, change) -> None:
     new = folder / f".new-{secrets.token_hex(8)}"
     new.mkdir(mode=0o700)
     try:
         progress(0, len(STEPS), STEPS[0])
         _platform("props").write(new / "properties", inputs.area(inputs.settings))
         exports = {"BOOTCLASSPATH": ":".join(inputs.boot), "DEX2OATBOOTCLASSPATH": ":".join(inputs.image)}
+        symbols = _platform("symbols")
+        try:
+            exports["KD_HWUI"] = symbols.setting(where[1])
+        except symbols.Problem as problem:
+            raise Problem(str(problem)) from None
         lines = "".join(f"{name}={value}\n" for name, value in exports.items())
         (new / "environment").write_text(lines, encoding="utf-8")
         (new / "linkerconfig").mkdir()
         (new / "boot").mkdir()
 
-        parts = toolbox.Parts.find(android, new)
+        parts = toolbox.Parts.find(where[0], new, where[1])
         prepare = _platform("prepare")
 
         progress(1, len(STEPS), STEPS[1])

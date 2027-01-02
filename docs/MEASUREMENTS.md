@@ -284,3 +284,58 @@ frozen by signal), 2027-01-01, one Intel laptop. Nine hidden, eight frozen: Foss
 - **Letting go of file pages was tried and left out.** `MADV_PAGEOUT` on every mapped file that cannot be written gave 488 MB instead of about
   655 (about 21 MB per app), but the next picture after reopening took 47 to 58 ms instead of 1 to 3, and a start after ending 0.8 s instead of 0.4.
   Clean pages are what the kernel takes first, and reads back only if it had to, when memory is really short.
+
+## A whole day in an hour (M7.6, 2027-01-02)
+
+`tools/kd test day`: Notes, Markor, KeePassDX, AntennaPod, Fossify Gallery and Breezy Weather, in the container with the graphics chip. Each
+minute one of them was opened and scrolled, then left hidden or had its window closed, in turn; one sample at the end of each minute, sixty in
+all. Means of the twelve samples at the start and at the end of the last half hour, all six apps and the helper together:
+
+| What | Start of the last half | Its end | Change | Per hour |
+|---|---|---|---|---|
+| processes | 22 | 22 | 0.0 % | 0 |
+| threads | 274 | 274 | 0.0 % | 0.2 |
+| open files | 769 | 769 | 0.0 % | 0.0 |
+| sockets | 62 | 62 | 0.0 % | 0 |
+| size on disk | 212.6 MB | 212.8 MB | +0.1 % | 0.4 MB |
+| memory of their own, resident only | 531 MB | 425 MB | -20 % | -389 MB |
+| memory with their share of the shared (PSS), resident only | 740 MB | 626 MB | -16 % | -417 MB |
+| of which the helper's own | 100 MB | 78 MB | -22 % | -78 MB |
+| processor time a minute | 0.30 s | 0.34 s | +12 % | |
+| wake-ups a minute | 1,309 | 1,334 | +1.9 % | |
+
+- **Memory is not settled by this run.** It counted resident memory alone, on a laptop that was swapping: a fall can be pages put aside, and a
+  slow leak would hide the same way. `day.py` counts swapped memory since; the hour has not been run again.
+- Processor time and wake-ups go up and down with what the minute did. Minutes that ended with a window closed cost about 0.1 s and 530
+  wake-ups, with all six apps frozen; minutes that ended with an app hidden about 1 s and 3,500, with that app not yet frozen.
+- Beside the proof's figures: six real apps were 948 MB (PSS) there, here 815 MB at the sixth minute (before anything had been put aside, as
+  far as can be told). The helper is far larger than the proof's 16 to 20 MB: about 108 MB of its own with six windows. Why is not examined.
+
+**What only a real laptop can tell** (for the owner): the battery's drain with six apps in the background for two hours, against the same two
+hours with none; whether a real desktop says that a window is hidden (sway 1.10 does not, so the run told the helper itself); and what waking
+from sleep costs with the apps there.
+
+## Android's files (M9.1, build 17174557)
+
+| | MB |
+|---|---|
+| Both images as downloaded (`system` 827, `product` 244, packed) | 1,071 |
+| Both images on disk, until unpacked | 1,489 |
+| Unpacked tree, all of it (with 516 MB of module packages) | about 2,200 |
+| The listed files, which is what stays (2,225 files; 2,232 and 1,205 MB before the virtual machines' images went) | 1,163 |
+
+Of the first 1,205 MB: opened in the tests 920 (the web view and the fonts are most of it), module code no test opened 229, framework 29, settings and languages 12, libraries needed or loaded by name 12, the rest under 5.
+Trimming does not shrink the download: Google gives out the two images whole.
+
+## Fetching Android (M9.2)
+
+One real `kite-droid setup --yes` from Google, in a container, on the laptop's connection:
+
+| | |
+|---|---|
+| Downloaded | 1,071 MB |
+| Time, from the command to "Android is ready" (download and unpacking) | 182 s |
+| Most disk in use on the way | 2.92 GB |
+| What stays | 1.17 GB |
+| Room asked for before anything is fetched | 3.2 GB |
+
