@@ -125,7 +125,7 @@ Five copies of one app with a job every quarter of an hour, on a battery and wit
 in a row. Point 2's setting to wake the computer is left out: `WakeSystem=` needs rights that a person's systemd does not have.
 
 ## M7.6 A whole day
-Status: open
+Status: open (run once: counts are flat, memory needs the hour again with swapped memory counted)
 Needs: M7.3, M7.4, M7.5
 Model: Sonnet
 Proof: scripts/cost.sh, scripts/cost.py

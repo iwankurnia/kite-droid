@@ -66,6 +66,8 @@ MEASURES = {
     "processes": False,
     "private MB": False,
     "PSS MB": False,
+    # What the system has put aside: without it, memory that grows and is swapped out looks like none.
+    "swapped MB": False,
     "threads": False,
     "open files": False,
     "sockets": False,
@@ -97,6 +99,13 @@ def open_files(pid: int) -> tuple[int, int]:
     except OSError:
         pass
     return len(found), sum(one.startswith("socket:") for one in found)
+
+
+def swapped(pid: int) -> float:
+    for line in read(f"/proc/{pid}/smaps_rollup").splitlines():
+        if line.startswith("Swap:"):
+            return int(line.split()[1]) / 1024
+    return 0.0
 
 
 def threads(pid: int) -> list[str]:
@@ -144,6 +153,7 @@ def sample(helper: int, folder: Path, before: dict) -> tuple[dict[str, float], d
         "processes": len(pids),
         "private MB": private,
         "PSS MB": pss,
+        "swapped MB": sum(swapped(pid) for pid in pids),
         "threads": sum(len(threads(pid)) for pid in pids),
         "open files": sum(count for count, _ in files),
         "sockets": sum(count for _, count in files),
