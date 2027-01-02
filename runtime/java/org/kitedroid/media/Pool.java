@@ -24,7 +24,8 @@ import org.kitedroid.Hidden;
 
 /**
  * SoundPool's native methods: short sounds played through the desktop's PipeWire (docs/sound.md). The sounds
- * are read whole when loaded: WAV as it is, anything else (OGG, MP3) through our decoders, on a thread of its own.
+ * are read whole when loaded: WAV as it is, anything else (OGG, MP3) through our decoders, on a thread
+ * of their own.
  */
 public final class Pool {
     private static final int SAMPLE_LOADED = 1;

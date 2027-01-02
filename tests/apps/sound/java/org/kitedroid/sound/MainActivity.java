@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
         Log.i(TAG, "done");
     }
 
-    /** As a game: loads a short sound and plays it three times, one after another, when it is told it is ready. */
+    /** As a game: loads a short sound and plays it three times in a row once it is told it is ready. */
     private void pool(String file) {
         SoundPool pool = new SoundPool.Builder().setMaxStreams(2).build();
         CountDownLatch loaded = new CountDownLatch(1);

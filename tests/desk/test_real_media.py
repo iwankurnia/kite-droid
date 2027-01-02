@@ -148,7 +148,8 @@ def flashes_and_beeps(real, play) -> tuple[list[float], list[float]]:
     recorder, stamps, data = record(real.desk)
     play()
     seen: list[tuple[float, str]] = []
-    deadline = time.monotonic() + 40
+    # VLC makes a font cache at its first start: 14 s alone, over 40 s beside the other tests.
+    deadline = time.monotonic() + 100
     white: list[float] = []
     while time.monotonic() < deadline and len(white) < 2:
         kind = beside_the_middle(real)
