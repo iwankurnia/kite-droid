@@ -12,12 +12,14 @@ the main one, which lives as long as any box (`--die-with-parent`, box.start).
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import importlib.util
 import json
 import locale
 import math
 import os
+import resource
 import secrets
 import shutil
 import signal
@@ -132,6 +134,11 @@ ASK_WAIT_MS = 1000
 WITHDRAWN_SECONDS = 2
 # Alarms and jobs that wait for an app to be ready.
 EVENTS_AT_MOST = 200
+# Requests of one app with files (up to 16 each) that are open at once.
+CARRYING_AT_MOST = 4
+# Open files of the helper: each app may have up to 1024 for its pictures (256 buffers of up to four parts),
+# and the usual limit is 1024 for all of them. Without room, the next app to send one would be cut off.
+FILES_AT_MOST = 65536
 # What an app says of its alarms and jobs.
 PLANS = (Alarm, Job, JobDone, Unschedule)
 # How often an app that is being changed is looked at, when something of it is due.
@@ -260,6 +267,8 @@ class App:
         self.greeted = False
         # The numbers of the app's requests that have no answer yet.
         self.unanswered: set[int] = set()
+        # Those among them that came with files, which stay open here until they are copied.
+        self.carrying: set[int] = set()
         self.listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listening.bind(path)
         self.listening.listen(1)
@@ -595,6 +604,7 @@ class App:
         """Every word to the app goes through here."""
         if "id" in message:
             self.unanswered.discard(message["id"])
+            self.carrying.discard(message["id"])
             self.note_busy()
         if self.connection:
             self.connection.send(message, carried)
@@ -619,7 +629,15 @@ class App:
         elif not self.greeted:
             raise BadMessage("something before hello")
         if not isinstance(message, Hello) and (number := getattr(message, "id", None)) is not None:
+            if number in self.unanswered:
+                raise BadMessage("a request with the number of one that is still open")
+            if message.files and len(self.carrying) >= CARRYING_AT_MOST:
+                message.close()
+                self.push({"id": number, "ok": False, "why": "busy", "errno": errno.EBUSY})
+                return
             self.unanswered.add(number)
+            if message.files:
+                self.carrying.add(number)
             self.note_busy()
         if isinstance(message, Hello):
             pass
@@ -1791,6 +1809,7 @@ class Installed(App):
         self.later.clear()
         self.given_back.clear()
         self.unanswered.clear()
+        self.carrying.clear()
         if self.names:
             self.names.close()
             self.names = None
@@ -2491,6 +2510,14 @@ class Request:
         self.link.close()
 
 
+def _room_for_files() -> None:
+    """Programs that we start get the same, as apps have on Android."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    most = FILES_AT_MOST if hard == resource.RLIM_INFINITY else min(FILES_AT_MOST, hard)
+    if soft != resource.RLIM_INFINITY and soft < most:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (most, hard))
+
+
 def _given_socket() -> socket.socket | None:
     """The socket that systemd listens on for us."""
     if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
@@ -2501,6 +2528,7 @@ def _given_socket() -> socket.socket | None:
 
 def serve(change: Callable = lambda words: words, parts: Parts | None = None) -> int:
     """The helper. `change` and `parts` are for the tests, which run in a container."""
+    _room_for_files()
     where = paths.find()
     folder = where.sockets
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)

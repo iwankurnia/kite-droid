@@ -8,7 +8,6 @@ services by any of its addresses. Its options close the way to its loopback. The
 
 import ctypes
 import os
-import select
 import shutil
 import signal
 import socket
@@ -20,6 +19,7 @@ from pathlib import Path
 
 from . import box_inside
 from .paths import Problem
+from .ready import readable
 
 # What the app sees instead of the computer's own name, addresses and router. Private and documentation
 # ranges that no home network is likely to use.
@@ -214,10 +214,10 @@ def start(pid: int, userns: int, folder: Path, **streams) -> Pasta:
         )
         watched = os.pidfd_open(process.pid)
         try:
-            readable, _, _ = select.select([ready, watched], [], [], READY_SECONDS)
+            heard = readable([ready, watched], READY_SECONDS)
         finally:
             os.close(watched)
-        if ready not in readable or not os.read(ready, 32):
+        if ready not in heard or not os.read(ready, 32):
             process.kill()
             process.wait()
             raise Problem(

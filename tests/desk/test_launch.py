@@ -398,7 +398,9 @@ def test_while_the_helper_ends_no_app_starts():
 def test_an_app_whose_window_is_closed_opens_no_other():
     door, questions = mock.Mock(), mock.Mock()
     questions.holds.return_value = (["camera"], [])
-    app = running_app(files=door, permissions=questions, unanswered=set(), busy_told=False, greeted=True)
+    app = running_app(
+        files=door, permissions=questions, unanswered=set(), carrying=set(), busy_told=False, greeted=True
+    )
     said = app.connection.send
     pick = daemon.FileRequest(5, "pick")
     permit = daemon.PermitRequest(6, ("camera",))
@@ -419,6 +421,28 @@ def test_nothing_is_taken_before_hello():
         with pytest.raises(daemon.BadMessage, match="before hello"):
             app._take(early)
     assert not app.shown
+
+
+def test_requests_with_files_are_few_at_once():
+    app = running_app(unanswered=set(), carrying=set(), busy_told=False, greeted=True)
+    app.outward, app.files = mock.Mock(), mock.Mock()
+    asked, rest = [], []
+    for number in range(daemon.CARRYING_AT_MOST + 2):
+        read, write = os.pipe()
+        rest.append(write)
+        asked.append(daemon.messages.OutwardRequest(number, "share", files=(read,)))
+        app._take(asked[-1])
+    refused = [call.args[0] for call in app.connection.send.call_args_list]
+    assert [(one["id"], one["why"]) for one in refused] == [(4, "busy"), (5, "busy")]
+    assert not asked[4].files and not asked[5].files, "closed at once"
+    app.push({"id": 0, "ok": True})
+    assert len(app.carrying) == daemon.CARRYING_AT_MOST - 1
+    with pytest.raises(daemon.BadMessage, match="still open"):
+        app._take(daemon.FileRequest(1, "kept"))
+    for message in asked:
+        message.close()
+    for handle in rest:
+        os.close(handle)
 
 
 def test_an_app_that_stops_after_its_window_was_closed_shows_no_notice():

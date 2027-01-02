@@ -8,16 +8,16 @@ both. bubblewrap makes that mount, as it makes the boxes.
 import errno
 import os
 import re
-import select
 import subprocess
 
 from .. import box
+from ..ready import readable
 
 WAIT_SECONDS = 5
 
 
 def _heard(handle: int) -> bytes:
-    if not select.select([handle], [], [], WAIT_SECONDS)[0]:
+    if not readable([handle], WAIT_SECONDS):
         raise OSError(errno.ETIMEDOUT, "bubblewrap did not answer")
     return os.read(handle, 4096)
 
