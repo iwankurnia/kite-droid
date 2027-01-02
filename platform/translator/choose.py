@@ -26,7 +26,8 @@ ARM64 = System(
     # As Android builds itself: the version is that of "the newest there will ever be".
     "aarch64-linux-android10000",
     ("linux", "bionic", "not_windows", "android", "android64", "android_arm64", "native_bridge"),
-    ("-march=armv8-a", "-mbranch-protection=standard"),
+    # The last one makes weak what Android expects a translator to replace.
+    ("-march=armv8-a", "-mbranch-protection=standard", "-D__ANDROID_NATIVE_BRIDGE__"),
 )
 X86_64 = System(
     "x86_64",

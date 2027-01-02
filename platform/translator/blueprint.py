@@ -283,5 +283,6 @@ def read_tree(root: Path, settings: Settings, skip: Callable[[str], bool]) -> di
             # Two projects may use one name in their own namespaces; the full form always finds the right one.
             if module.name:
                 modules.setdefault(module.name, module)
-                modules[f"//{folder}:{module.name}"] = module
+                # Within a folder, a second one only describes the first to apps' developers (ndk_library).
+                modules.setdefault(f"//{folder}:{module.name}", module)
     return modules

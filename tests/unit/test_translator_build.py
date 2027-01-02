@@ -137,3 +137,14 @@ def test_only_shared_libraries_have_a_version_for_arm64_apps(tmp_path):
     )
     assert "plain.c" in lines
     assert "guest.c" not in lines
+
+
+def test_a_library_wins_over_its_description_for_app_developers(tmp_path):
+    found = modules(
+        tmp_path,
+        """
+        cc_library { name: "libx", srcs: ["x.c"] }
+        ndk_library { name: "libx", symbol_file: "libx.map.txt" }
+        """,
+    )
+    assert found["libx"].kind == found["//.:libx"].kind == "cc_library"
