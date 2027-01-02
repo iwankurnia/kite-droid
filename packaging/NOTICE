@@ -63,9 +63,9 @@ Open questions for the owner (not decided, and not legal advice)
 1. LGPL 2.1, section 6: is naming the upstream archive and our build files enough, or must each release carry
    the FFmpeg archive itself, or a written offer for it? (Carrying the archive beside each release is the
    safest.)
-2. Three libraries of ours are built with something read out of Android's files: addresses of three functions
-   in libhwui.so, the names of libmediandk.so's functions, and the shapes of native methods of Android's
-   classes. Is that "made from Android's files"? Their content is ours; these parts of Android are Apache-2.0.
+2. Two libraries of ours are built with something read out of Android's files: the names of libmediandk.so's
+   functions, and the shapes of native methods of Android's classes. Is that "made from Android's files"?
+   Their content is ours; these parts of Android are Apache-2.0.
 3. platform/files.tsv lists the names, sizes and licences of Google's files. May that list be shipped? (We
    take it to be fact, not Google's content.)
 4. D8 may add small helper classes of its own (BSD-3-Clause) to kite-droid.jar. Must its notice be shipped

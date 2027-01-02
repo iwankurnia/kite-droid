@@ -45,7 +45,6 @@ NOT_HELD = ("build/native/*_fixture.so",)
 # Ours, but built with something read out of Android's files. Whether that is "made from them" in the
 # licences' sense is a question for the owner (packaging/NOTICE); they are named at every run.
 READ_FROM_ANDROID = {
-    "build/native/libkd_graphics.so": "three addresses of functions in libhwui.so (tools/symbols.py)",
     "build/native/libkd_ndk_media.so": "the names of libmediandk.so's functions (tools/ndk_calls.py)",
     "build/native/libkd_redirect.so": "the shapes of native methods of Android's classes (android-all's jar)",
 }

@@ -24,7 +24,7 @@ ROOT = PLATFORM.parent
 BOOT = Path("/data/boot")
 LINKERCONFIG = Path("/linkerconfig")
 # What decides what is made: change one and it is made anew.
-SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py", "files.toml")
+SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py", "files.toml", "symbols.py")
 # Android's libraries, for its tools while no linker configuration exists yet.
 LIBRARIES = "/apex/com.android.runtime/lib64/bionic:/apex/com.android.art/lib64:/system/lib64"
 ENVIRONMENT = {
@@ -106,6 +106,7 @@ def make(into: Path, root: Path = ROOT) -> None:
     import bootclasspath
     import logd
     import props
+    import symbols
 
     files = android(root)
     (into / "boot/x86_64").mkdir(parents=True)
@@ -116,6 +117,10 @@ def make(into: Path, root: Path = ROOT) -> None:
     except (props.Problem, bootclasspath.Problem) as problem:
         raise Problem(str(problem)) from None
     exports = {"BOOTCLASSPATH": ":".join(boot), "DEX2OATBOOTCLASSPATH": ":".join(image)}
+    try:
+        exports["KD_HWUI"] = symbols.setting(files)
+    except symbols.Problem as problem:
+        raise Problem(str(problem)) from None
     lines = "".join(f"{name}={value}\n" for name, value in exports.items())
     (into / "environment").write_text(lines, encoding="utf-8")
     link_configuration(into / "linkerconfig")

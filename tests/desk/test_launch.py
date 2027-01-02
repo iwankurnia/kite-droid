@@ -107,8 +107,8 @@ class Home:
         link = Path(self.desk.programs.environment["XDG_RUNTIME_DIR"], "kite-droid/control.sock")
         wait_for(link.exists, "the helper's socket")
 
-    def open_entry(self, app: str) -> None:
-        """What a menu does with a click."""
+    def open_entry(self, app: str, fails: bool = False) -> str:
+        """What a menu does with a click. Gives what it said."""
         lines = self.menu.entry(app).read_text().splitlines()
         command = shlex.split(next(line for line in lines if line.startswith("Exec="))[5:])
         # A menu puts the files there that it opens, and here there are none.
@@ -121,7 +121,8 @@ class Home:
             timeout=START,
             check=False,
         )
-        assert done.returncode == 0, done.stderr + self.desk.log("helper")
+        assert (done.returncode != 0) == fails, done.stderr + self.desk.log("helper")
+        return done.stderr
 
 
 def app_ids(desk: Desk) -> list[str]:

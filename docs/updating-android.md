@@ -10,10 +10,20 @@ builds, so moving to a newer one is routine, not an emergency, if the steps belo
 - `platform/pins.toml`, `android-dev.*`: the Android that our tests run on. Keep it the same as the first build above.
 - `platform/files.toml`: the files we keep. It is one list for every named build, so each must pass with it.
 
-**A fault to mend before a second build is named:** `libkd_graphics.so` is built with the places of three functions in one
-build's `libhwui.so` (`tools/symbols.py`), and nothing checks them when it runs. A package built for one build would
-jump into the wrong place in another whose library differs. Tests do not show it, as they build the library anew. Until
-the places are read on the user's computer, or checked, name a second build only if all three are the same in it.
+## What of ours depends on the build
+
+HWUI's three unexported functions are looked up in the Android that is there, when its parts are prepared
+(`platform/symbols.py`, handed over as `KD_HWUI`), and our library takes no address outside libhwui's code. No
+address of one build is in what we ship. What stays tied to an Android **version**, and is to be looked at when that
+changes (a newer build of the same version has not changed them so far):
+
+- `frames.c` takes the render thread as the second word of HWUI's `DummyVsyncSource`, unchecked.
+- `buffers.c` stands in for libui's `GraphicBufferAllocator` and `GraphicBufferMapper`: their functions' names and
+  signatures, and the fields of the objects laid over them.
+- `graphics.h`'s window and buffer structures are the platform's published ones.
+- Functions found by their C++ names (`redirect.c`, `sensors.c`, `layers.c`, `symbols.py`): a name that has gone is
+  said, or the stand-in is not used. `libmediandk`'s functions are looked up by name at run time; one that has gone
+  answers nothing.
 
 ## Noticing
 

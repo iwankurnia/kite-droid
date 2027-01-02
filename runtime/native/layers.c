@@ -380,7 +380,12 @@ KD_EXPORT int Java_org_kitedroid_window_Layers_replace(java env, UNUSED void *cl
                                                        void *surface, void *renderer, void *receiver,
                                                        int fd) {
     wake_fd = fd;
-    if (kd_frames_start() != NULL || !find_frame_data(env) || !find_ready(env)) return -1;
+    const char *problem = kd_frames_start();
+    if (problem != NULL) {
+        __android_log_print(6, "kitedroid", "%s", problem);
+        return -1;
+    }
+    if (!find_frame_data(env) || !find_ready(env)) return -1;
     surface_object = JNI(env, JNI_FIELD_ID, void *, void *, const char *, const char *)(
         env, surface, "mNativeObject", "J");
     surface_release = JNI(env, JNI_METHOD_ID, void *, void *, const char *, const char *)(

@@ -31,7 +31,7 @@ from .paths import Paths, Problem
 
 PLATFORM = Path(__file__).resolve().parents[2] / "platform"
 # Our own version, as far as what is made depends on it.
-SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py")
+SOURCES = ("prepare.py", "props.py", "props.toml", "bootclasspath.py", "symbols.py")
 # The app id of the box the tools run in. It is no app's.
 PREPARER = "kitedroid.prepare"
 LINKERCONFIG = "/apex/com.android.runtime/bin/linkerconfig"
@@ -75,7 +75,10 @@ class _Inputs:
             self.boot, self.image = classpath.classpaths(android, sdk)
             # What an update of Android changes: the build's own words, and its jars and tools.
             sizes = [(one, os.stat(android / one.lstrip("/")).st_size) for one in self.boot]
-            tools = [os.stat(android / one.lstrip("/")).st_size for one in (toolbox.DEX2OAT, LINKERCONFIG)]
+            tools = [
+                os.stat(android / one.lstrip("/")).st_size
+                for one in (toolbox.DEX2OAT, LINKERCONFIG, "/system/lib64/libhwui.so")
+            ]
         except (props.Problem, classpath.Problem, OSError, KeyError) as problem:
             if not (android / "system").is_dir():
                 raise Problem("Android is not here yet: run `kite-droid setup` to fetch it") from None
@@ -228,6 +231,11 @@ def _make(inputs, where: tuple[Path, Path], folder: Path, target: Path, progress
         progress(0, len(STEPS), STEPS[0])
         _platform("props").write(new / "properties", inputs.area(inputs.settings))
         exports = {"BOOTCLASSPATH": ":".join(inputs.boot), "DEX2OATBOOTCLASSPATH": ":".join(inputs.image)}
+        symbols = _platform("symbols")
+        try:
+            exports["KD_HWUI"] = symbols.setting(where[1])
+        except symbols.Problem as problem:
+            raise Problem(str(problem)) from None
         lines = "".join(f"{name}={value}\n" for name, value in exports.items())
         (new / "environment").write_text(lines, encoding="utf-8")
         (new / "linkerconfig").mkdir()

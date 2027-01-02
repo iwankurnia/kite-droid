@@ -37,8 +37,8 @@ for library in libkd_crash.so libkd_binder.so libkd_memory.so libkd_window.so li
 done
 
 # shellcheck source=/dev/null
-. "$KD_PREPARED/environment" # BOOTCLASSPATH, DEX2OATBOOTCLASSPATH
-export BOOTCLASSPATH DEX2OATBOOTCLASSPATH
+. "$KD_PREPARED/environment" # BOOTCLASSPATH, DEX2OATBOOTCLASSPATH, KD_HWUI
+export BOOTCLASSPATH DEX2OATBOOTCLASSPATH KD_HWUI
 export ANDROID_ROOT=/system
 export ANDROID_DATA=/data
 export ANDROID_ART_ROOT=/apex/com.android.art
