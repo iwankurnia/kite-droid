@@ -23,9 +23,11 @@
 
 #include "wire.h"
 
-enum { MOST_APPS = 16, MOST_THREADS = 64, MOST_HANDLES = 4096, MOST_WAITING = 2 << 20 };
+enum { MOST_APPS = 16, MOST_THREADS = 64, MOST_HANDLES = 16384, MOST_WAITING = 2 << 20 };
 enum { MOST_COPIED = 8 << 20 };
-enum { MOST_THINGS = 4096, MOST_FILES_WAITING = 256 };  // for each app
+enum { BUCKETS = 4096 };
+// Android itself ends an app that has 25,000 objects of others: garbage collection lets them pile up.
+enum { MOST_THINGS = 16384, MOST_FILES_WAITING = 256 };  // for each app
 
 struct thing;  // an object of an app
 struct app;
@@ -39,11 +41,13 @@ struct call {
 
 struct thing {
     struct app *owner;  // NULL: dead
+    struct app *of;     // whose it was, dead or not
     uint64_t object, cookie;
     uint32_t serial, held;
     uint32_t lent;  // of those, how many its own app says DONE to: no more than that is believed
     int busy;  // a one-way call is being dealt with: the next one waits, as with the real driver
-    struct thing *next;
+    uint32_t handle_in[MOST_APPS];
+    struct thing *next;  // in the same bucket
 };
 
 struct waiting {
@@ -74,14 +78,14 @@ struct app {
     int32_t pid;
     struct thread *threads[MOST_THREADS];
     struct handle *handles;
-    uint32_t handle_count;
+    uint32_t handle_count, perhaps_free;
     struct waiting *first, **last;
     uint64_t bytes_waiting;
     int files_waiting, thing_count;
 };
 
 static struct app apps[MOST_APPS];
-static struct thing *things;
+static struct thing *things[BUCKETS];  // so that one app's many objects cost the others no time
 static int app_count, poller;
 static char **rules;
 static struct { struct thing *thing; uint32_t part, stability; } offered[64];
@@ -147,20 +151,24 @@ static void note(struct app *app, struct message head) {
     pump(app);
 }
 
+static struct thing **bucket(const struct app *app, uint64_t object) {
+    uint64_t mixed = (object ^ (uint64_t)(app - apps) << 56) * 0x9E3779B97F4A7C15;
+    return &things[mixed >> 52];
+}
+
 static void release(struct thing *thing) {
     if (--thing->held) {
         return;
     }
+    struct thing **at = bucket(thing->of, thing->object);
+    while (*at != thing) {
+        at = &(*at)->next;
+    }
+    *at = thing->next;
     if (thing->owner) {
         thing->owner->thing_count--;
         note(thing->owner, (struct message){.kind = FORGOTTEN, .object = thing->object,
                                             .serial = thing->serial});
-    }
-    for (struct thing **at = &things; *at; at = &(*at)->next) {
-        if (*at == thing) {
-            *at = thing->next;
-            break;
-        }
     }
     free(thing);
 }
@@ -225,7 +233,8 @@ static void pump(struct app *app) {
 static struct thing *known(struct app *app, uint32_t handle) {
     struct thing *thing = handle && handle <= app->handle_count ? app->handles[handle - 1].thing : NULL;
     if (!thing && left_out("handles")) {
-        for (thing = things; thing && --handle; thing = thing->next) {
+        for (int i = 0; !thing && i < BUCKETS; i++) {
+            thing = things[i] && !--handle ? things[i] : NULL;
         }
     }
     return thing;
@@ -233,16 +242,15 @@ static struct thing *known(struct app *app, uint32_t handle) {
 
 // The handle under which an app knows a thing; 0: it has too many.
 static uint32_t handle_for(struct app *app, struct thing *thing) {
-    uint32_t empty = 0;
-    for (uint32_t i = 0; i < app->handle_count; i++) {
-        if (app->handles[i].thing == thing) {
-            app->handles[i].given++;
-            return i + 1;
-        }
-        if (!app->handles[i].thing && !empty) {
-            empty = i + 1;
-        }
+    uint32_t *known_as = &thing->handle_in[app - apps];
+    if (*known_as) {
+        app->handles[*known_as - 1].given++;
+        return *known_as;
     }
+    while (app->perhaps_free < app->handle_count && app->handles[app->perhaps_free].thing) {
+        app->perhaps_free++;
+    }
+    uint32_t empty = app->perhaps_free < app->handle_count ? app->perhaps_free + 1 : 0;
     if (!empty) {
         if (app->handle_count == MOST_HANDLES) {
             return 0;
@@ -257,11 +265,12 @@ static uint32_t handle_for(struct app *app, struct thing *thing) {
     app->handles[empty - 1].given++;
     app->handles[empty - 1].watch = 0;
     thing->held++;
+    *known_as = empty;
     return empty;
 }
 
 static struct thing *thing_of(struct app *app, const struct object *object, uint32_t serial) {
-    struct thing *thing = things;
+    struct thing **first = bucket(app, object->value), *thing = *first;
     while (thing && !(thing->owner == app && thing->object == object->value)) {
         thing = thing->next;
     }
@@ -271,8 +280,8 @@ static struct thing *thing_of(struct app *app, const struct object *object, uint
         }
         app->thing_count++;
         thing = calloc(1, sizeof *thing);
-        *thing = (struct thing){.owner = app, .object = object->value, .next = things};
-        things = thing;
+        *thing = (struct thing){.owner = app, .of = app, .object = object->value, .next = *first};
+        *first = thing;
     }
     thing->cookie = object->cookie;
     thing->serial = serial;
@@ -492,7 +501,7 @@ static void close_all(int *files, int count) {
 }
 
 static void pass_call(struct thread *thread, struct message *head, char *rest, int *files, int file_count) {
-    struct thread *caller = head->call_flags & ONE_WAY ? NULL : thread;
+    struct thread *caller = head->call_flags & NO_ANSWER ? NULL : thread;
     struct thing *to = known(thread->app, head->handle);
     if (!to || !to->owner || !to->owner->alive) {
         close_all(files, file_count);
@@ -591,14 +600,16 @@ static void end_app(struct app *app) {
             end_thread(app->threads[i]);
         }
     }
-    for (struct thing **at = &things; *at;) {
-        struct thing *thing = *at;
-        thing->owner = thing->owner == app ? NULL : thing->owner;
-        if (!thing->owner && !thing->held) {
-            *at = thing->next;  // named once, in a call that was refused
-            free(thing);
-        } else {
-            at = &thing->next;
+    for (int i = 0; i < BUCKETS; i++) {
+        for (struct thing **at = &things[i]; *at;) {
+            struct thing *thing = *at;
+            thing->owner = thing->owner == app ? NULL : thing->owner;
+            if (!thing->owner && !thing->held) {
+                *at = thing->next;  // named once, in a call that was refused
+                free(thing);
+            } else {
+                at = &thing->next;
+            }
         }
     }
     for (struct waiting *one = app->first, *next; one; one = next) {
@@ -654,6 +665,8 @@ static void let_go(struct app *app, uint32_t handle, uint32_t given) {
     struct thing *thing = known(app, handle);
     if (thing && app->handles[handle - 1].given == given) {
         app->handles[handle - 1].thing = NULL;
+        app->perhaps_free = handle - 1 < app->perhaps_free ? handle - 1 : app->perhaps_free;
+        thing->handle_in[app - apps] = 0;
         release(thing);
     }
 }
@@ -722,7 +735,7 @@ static int hear(struct thread *thread) {
                 late[late_count].given = head.serial;
                 late[late_count++].app = app;
             } else if (head.kind == DONE) {
-                for (struct thing *thing = things; thing; thing = thing->next) {
+                for (struct thing *thing = *bucket(app, head.object); thing; thing = thing->next) {
                     if (thing->owner == app && thing->object == head.object) {
                         thing->busy = head.code ? 0 : thing->busy;
                         if (thing->lent) {

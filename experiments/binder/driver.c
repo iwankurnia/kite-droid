@@ -65,6 +65,7 @@ struct parcel {
 struct own { uint64_t object, cookie; uint32_t serial; int held; };
 struct used { uint32_t seen, in_parcels, strong, weak; uint64_t watch; int dead, clearing; };
 
+static const uint64_t no_services;  // the answer of handle 0; never freed
 static pthread_mutex_t lock;
 static pthread_key_t threads;
 static int broker = -2, most_loopers = 15, loopers, asked_for;
@@ -240,6 +241,9 @@ static int send_parcel(struct thread *thread, struct message head,
 }
 
 static void free_parcel(struct thread *thread, uint64_t data) {
+    if (data == (uint64_t)&no_services) {
+        return;
+    }
     static const uint64_t nothing;
     if (!data || data == (uint64_t)&nothing) {
         return;
@@ -322,12 +326,12 @@ static void news_is_dealt_with(struct thread *thread, uint64_t cookie) {
 }
 
 static void call(struct thread *thread, const struct binder_transaction_data *data) {
-    static const uint64_t nothing;
     int one_way = data->flags & TF_ONE_WAY;
     uint32_t handle = (uint32_t)data->target;
     if (handle == SERVICE_MANAGER && data->code != OFFER && data->code != FIND) {
         // As in the product: the list of services is there, and empty.
-        struct binder_transaction_data empty = {.buffer = (uint64_t)&nothing, .offsets = (uint64_t)&nothing};
+        struct binder_transaction_data empty = {.buffer = (uint64_t)&no_services,
+                                                .offsets = (uint64_t)&no_services};
         owe(thread, one_way ? BR_TRANSACTION_COMPLETE : BR_REPLY, &empty);
         return;
     }

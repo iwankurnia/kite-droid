@@ -185,7 +185,7 @@ def test_a_guessed_handle_inside_a_parcel(world, left_out, passed):
     here = world(left_out)
     handle = shared(here)
     here.stranger.offer(5, 0x5000)
-    here.friend.say(CALL, OBJECT.pack(HANDLE, 0, handle + 1, 0), [0], handle=handle)
+    here.friend.say(CALL, OBJECT.pack(HANDLE, 0, 2, 0), [0], handle=handle)
     if passed:
         assert here.owner.hear().objects == 1
         here.owner.say(ANSWER)

@@ -33,7 +33,7 @@ enum {
     LAST = 1,  // to the app: no other thread of it waits
     LONG = 2,  // the parcel lies in the first descriptor
 };
-enum { ONE_WAY = 1 };  // binder's own TF_ONE_WAY
+enum { NO_ANSWER = 1 };  // binder's own TF_ONE_WAY
 
 // What handle 0 answers: the broker itself. The parcel begins with the part's number.
 enum { OFFER = 0x4b444f, FIND = 0x4b4446 };
