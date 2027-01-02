@@ -3,7 +3,6 @@
 from dataclasses import replace
 
 import pytest
-
 from policy import App, Part, rules
 
 MINE, OTHERS = frozenset({"aa"}), frozenset({"bb"})
