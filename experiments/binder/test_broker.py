@@ -297,7 +297,8 @@ def test_a_flood_of_files_hurts_nobody_else(world, left_out):
     # Its call goes nowhere, but must be refused and not end its thread.
     here.stranger.line.settimeout(1)
     try:
-        works = here.stranger.ask(one, [0], [null], handle=1).kind == FAILED
+        # Eight, for the flooder's own end gives one or two back.
+        works = here.stranger.ask(one * 8, range(0, 192, 24), [null] * 8, handle=1).kind == FAILED
     except (OSError, EOFError):
         works = False
     os.close(null)
