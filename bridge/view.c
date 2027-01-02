@@ -32,6 +32,8 @@
 #define LOOKS_AWAY_NS 800000000ll
 // The most pictures a second that a shared screen is asked for.
 #define SCREEN_RATE 30
+// The least time between two pictures of a screen: a desktop need not keep to the rate that it was asked for.
+#define SCREEN_INTERVAL_NS (1000000000ll / SCREEN_RATE)
 
 // One way a camera can film.
 struct way {
@@ -66,6 +68,10 @@ struct stream {
     int64_t place_size, whole;
     unsigned taken;  // a bit for each place that the app has
     int64_t returned_ns;
+    // A screen's picture that came too soon after the last one, and the timer that sends it.
+    struct pw_buffer *held;
+    struct spa_source *later;
+    int64_t sent_ns;
     int over;  // it ended by itself: closed outside of its own callback
 };
 
@@ -176,6 +182,8 @@ static void tell_cameras(struct app *app) {
 
 static void close_stream(struct app *app, int at, int error) {
     struct stream *s = app->streams[at];
+    if (s->later) pw_loop_destroy_source(loop, s->later);
+    s->held = NULL;
     if (s->stream) {
         // Destroying it says "unconnected", which is not news here, and would end a whole share of a screen.
         spa_hook_remove(&s->hook);
@@ -255,15 +263,7 @@ static int64_t copy_picture(const struct stream *s, uint8_t *into, const struct 
 
 static int shared_memory(struct stream *s);
 
-static void on_process(void *data) {
-    struct stream *s = data;
-    struct pw_buffer *b = NULL, *next;
-    // Only the newest counts.
-    while ((next = pw_stream_dequeue_buffer(s->stream))) {
-        if (b) pw_stream_queue_buffer(s->stream, b);
-        b = next;
-    }
-    if (!b) return;
+static void send_picture(struct stream *s, struct pw_buffer *b) {
     if (s->ready && !s->over) {
         int place = 0;
         while (place < VIEW_PLACES && s->taken & 1u << place) place++;
@@ -278,6 +278,47 @@ static void on_process(void *data) {
         }
     }
     pw_stream_queue_buffer(s->stream, b);
+}
+
+// The time of a screen's picture that was held back has come.
+static void on_later(void *data, uint64_t expirations) {
+    struct stream *s = data;
+    struct pw_buffer *b = s->held;
+    (void)expirations;
+    if (!b) return;
+    s->held = NULL;
+    s->sent_ns = now_ns();
+    send_picture(s, b);
+}
+
+static void on_process(void *data) {
+    struct stream *s = data;
+    struct pw_buffer *b = NULL, *next;
+    // Only the newest counts.
+    while ((next = pw_stream_dequeue_buffer(s->stream))) {
+        if (b) pw_stream_queue_buffer(s->stream, b);
+        b = next;
+    }
+    if (!b) return;
+    if (s->app->screen) {
+        int64_t wait = s->sent_ns + SCREEN_INTERVAL_NS - now_ns();
+        if (s->held) pw_stream_queue_buffer(s->stream, s->held);
+        s->held = NULL;
+        // Too soon: held until its time, never dropped, as it may be the last for long.
+        if (wait > 0) {
+            struct timespec after = {0, (long)wait};
+            s->held = b;
+            pw_loop_update_timer(loop, s->later, &after, NULL, false);
+            return;
+        }
+        s->sent_ns = now_ns();
+    }
+    send_picture(s, b);
+}
+
+static void on_remove_buffer(void *data, struct pw_buffer *b) {
+    struct stream *s = data;
+    if (s->held == b) s->held = NULL;
 }
 
 static void on_state(void *data, enum pw_stream_state old, enum pw_stream_state state, const char *error) {
@@ -296,7 +337,7 @@ static void on_state(void *data, enum pw_stream_state old, enum pw_stream_state 
     s->app->over |= s->app->screen;
 }
 
-// A screen's size is known only now, and changes when a shared window does: new memory for it, and word of it.
+// A screen's size is known only now, and changes when a shared window does: new memory, and word of it.
 static void screen_sized(struct stream *s, const struct spa_video_info_raw *info) {
     enum view_format format = info->format == SPA_VIDEO_FORMAT_BGRx || info->format == SPA_VIDEO_FORMAT_BGRA
                                   ? VIEW_BGRX
@@ -383,6 +424,7 @@ static const struct pw_stream_events stream_events = {
     .state_changed = on_state,
     .param_changed = on_param,
     .process = on_process,
+    .remove_buffer = on_remove_buffer,
 };
 
 // The way to film that costs least and gives the app what it asked for: the smallest pictures that are
@@ -524,6 +566,14 @@ static int open_stream(struct app *app, const struct view_asked *asked) {
             app->streams[0] = NULL;
             free(s);
             return res;
+        }
+        s->later = pw_loop_add_timer(loop, on_later, s);
+        if (!s->later) {
+            spa_hook_remove(&s->hook);
+            pw_stream_destroy(s->stream);
+            app->streams[0] = NULL;
+            free(s);
+            return -ENOMEM;
         }
         // TOLD_OPEN follows when the size is known.
         tell_helper(app);

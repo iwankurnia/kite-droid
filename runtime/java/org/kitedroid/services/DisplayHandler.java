@@ -53,7 +53,7 @@ final class DisplayHandler extends Handler {
     /** Only a share of the screen gets a display of its own. */
     synchronized int createVirtualDisplay(VirtualDisplayConfig config, IVirtualDisplayCallback callback,
             IMediaProjection projection, String packageName) {
-        ProjectionHandler held = projections.of(projection);
+        Projection held = projections.of(projection);
         if (held == null) {
             throw new SecurityException("only a share of the screen gets a display of its own");
         }

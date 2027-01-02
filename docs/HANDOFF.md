@@ -4,7 +4,7 @@
 
 ## State (2027-01-02)
 
-**M0 to M6.3, M6.5, M7.1 to M7.5 and M9 are built.** Camera: [camera.md](camera.md); microphone: [sound.md](sound.md); **M6.4 can begin**, the same way. Sound and films (M5) were tried with real apps: a game, Fossify Music, Gallery and AntennaPod play ([media.md](media.md)). M8 (memory) is skipped for now on the owner's word; M11 is next. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
+**M0 to M6.3, M6.5, M7.1 to M7.5 and M9 are built.** Camera: [camera.md](camera.md); microphone: [sound.md](sound.md); **M6.4 is built** ([screen.md](screen.md)) but not closed: see its Status line. Sound and films (M5) were tried with real apps: a game, Fossify Music, Gallery and AntennaPod play ([media.md](media.md)). M8 (memory) is skipped for now on the owner's word; M11 is next. The proof's source is in `proof/` (`proof/README.md` says how to rebuild it).
 
 **M9.1a** (Google's SDK image) is done: all tests pass on it, and the owner kept D1 ([DECISIONS.md](DECISIONS.md)). Next is **M9.1**.
 
@@ -43,7 +43,7 @@
 
 - A tap in the moment when an app is made anew for its window's size, just after its start, gets lost (`Asker.touch` in `test_media_store.py`).
 - No location, Bluetooth or accelerometer for apps. Organic Maps was seen only as far as its offline "download the map" screen.
-- **No screen sharing** (M6.4).
+- **Screen sharing** (M6.4) has no test with ScreenStream or with a real desktop's portal other than wlroots'.
 - **Microphone:** only a made-up one was recorded from; echo cancelling and a real desktop's sign were not seen. No OpenSL ES recorder.
 - **Cameras:** only made-up ones were tried, never a real one, one with chip buffers, or another maker's chip. No focus or light controls, no flash, no sound in films, no NDK camera. An app that insists on a back camera may refuse. The preview's cost is just under its limit, and over 15 % of a core at the processor's lowest clock ([MEASUREMENTS.md](MEASUREMENTS.md)).
 - Notifications were never shown by a real desktop's service: only a made-up one.

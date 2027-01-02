@@ -192,7 +192,7 @@ class CameraRequest(Message):
 
 @dataclass
 class ScreenRequest(Message):
-    """The app wants to share the screen (docs/screen.md): "start" asks the person and gives the socket, "show"
+    """The app wants to share the screen (docs/screen.md): "start" asks the person for the socket, "show"
     says that pictures are to come now."""
 
     id: int

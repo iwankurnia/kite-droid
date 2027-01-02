@@ -77,7 +77,7 @@ class Screen:
         return True
 
     def look(self) -> None:
-        """Something that counts may have changed: a share that may not go on ends, and is not taken up again."""
+        """Something that counts may have changed: a share that may not go on ends for good."""
         if (self.handle or self.reply) and not self.may():
             self.stop()
 

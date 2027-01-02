@@ -79,8 +79,8 @@ from .connection import READ_LAST, Connection, Descriptor
 from .desktop_entry import Menu
 from .door import camera, media, opening
 from .door.camera import Camera
-from .door.screen import Screen
 from .door.files import OWN, Chooser, Files, Pick
+from .door.screen import Screen
 from .door.sound import Sound
 from .door.store import Store
 from .door.trash import Wastebasket
@@ -239,7 +239,7 @@ def _pressed(message: dict) -> bool:
 class App:
     """One app's socket, connection and window."""
 
-    # Closed by the person; frozen; has a service for the microphone, or for sharing the screen. Of an app that
+    # Closed by the person; frozen; has a service for the microphone or the screen. Of an app that
     # is not installed only the last changes, if ever.
     away = frozen = mic_claim = screen_claim = False
 
@@ -556,9 +556,7 @@ class App:
 
     def _may_share(self) -> bool:
         """A frozen app gets no picture, and one whose window is closed only as for the microphone."""
-        if self.frozen or (self.away and not (self.screen_claim and self._may_background())):
-            return False
-        return True
+        return not (self.frozen or (self.away and not (self.screen_claim and self._may_background())))
 
     def _ask_screen(self, said: Callable[[bool], None]) -> Callable[[], None]:
         """Ours, by the app's name, before the desktop's: some of those ask nothing (T27). Never kept."""
@@ -575,7 +573,7 @@ class App:
                 f"Let {label} see your screen?",
                 "It sees everything on what you pick next, also other windows and notifications, "
                 "until you or the app stop it.",
-                [("Don\u2019t share", lambda: answer(False)), ("Share", lambda: answer(True))],
+                [("Don\u2019t share", lambda: answer(False)), ("Share screen", lambda: answer(True))],
                 lambda: answer(False),
                 focus="Don\u2019t share",
                 wait=ASK_WAIT_MS,

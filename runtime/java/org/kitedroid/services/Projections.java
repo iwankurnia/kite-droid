@@ -23,7 +23,7 @@ final class Projections {
     private final BooleanSupplier service;
     private final Function<org.kitedroid.services.Handler, IInterface> object;
     /** By the binder that the app holds. */
-    private final Map<IBinder, ProjectionHandler> made = new ConcurrentHashMap<>();
+    private final Map<IBinder, Projection> made = new ConcurrentHashMap<>();
 
     /** {@code service}: whether a foreground service for sharing the screen runs. */
     Projections(BooleanSupplier service, Function<org.kitedroid.services.Handler, IInterface> object) {
@@ -45,8 +45,8 @@ final class Projections {
     }
 
     private Intent handedOut(Share share) {
-        ProjectionHandler projection = new ProjectionHandler(share, service);
-        IBinder binder = object.apply(projection).asBinder();
+        Projection projection = new Projection(share, service);
+        IBinder binder = object.apply(new ProjectionHandler(projection)).asBinder();
         made.put(binder, projection);
         Bundle extras = new Bundle();
         extras.putBinder(EXTRA, binder);
@@ -54,7 +54,7 @@ final class Projections {
     }
 
     /** Null for what is not a share of ours, or one that is over. */
-    ProjectionHandler of(IMediaProjection projection) {
+    Projection of(IMediaProjection projection) {
         return projection == null ? null : made.get(projection.asBinder());
     }
 

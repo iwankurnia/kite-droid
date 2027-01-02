@@ -140,8 +140,17 @@ class Cast:
             flags = Gio.DBusCallFlags.NONE
             kind = GLib.VariantType("(h)")
             self.portal.bus.call_with_unix_fd_list(
-                NAME, PATH, SCREEN_CAST, "OpenPipeWireRemote", params, kind, flags,
-                CALL_SECONDS * 1000, None, None, opened,
+                NAME,
+                PATH,
+                SCREEN_CAST,
+                "OpenPipeWireRemote",
+                params,
+                kind,
+                flags,
+                CALL_SECONDS * 1000,
+                None,
+                None,
+                opened,
             )
 
         def opened(bus: Gio.DBusConnection, result: Gio.AsyncResult) -> None:

@@ -18,7 +18,8 @@ kind, as on Android: until then the helper refuses every stream.
 
 A window of ours says "X is sharing your screen", with "Stop". There is one share for each app at a time, with
 one virtual display. Pictures are drawn into the display's surface whole, with black where the shapes differ.
-The portal is asked for pictures only when something changes, at most 30 a second. Nothing runs when nobody
+The portal is asked for pictures only when something changes, at most 30 a second; a desktop that sends them faster is held to that by the
+helper, and the last change is never dropped. Nothing runs when nobody
 shares.
 
 ## The ends

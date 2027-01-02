@@ -15,6 +15,7 @@ import android.media.projection.MediaProjectionManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import java.nio.ByteBuffer;
 
 /** The service that Android wants for a share: it reads the pictures and says what is in them. */
@@ -46,7 +47,7 @@ public class Sharing extends Service {
         projection.registerCallback(new MediaProjection.Callback() {
             @Override
             public void onStop() {
-                MainActivity.say("stopped");
+                MainActivity.say("stopped " + SystemClock.uptimeMillis());
             }
         }, main);
         ImageReader reader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 3);
@@ -56,11 +57,14 @@ public class Sharing extends Service {
         MainActivity.say("started");
         String plan = intent.getStringExtra("plan");
         if (plan.equals("stop")) {
-            main.postDelayed(projection::stop, THEN_MS);
+            main.postDelayed(() -> {
+                MainActivity.say("ending " + SystemClock.uptimeMillis());
+                projection.stop();
+            }, THEN_MS);
         } else if (plan.equals("end service")) {
             main.postDelayed(() -> {
+                MainActivity.say("ending " + SystemClock.uptimeMillis());
                 stopForeground(STOP_FOREGROUND_REMOVE);
-                MainActivity.say("service ended");
             }, THEN_MS);
         }
         return START_NOT_STICKY;
@@ -74,13 +78,14 @@ public class Sharing extends Service {
             pictures++;
             Image.Plane plane = image.getPlanes()[0];
             MainActivity.say("picture " + pictures + " corner " + colour(plane, 2, 2) + " middle "
-                    + colour(plane, WIDTH / 2, HEIGHT / 2));
+                    + colour(plane, WIDTH / 2, HEIGHT / 2) + " at " + SystemClock.uptimeMillis());
         }
     }
 
     private static String colour(Image.Plane plane, int x, int y) {
         ByteBuffer pixels = plane.getBuffer();
         int at = y * plane.getRowStride() + x * plane.getPixelStride();
-        return (pixels.get(at) & 0xff) + "," + (pixels.get(at + 1) & 0xff) + "," + (pixels.get(at + 2) & 0xff);
+        return (pixels.get(at) & 0xff) + "," + (pixels.get(at + 1) & 0xff) + ","
+                + (pixels.get(at + 2) & 0xff);
     }
 }

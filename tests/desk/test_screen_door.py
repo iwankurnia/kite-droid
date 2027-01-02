@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,13 +32,13 @@ from test_camera_door import (  # noqa: F401
     PICTURE,
     PLACES,
     RETURN,
-    desk,
     pytestmark,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "host"))
 from kitedroid import portal
+from kitedroid.daemon import App
 from kitedroid.door.screen import Screen
 
 VIEW = ROOT / "build/bridge/libkd_view.so"
@@ -249,6 +250,13 @@ class Sharing:
 
 
 @pytest.fixture
+def desk(monkeypatch):
+    with Desk() as one:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(one.folder / "run"))
+        yield one
+
+
+@pytest.fixture
 def made(desk, tmp_path):
     screen = MadeUpCamera(desk, WAYS, name="made-up-screen")
     fake = FakePortal(tmp_path, node_called(desk, "made-up-screen"))
@@ -327,7 +335,7 @@ def test_each_share_is_asked_about_anew(desk, made):
 @pytest.mark.parametrize("how", ["we are refused", "the desktop is refused", "the window is closed", "ends"])
 def test_no_yes_means_no_picture(desk, made, how):
     screen, fake = made
-    sharing = Sharing(fake.address, yes=False if how == "we are refused" else True)
+    sharing = Sharing(fake.address, yes=how != "we are refused")
     if how == "the desktop is refused":
         fake.answer = 1
     if how == "the window is closed":
@@ -367,6 +375,26 @@ def test_an_app_that_lies_gets_one_picture_and_not_the_others(desk, made):
     sharing.close()
 
 
+def test_no_more_than_30_pictures_a_second(desk, tmp_path):
+    """A desktop need not keep to the rate that it was asked for; the helper does."""
+    screen = MadeUpCamera(desk, (("bgrx", 640, 480, 60),), name="fast-screen")
+    fake = FakePortal(tmp_path, node_called(desk, "fast-screen"))
+    sharing = Sharing(fake.address)
+    sharing.start()
+    sharing.watch()
+    sharing.wait(PICTURE)
+    count, started = 0, time.monotonic()
+    while time.monotonic() - started < 2:
+        picture = sharing.wait(PICTURE)
+        sharing.say(RETURN, 1, picture["place"], 0, 0, 0)
+        count += 1
+    assert 40 <= count <= 62, count
+    sharing.close()
+    screen.unplug()
+    fake.close()
+
+
+@pytest.mark.needs_gpu
 @pytest.mark.skipif(not RENDER_NODE.exists(), reason="wlroots' portal hands out no software-drawn screen")
 def test_through_the_desktops_own_portal(monkeypatch):
     """xdg-desktop-portal with wlroots' part, told to ask nothing: a test cannot click in its chooser."""
@@ -404,3 +432,31 @@ def _through_the_portal(desk: Desk) -> None:
     sharing.stop()
     sharing.ended()
     sharing.close()
+
+
+def test_a_frozen_or_unseen_app_or_one_without_its_service_gets_nothing():
+    """The helper's own rules for an app's share (daemon.App), asked of a stand-in for the app."""
+    stops: list[int] = []
+    replies: list[dict] = []
+    app = SimpleNamespace(frozen=False, away=False, screen_claim=False, _may_background=lambda: True)
+    assert App._may_share(app)
+    app.frozen = True
+    assert not App._may_share(app)
+    app.frozen, app.away = False, True
+    assert not App._may_share(app)
+    app.screen_claim = True
+    assert App._may_share(app)
+    app._may_background = lambda: False
+    assert not App._may_share(app)
+
+    # Pictures may be asked for only while the service runs, whatever the door would allow.
+    app.screen = SimpleNamespace(show=lambda: True, stop=lambda: stops.append(1))
+    app._reply = lambda answer, file: replies.append(answer)
+    app.screen_claim = False
+    App._screen_request(app, SimpleNamespace(id=1, do="show"))
+    assert replies[-1]["ok"] is False
+    App._screen_service(app, True)
+    App._screen_request(app, SimpleNamespace(id=2, do="show"))
+    assert replies[-1]["ok"] is True and stops == []
+    App._screen_service(app, False)
+    assert stops == [1]
