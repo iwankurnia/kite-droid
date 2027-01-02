@@ -249,8 +249,8 @@ def test_an_app_plays_a_tone_through_the_desktop(tmp_path: Path) -> None:
         assert gap < 5, f"{gap:.1f} ms of silence in the middle"
 
 
-@pytest.mark.parametrize("mode", ["aaudio", "opensl"])
-def test_an_app_plays_a_tone_through_aaudio_and_opensl(tmp_path: Path, mode: str) -> None:
+@pytest.mark.parametrize("mode", ["aaudio", "opensl", "pool vorbis.ogg", "pool mp3.mp3"])
+def test_an_app_plays_a_tone_through_aaudio_opensl_and_soundpool(tmp_path: Path, mode: str) -> None:
     from test_launch import Home
 
     if not APP_APK.exists():
@@ -265,6 +265,11 @@ def test_an_app_plays_a_tone_through_aaudio_and_opensl(tmp_path: Path, mode: str
         own = home.library.folder(SOUND_APP) / "data/user"
         own.mkdir(parents=True, exist_ok=True)
         (own / "mode").write_text(mode)
+        mode, _, file = mode.partition(" ")
+        if file:
+            if not (ROOT / "build/films" / file).exists():
+                pytest.skip("the films are not made")
+            shutil.copy2(ROOT / "build/films" / file, own / file)
         home.start_helper()
         heard = desk.folder / f"{mode}.wav"
         recorder = record(desk, heard)
@@ -285,6 +290,12 @@ def test_an_app_plays_a_tone_through_aaudio_and_opensl(tmp_path: Path, mode: str
         said = log.read_text(errors="replace")
         samples = samples_of(heard.read_bytes())
         frequency, gap = pitch_and_gaps(samples, RECORD_RATE)
+        if file:
+            # Within one play: the quiet ends of an MP3 have crossings of their own.
+            begun = next((i for i, v in enumerate(samples) if abs(v) > 1000), 0) // 2 * 2
+            frequency, _ = pitch_and_gaps(samples[begun : begun + RECORD_RATE], RECORD_RATE)
         assert f"{mode} " in said, said
         assert abs(frequency - TONE) < 5, f"{mode}: heard {frequency:.1f} Hz\napp log:\n{said}"
-        assert gap < 5, f"{mode}: {gap:.1f} ms of silence in the middle"
+        # An MP3 has a little silence at both ends, and the sound plays three times.
+        assert gap < (60 if file else 5), f"{mode}: {gap:.1f} ms of silence in the middle"
+        assert len(samples) / 2 / RECORD_RATE > 2, said

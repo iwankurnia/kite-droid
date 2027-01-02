@@ -252,6 +252,12 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T194 A `MediaCodec` callback gets the buffer's `BufferInfo`**, and a change of format as a callback of its own. A
   format passed in the info's place ends the app (`ClassCastException`), and so does an error that is not a
   `CodecException`.
+- **T195 An app may give `AudioTrack.write` more than fits.** Without waiting it expects a smaller number back, not an exception.
+  And no lock may be held while a write waits: VLC asks for the position from another thread.
+- **T196 A codec is fed on one thread and fetched from on another.** What looks at a free slot, lets the lock go and then fills
+  the slot needs a lock for the whole way, or two pictures land in one slot: VLC then showed 2.0, 2.7, 3.5, 2.8 s in turn.
+- **T197 One refused `RegisterNatives` writes the whole class into the log**, 300 lines and more: eleven wrong types of ours made
+  3,900 lines at each app's start. Write the image's own types (`AudioAttributes`, not `Object`).
 - **T200 A `pw_stream` must be destroyed on the loop's own thread.** From another thread, also with the loop locked, a picture that waits there is
   delivered to what is gone, and the helper ends. Send it there with `pw_loop_invoke`, itself called with the thread loop's lock held.
 - **T201 FFmpeg's `av_frame_ref` copies a frame that has no `buf[0]`.** For a surface of our own on the chip that fails with a bare "Invalid argument".

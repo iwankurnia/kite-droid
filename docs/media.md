@@ -194,18 +194,20 @@ Which H.264, HEVC and AAC decoders may be shipped is a question for the owner be
 - Fossify Gallery plays the flash film with picture and sound: flashes and beeps about 40 ms apart by pictures
   of the screen taken in turn, a way of measuring good to a tenth of a second only. The 20 ms of M5.4 is shown
   for our `MediaPlayer` test, not for real apps.
-- VLC shows the film's flashes. Its log shows Android's surface format, so it decodes through `MediaCodec`, but
-  names no decoder: whether the chip or the processor did the work was not seen.
+- VLC plays the flash film with picture and sound, 13 to 31 ms apart by the same way of measuring. Its log shows
+  Android's surface format, so it decodes through `MediaCodec`, but names no decoder: whether the chip or the
+  processor did the work was not seen.
 - AntennaPod plays a local episode as the desktop's player, and plays on with its window closed.
 
-## Known faults
+## What real apps found
 
-Found with real apps (`tests/desk/test_real_media.py`, 2027-01-02).
+Three faults of ours, mended on 2027-01-02:
 
-- **VLC plays a film without sound.** It writes the first quarter second (all our `AudioTrack` has room for) and then no
-  more, though the position goes on to the end of what was written; its log repeats `timing screwed, reset positions`.
-  Neither the effect fix (T192) nor giving no timestamp before anything is heard changed it. The picture plays, its
-  clock unsteady. The test marks this as expected to fail, and passes by itself once sound comes.
-- **An encoder used with callbacks gives nothing.** `MediaCodec.setCallback` on an encoder tells of no input buffer and
-  never fetches a packet: only the asking calls (`dequeueInputBuffer`, `dequeueOutputBuffer`) work.
-- `SoundPool` loads WAV files only. Games often ship OGG or MP3, which stay silent.
+- **VLC had no sound.** Without waiting, an app may give `AudioTrack` more than there is room for and gets back how much
+  was taken; ours threw `BufferOverflowException` at such a write (T195). A write that waits also held the track's lock, so
+  that pausing and asking for the position waited for it.
+- **VLC's pictures came in the wrong order.** It feeds its decoder on one thread and fetches on another, and both could take
+  the same output slot (T196). `AMediaCodec_releaseOutputBufferAtTime` also threw the time away.
+- **`SoundPool` loaded WAV only, and an encoder with callbacks gave nothing.** Both work now. As in Android one decoded sound is
+  cut at 1 MB, and at most as many play as the app asked for. `SoundPool.setRate` on a sound that plays does nothing; the rate
+  given to `play` counts.

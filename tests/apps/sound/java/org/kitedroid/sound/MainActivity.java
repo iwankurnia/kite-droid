@@ -7,6 +7,7 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTimestamp;
 import android.media.AudioTrack;
+import android.media.SoundPool;
 import android.os.Bundle;
 import android.util.Log;
 import android.widget.TextView;
@@ -14,6 +15,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Plays a 440 Hz tone: through AudioTrack for ten seconds (the default), or through AAudio or OpenSL ES for
@@ -57,6 +60,10 @@ public class MainActivity extends Activity {
                     : Native.openslTone(RATE, (int) TONE, SHORT_SECONDS);
             Log.i(TAG, mode + " " + frames);
             Log.i(TAG, "done");
+            return;
+        }
+        if (mode.startsWith("pool ")) {
+            pool(HOME.resolve(mode.substring(5)).toString());
             return;
         }
         AudioManager manager = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -118,6 +125,26 @@ public class MainActivity extends Activity {
         }
         track.release();
         manager.abandonAudioFocusRequest(request);
+        Log.i(TAG, "done");
+    }
+
+    /** As a game: loads a short sound and plays it three times, one after another, when it is told it is ready. */
+    private void pool(String file) {
+        SoundPool pool = new SoundPool.Builder().setMaxStreams(2).build();
+        CountDownLatch loaded = new CountDownLatch(1);
+        pool.setOnLoadCompleteListener((from, sound, status) -> {
+            Log.i(TAG, "pool loaded " + status);
+            Log.i(TAG, "pool plays " + (from.play(sound, 1, 1, 0, 2, 1) != 0));
+            loaded.countDown();
+        });
+        pool.load(file, 1);
+        try {
+            loaded.await(10, TimeUnit.SECONDS);
+            Thread.sleep(SHORT_SECONDS * 1000 + 500);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
+        pool.release();
         Log.i(TAG, "done");
     }
 }

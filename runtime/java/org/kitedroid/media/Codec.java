@@ -43,6 +43,8 @@ public final class Codec {
     private static final int CONFIG = 2;
     private static final int TRY = -1;
     private static final int CHANGED = -2;
+    // How often an encoder that waits is asked whether a picture came to its surface.
+    private static final long LOOK_MS = 10;
     /** For tests: what became of each picture. */
     private static boolean tells() {
         return System.getenv("KD_MEDIA_TELL") != null || System.getProperty("kd.player.tell") != null;
@@ -445,6 +447,7 @@ public final class Codec {
             }
             c.inputEnded = true;
             c.enc.end();
+            c.notifyAll();
         }
     }
 
@@ -491,6 +494,14 @@ public final class Codec {
                 }
                 c.encoderFormatSent = false;
                 c.enc.start();
+                if (c.async) {
+                    while (c.inputSurface == null && !c.freeIn.isEmpty()) {
+                        c.post(IN, c.freeIn.poll(), null);
+                    }
+                    c.worker = new Thread(c::encodeLoop, "encoder-" + ++count);
+                    c.worker.setDaemon(true);
+                    c.worker.start();
+                }
                 return;
             }
             if (c.worker == null) {
@@ -564,6 +575,10 @@ public final class Codec {
     public static void native_stop(Object s) {
         Codec c = of(s);
         if (c.encoder) {
+            synchronized (c) {
+                c.running = false;
+                c.notifyAll();
+            }
             return;
         }
         c.close(false);
@@ -590,6 +605,8 @@ public final class Codec {
             inputEnded = false;
             encoderFormatSent = false;
             running = false;
+            worker = null;
+            notifyAll();
             for (int i = 0; i < in.length; i++) {
                 in[i] = null;
             }
@@ -932,14 +949,20 @@ public final class Codec {
                     c.encoderFormatSent = true;
                     return CHANGED;
                 }
-                if (c.ready.isEmpty()) {
-                    c.pollEncoder();
+                long end = us < 0 ? Long.MAX_VALUE : System.nanoTime() + us * 1000;
+                Integer i;
+                while ((i = c.nextPacket()) == null) {
+                    long left = end - System.nanoTime();
+                    if (left <= 0 || !c.running) {
+                        return TRY;
+                    }
+                    try {
+                        c.wait(Math.max(1, Math.min(left / 1_000_000, LOOK_MS)));
+                    } catch (InterruptedException error) {
+                        Thread.currentThread().interrupt();
+                        return TRY;
+                    }
                 }
-                Integer i = c.ready.peek();
-                if (i == null) {
-                    return TRY;
-                }
-                c.ready.poll();
                 Slot o = c.out[i];
                 b.set(0, o.n, o.pts, o.flags);
                 return i;
@@ -958,6 +981,45 @@ public final class Codec {
             c.ready.poll();
             b.set(0, o.n, o.pts, o.flags);
             return i;
+        }
+    }
+
+    /** The next packet of an encoder, or null. */
+    private Integer nextPacket() {
+        if (ready.isEmpty() && waitingOut < out.length) {
+            pollEncoder();
+        }
+        return ready.poll();
+    }
+
+    /** An encoder with callbacks: hands out its packets as they come, until its end. */
+    private void encodeLoop() {
+        try {
+            synchronized (this) {
+                while (running && worker == Thread.currentThread()) {
+                    Integer i = nextPacket();
+                    if (i == null) {
+                        // Pictures come to an input surface without a word to us.
+                        wait(inputSurface != null ? LOOK_MS : 0);
+                        continue;
+                    }
+                    if (!encoderFormatSent) {
+                        encoderFormatSent = true;
+                        post(FORMAT, 0, encodedFormat());
+                    }
+                    Slot o = out[i];
+                    MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+                    info.set(0, o.n, o.pts, o.flags);
+                    post(OUT, i, info);
+                    if ((o.flags & EOS) != 0) {
+                        return;
+                    }
+                }
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException error) {
+            fail(error);
         }
     }
 
@@ -1017,7 +1079,14 @@ public final class Codec {
                 if (r < 0) {
                     throw wrong("the encoder refused a buffer (" + r + ")");
                 }
-                c.freeIn.add(i);
+                if (c.async) {
+                    if (c.running) {
+                        c.post(IN, i, null);
+                    }
+                } else {
+                    c.freeIn.add(i);
+                }
+                c.notifyAll();
                 return;
             }
             if (n > 0) {
@@ -1071,34 +1140,39 @@ public final class Codec {
                 return new HashMap<>(c.asked);
             }
             if (c.encoder) {
-                Map<String, Object> m = new HashMap<>(c.asked);
-                m.put("mime", c.mime);
-                if (c.video) {
-                    m.put("width", c.w);
-                    m.put("height", c.h);
-                } else {
-                    m.put("sample-rate", c.rate);
-                    m.put("channel-count", c.ch);
-                }
-                byte[] extra = c.enc != null ? c.enc.extra() : new byte[0];
-                if (extra.length > 0) {
-                    if (c.mime.equals("video/avc")) {
-                        // SPS and PPS, each with its start code, as Android's encoders give them.
-                        int second = startCodeAt(extra, 4);
-                        if (second > 0) {
-                            m.put("csd-0", ByteBuffer.wrap(extra, 0, second).slice());
-                            m.put("csd-1", ByteBuffer.wrap(extra, second, extra.length - second).slice());
-                        } else {
-                            m.put("csd-0", ByteBuffer.wrap(extra));
-                        }
-                    } else {
-                        m.put("csd-0", ByteBuffer.wrap(extra));
-                    }
-                }
-                return m;
+                return c.encodedFormat();
             }
             return new HashMap<>(c.shownFormat != null ? c.shownFormat : c.asked);
         }
+    }
+
+    /** What an encoder makes, with what a player needs before the first packet. */
+    private Map<String, Object> encodedFormat() {
+        Map<String, Object> m = new HashMap<>(asked);
+        m.put("mime", mime);
+        if (video) {
+            m.put("width", w);
+            m.put("height", h);
+        } else {
+            m.put("sample-rate", rate);
+            m.put("channel-count", ch);
+        }
+        byte[] extra = enc != null ? enc.extra() : new byte[0];
+        if (extra.length > 0) {
+            if (mime.equals("video/avc")) {
+                // SPS and PPS, each with its start code, as Android's encoders give them.
+                int second = startCodeAt(extra, 4);
+                if (second > 0) {
+                    m.put("csd-0", ByteBuffer.wrap(extra, 0, second).slice());
+                    m.put("csd-1", ByteBuffer.wrap(extra, second, extra.length - second).slice());
+                } else {
+                    m.put("csd-0", ByteBuffer.wrap(extra));
+                }
+            } else {
+                m.put("csd-0", ByteBuffer.wrap(extra));
+            }
+        }
+        return m;
     }
 
     private static int startCodeAt(byte[] b, int from) {

@@ -179,11 +179,8 @@ def test_vlc_plays_a_film_with_picture_and_sound(real):
     film = str(real.folder / "Videos/flash.mp4")
     white, sounds = flashes_and_beeps(real, lambda: kite(real.desk, "run", real.app, film))
     # Its log says which decoder: 2130708361 is Android's format for a picture that goes to a surface, which
-    # VLC gets from MediaCodec alone, not from a decoder of its own.
-    assert "libvlc decoder: output: 2130708361" in real.log()
-    if not sounds:
-        # docs/media.md, "Known faults". The picture above is checked all the same.
-        pytest.xfail("VLC writes its first quarter second of sound and no more")
+    # VLC gets from MediaCodec alone, not from a decoder of its own. It writes its log late.
+    within(10, lambda: "libvlc decoder: output: 2130708361" in real.log(), "VLC's word on its decoder")
     apart(real, white, sounds)
 
 

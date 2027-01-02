@@ -759,7 +759,10 @@ media_status_t kd_extractor_get_sample_crypto_info(AMediaExtractor *extractor, A
 
 enum { IN_FREE = 0, IN_QUEUED = 1, IN_TAKEN = 2 };
 enum { OUT_FREE = 0, OUT_READY = 1, OUT_TAKEN = 2 };
-enum { MOST_IN = 8, MOST_OUT = 24 };
+// A picture whose time is nearer than this (ns) is shown at once.
+#define SOON 3000000
+
+enum { MOST_IN = 8, MOST_OUT = 24, MOST_TIMED = 24 };
 #define MAGIC 0x6b646266  // "kdbf", buffers.c's mark of a buffer of ours
 
 struct in_slot {
@@ -780,6 +783,13 @@ struct out_slot {
     size_t cap;
     int state;
     int eos;
+};
+
+// A picture given back with the time it is to be seen.
+struct timed {
+    void *frame;
+    int64_t pts, at;
+    int width, height;
 };
 
 struct AMediaCodec {
@@ -817,11 +827,17 @@ struct AMediaCodec {
     int thread_started;
     pthread_mutex_t lock;
     pthread_mutex_t desk;
+    pthread_mutex_t pumping;  // taken before the others
     pthread_cond_t cond;
     int quit;
     int wake;
     int gen;
     int64_t frames, shown;
+    // The pictures that wait for their time, the soonest first, and the thread that shows them.
+    struct timed timed[MOST_TIMED];
+    int timed_count, clock_started, clock_quit, showing;
+    long clock;
+    pthread_cond_t clock_cond;
 };
 
 static struct {
@@ -1030,7 +1046,7 @@ static void report_error(struct AMediaCodec *c) {
 // One round of work: send the queued input buffers the decoder takes, take the frames it has for free
 // output slots, and give the end of the stream. Callbacks (async mode) are called without the lock.
 // Returns 1 if anything moved.
-static int pump(struct AMediaCodec *c) {
+static int pump_alone(struct AMediaCodec *c) {
     int moved = 0;
     int64_t info[10];
     for (;;) {
@@ -1207,6 +1223,14 @@ static int pump(struct AMediaCodec *c) {
     return moved;
 }
 
+// One thread at a time: an app may feed on one and fetch on another (VLC), and two would take the same slot.
+static int pump(struct AMediaCodec *c) {
+    pthread_mutex_lock(&c->pumping);
+    int moved = pump_alone(c);
+    pthread_mutex_unlock(&c->pumping);
+    return moved;
+}
+
 static void *async_loop(void *arg) {
     struct AMediaCodec *c = arg;
     for (;;) {
@@ -1234,6 +1258,75 @@ static void *async_loop(void *arg) {
         pthread_mutex_unlock(&c->lock);
     }
     return NULL;
+}
+
+static int64_t now_ns(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+}
+
+// Puts a picture on the app's surface and frees it. Called without the lock.
+static void show_and_free(struct AMediaCodec *c, void *dec, struct window *surface, const struct timed *t) {
+    if (surface && show_frame(c, t->frame, surface, t->width, t->height) == 0) {
+        pthread_mutex_lock(&c->lock);
+        c->shown++;
+        AMediaCodecOnFrameRenderedCallback rendered = c->rendered;
+        void *user = c->rendered_user;
+        void *self = c->self;
+        pthread_mutex_unlock(&c->lock);
+        if (rendered) rendered(self, user, t->pts, now_ns());
+    }
+    desktop.free_frame(dec, t->frame);
+}
+
+static void *clock_loop(void *arg) {
+    struct AMediaCodec *c = arg;
+    pthread_mutex_lock(&c->lock);
+    while (!c->clock_quit) {
+        if (!c->timed_count) {
+            pthread_cond_wait(&c->clock_cond, &c->lock);
+            continue;
+        }
+        if (c->timed[0].at > now_ns()) {
+            struct timespec until = {.tv_sec = (long)(c->timed[0].at / 1000000000),
+                                     .tv_nsec = (long)(c->timed[0].at % 1000000000)};
+            pthread_cond_timedwait_monotonic_np(&c->clock_cond, &c->lock, &until);
+            continue;
+        }
+        struct timed next = c->timed[0];
+        c->timed_count--;
+        for (int i = 0; i < c->timed_count; i++) c->timed[i] = c->timed[i + 1];
+        struct window *surface = c->surface;
+        void *dec = c->dec;
+        c->showing = 1;
+        pthread_mutex_unlock(&c->lock);
+        show_and_free(c, dec, surface, &next);
+        pthread_mutex_lock(&c->lock);
+        c->showing = 0;
+        pthread_cond_broadcast(&c->clock_cond);
+    }
+    pthread_mutex_unlock(&c->lock);
+    return NULL;
+}
+
+// Drops the pictures that still wait, and waits for the one that is being shown. Called with the lock, before
+// the decoder is emptied or closed, or the surface goes.
+static void drop_timed(struct AMediaCodec *c) {
+    for (int i = 0; i < c->timed_count; i++) desktop.free_frame(c->dec, c->timed[i].frame);
+    c->timed_count = 0;
+    if (c->clock_started && pthread_self() == c->clock) return;
+    while (c->showing) pthread_cond_wait(&c->clock_cond, &c->lock);
+}
+
+static void stop_clock(struct AMediaCodec *c) {
+    pthread_mutex_lock(&c->lock);
+    drop_timed(c);
+    int started = c->clock_started;
+    c->clock_quit = 1;
+    pthread_cond_broadcast(&c->clock_cond);
+    pthread_mutex_unlock(&c->lock);
+    if (started) pthread_join(c->clock, NULL);
 }
 
 static void stop_thread(struct AMediaCodec *c) {
@@ -1499,6 +1592,7 @@ media_status_t kd_codec_stop(AMediaCodec *codec) {
     }
     // Back to configured: start() opens the decoder again.
     c->state = 1;
+    drop_timed(c);
     codec_free_frames(c);
     void *dec = c->dec;
     c->dec = NULL;
@@ -1528,6 +1622,7 @@ media_status_t kd_codec_flush(AMediaCodec *codec) {
         return AMEDIA_ERROR_INVALID_OPERATION;
     }
     c->gen++;
+    drop_timed(c);
     codec_free_frames(c);
     c->format_changed = 0;
     c->ended = 0;
@@ -1547,6 +1642,7 @@ void kd_codec_delete(AMediaCodec *codec) {
     struct AMediaCodec *c = handle_drop(codec, KIND_CODEC);
     if (!c) return;
     stop_thread(c);
+    stop_clock(c);
     pthread_mutex_lock(&c->lock);
     codec_free_frames(c);
     void *dec = c->dec;
@@ -1804,7 +1900,8 @@ AMediaFormat *kd_codec_get_buffer_format(AMediaCodec *codec, size_t idx) {
     return kd_codec_get_output_format(codec);
 }
 
-media_status_t kd_codec_release_output_buffer(AMediaCodec *codec, size_t idx, bool render) {
+// Gives a buffer back; its picture is shown at the time `at`, or at once for 0.
+static media_status_t release(AMediaCodec *codec, size_t idx, bool render, int64_t at) {
     struct AMediaCodec *c = handle_get(codec, KIND_CODEC);
     if (!c || idx >= MOST_OUT) return AMEDIA_ERROR_INVALID_OBJECT;
     pthread_mutex_lock(&c->lock);
@@ -1813,45 +1910,40 @@ media_status_t kd_codec_release_output_buffer(AMediaCodec *codec, size_t idx, bo
         pthread_mutex_unlock(&c->lock);
         return AMEDIA_ERROR_INVALID_OPERATION;
     }
-    void *frame = o->frame;
+    struct timed t = {
+        .frame = o->frame, .pts = o->pts, .at = at, .width = (int)o->width, .height = (int)o->height};
     o->frame = NULL;
-    int64_t pts = o->pts;
-    struct window *surface = c->surface;
-    int width = (int)o->width, height = (int)o->height;
-    void *dec = c->dec;
-    int video = c->video;
     o->state = OUT_FREE;
     o->eos = 0;
     o->size = 0;
     c->free_out[c->free_out_count++] = (int)idx;
     c->wake = 1;
     pthread_cond_broadcast(&c->cond);
-    AMediaCodecOnFrameRenderedCallback rendered = c->rendered;
-    void *ruser = c->rendered_user;
-    void *self = c->self;
-    pthread_mutex_unlock(&c->lock);
-    if (frame) {
-        if (render && surface && video) {
-            int r = show_frame(c, frame, surface, width, height);
-            if (r == 0) {
-                pthread_mutex_lock(&c->lock);
-                c->shown++;
-                pthread_mutex_unlock(&c->lock);
-                if (rendered) {
-                    struct timespec now;
-                    clock_gettime(CLOCK_MONOTONIC, &now);
-                    rendered(self, ruser, pts, (int64_t)now.tv_sec * 1000000000 + now.tv_nsec);
-                }
-            }
+    struct window *surface = render && c->video ? c->surface : NULL;
+    void *dec = c->dec;
+    int64_t wait = at ? at - now_ns() : 0;
+    // A time more than a second away is no time of this clock: Android shows such a picture at once too.
+    if (t.frame && surface && wait > SOON && wait < 1000000000 && c->timed_count < MOST_TIMED) {
+        if (!c->clock_started) c->clock_started = pthread_create(&c->clock, NULL, clock_loop, c) == 0;
+        if (c->clock_started) {
+            int place = c->timed_count++;
+            for (; place > 0 && c->timed[place - 1].at > at; place--) c->timed[place] = c->timed[place - 1];
+            c->timed[place] = t;
+            pthread_cond_broadcast(&c->clock_cond);
+            t.frame = NULL;
         }
-        desktop.free_frame(dec, frame);
     }
+    pthread_mutex_unlock(&c->lock);
+    if (t.frame) show_and_free(c, dec, surface, &t);
     return AMEDIA_OK;
 }
 
+media_status_t kd_codec_release_output_buffer(AMediaCodec *codec, size_t idx, bool render) {
+    return release(codec, idx, render, 0);
+}
+
 media_status_t kd_codec_release_output_buffer_at_time(AMediaCodec *codec, size_t idx, int64_t timestampNs) {
-    (void)timestampNs;
-    return kd_codec_release_output_buffer(codec, idx, true);
+    return release(codec, idx, true, timestampNs);
 }
 
 media_status_t kd_codec_set_output_surface(AMediaCodec *codec, ANativeWindow *surface) {
@@ -1862,6 +1954,7 @@ media_status_t kd_codec_set_output_surface(AMediaCodec *codec, ANativeWindow *su
         pthread_mutex_unlock(&c->lock);
         return AMEDIA_ERROR_INVALID_OPERATION;
     }
+    drop_timed(c);
     c->surface = surface;
     connect_surface(surface);
     if (c->outfmt) {
