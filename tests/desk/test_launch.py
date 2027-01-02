@@ -413,6 +413,14 @@ def test_an_app_whose_window_is_closed_opens_no_other():
     assert door.handle.called and questions.request.called
 
 
+def test_nothing_is_taken_before_hello():
+    app = running_app(greeted=False, shown=False, background=True)
+    for early in (daemon.Ready(), daemon.NoScreens(), daemon.Saved(1)):
+        with pytest.raises(daemon.BadMessage, match="before hello"):
+            app._take(early)
+    assert not app.shown
+
+
 def test_an_app_that_stops_after_its_window_was_closed_shows_no_notice():
     app = running_app(away=True, killed=False, output=bytearray(), running=mock.Mock())
     app.running.process.wait.return_value = 139

@@ -1391,6 +1391,8 @@ class Installed(App):
     # --- what the app says, and what it is told ---
 
     def _take(self, message: Message) -> None:
+        if not self.greeted and not isinstance(message, Hello):
+            raise BadMessage("something before hello")
         # Nobody sees it any more; it has only to save and go.
         if (
             self.closing
