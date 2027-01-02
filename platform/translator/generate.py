@@ -378,9 +378,8 @@ class Generator:
         for kind in ("header_libs", "static_libs", "whole_static_libs", "shared_libs"):
             for name in parts.get(kind, []):
                 headers.add(self.headers_of(name, module, system))
-        if system.android:
-            if parts.get("system_shared_libs") != [] and module.name != "libc_headers":
-                headers.add(self.exports(self.chooser.find("libc_headers"), system))
+        if system.android and parts.get("system_shared_libs") != [] and module.name != "libc_headers":
+            headers.add(self.exports(self.chooser.find("libc_headers"), system))
         # These come last: a module's own file of the same name wins.
         headers.flags += [f"-isystem{name}" for name in EVERYWHERE]
         # They belong before those of the C library, which they take in and add to.
