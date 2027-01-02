@@ -279,3 +279,9 @@ Found when the proof was moved from the community build (first Android 17) to Go
 - **T212 `debugfs rdump` writes outside its target** when a folder in the image holds an entry named like `../x`. Images are only ever unpacked inside bubblewrap, and the tree is checked afterwards (`images.py`).
 - **T213 A module's `etc` is not only configuration:** without `com.android.virt/etc`'s flag files every package check ends in `ExceptionInInitializerError`, although nothing starts a virtual machine. Leave files out by name, and run an install after.
 - **T214 The unpacked tree holds absolute links** (`/system/...`), which point at the desktop's own folders outside the box: never follow a link when walking it (`library.sync_tree`). Android's folders also carry modes for its own users (0750, 0751); they are set to 0755.
+- **T220 `Binder.getCallingUid()` ends the process inside a call over RPC binder** (`LOG_ALWAYS_FATAL` in `IPCThreadState`): that way knows no caller. `ContentProvider` asks on every call.
+- **T221 RPC binder wants a parcel made for its object** (`Parcel.obtain(binder)`): a plain one is refused, and one sent twice ends the process. The kernel's way takes both.
+- **T222 A library loaded with `System.load` cannot link to `libandroid_runtime.so`** (the app's linker namespace does not show `libicu.so`): preload it.
+- **T223 Bionic ends the process when a descriptor changes hands without saying so:** before handing a plain one to a C++ `unique_fd`, give it the owner's tag with `android_fdsan_exchange_owner_tag`.
+- **T224 Objects of another process are let go only when the garbage collector runs:** 10,000 handed over are 10,000 held. A limit of 4,096 handles broke an honest app; Android itself warns at 5,000.
+- **T225 The reply to handle 0 in our binder stand-in is a constant:** freeing it, as every other reply, ends the process.
