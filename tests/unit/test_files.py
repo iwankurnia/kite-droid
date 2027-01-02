@@ -853,3 +853,28 @@ def test_a_file_that_the_person_takes_back_is_refused_at_once(app, folder, keys)
     assert app.ask("about", key=key, rel="a.txt")["ok"]
     app.files.forget([key] if keys == "that one" else None)
     assert not app.ask("about", key=key, rel="a.txt")["ok"]
+
+
+@pytest.mark.parametrize("kind", ["save", "open"])
+def test_a_link_put_there_after_the_choice_leads_nowhere(app, tmp_path, monkeypatch, kind):
+    """The app may write in a folder that it was given, so it can swap a folder in it for a link while the
+    person's choice is being looked at."""
+    inner, elsewhere = app.home / "given", tmp_path / "elsewhere"
+    inner.mkdir()
+    elsewhere.mkdir()
+    (elsewhere / "secret.txt").write_text("not the app's")
+    allowed = app.files.off_limits
+
+    def swapped(path, folder):
+        inner.rmdir()
+        inner.symlink_to(elsewhere)
+        # The person picks once.
+        app.chooser.paths = []
+        monkeypatch.setattr(app.files, "off_limits", allowed)
+        return allowed(path, folder)
+
+    monkeypatch.setattr(app.files, "off_limits", swapped)
+    name = {"save": "new.txt", "open": "secret.txt"}[kind]
+    app.chooser.paths = [(str(inner / name), True)]
+    assert app.ask("pick", kind=kind, name=name)["why"] == "cancelled"
+    assert [one.name for one in elsewhere.iterdir()] == ["secret.txt"]

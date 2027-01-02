@@ -619,9 +619,13 @@ class Files:
                 except OSError as error:
                     return Again(f"“{name}” cannot be saved there: {os.strerror(error.errno)}")
             try:
-                status = os.stat(path)
+                handle = beneath.exactly(path, os.O_PATH)
             except (OSError, ValueError):
                 continue
+            try:
+                status = os.fstat(handle)
+            finally:
+                os.close(handle)
             if not (stat.S_ISDIR if folder else stat.S_ISREG)(status.st_mode):
                 continue
             # The portal does not say that the person ticked "read-only", nor what cannot be written (T28).
@@ -645,8 +649,13 @@ class Files:
 
     def _create(self, path: str) -> None:
         """A file to save into. What is there is left as it is: the app empties it when it writes."""
-        flags = os.O_WRONLY | os.O_CREAT | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
-        handle = os.open(path, flags, 0o644)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_NONBLOCK | os.O_NOCTTY | os.O_NOFOLLOW | os.O_CLOEXEC
+        # An app that may write there could put a link on the way after the path was settled.
+        folder = beneath.exactly(os.path.dirname(path), os.O_PATH | os.O_DIRECTORY)
+        try:
+            handle = os.open(os.path.basename(path), flags, 0o644, dir_fd=folder)
+        finally:
+            os.close(folder)
         try:
             if not stat.S_ISREG(os.fstat(handle).st_mode):
                 raise OSError(errno.EACCES, os.strerror(errno.EACCES))
