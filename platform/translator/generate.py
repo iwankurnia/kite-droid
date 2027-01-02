@@ -26,6 +26,8 @@ COMPILED = {".c": "c", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".S": "asm", 
 # Android's own choices that change what the code does; those that only add warnings or debugging are left
 # out.
 COMMON = [
+    # For the tools of the build as well, as in Android's own.
+    "-DANDROID",
     "-O2",
     "-w",
     "-fno-exceptions",
@@ -43,7 +45,6 @@ COMMON = [
     "-fstack-protector-strong",
 ]
 ANDROID = [
-    "-DANDROID",
     "-D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__",
     "-fno-short-enums",
     "-funwind-tables",
@@ -52,6 +53,15 @@ ANDROID = [
     "-ftrivial-auto-var-init=zero",
     "-Wa,--noexecstack",
     "-nostdlibinc",
+]
+# Every file of Android may use these without asking for them.
+EVERYWHERE = [
+    "system/core/include",
+    "system/logging/liblog/include",
+    "hardware/libhardware/include",
+    "frameworks/native/include",
+    "frameworks/native/opengl/include",
+    "frameworks/av/include",
 ]
 LINK = [
     "-nostdlib",
@@ -95,6 +105,12 @@ rule prefix
 rule run
   command = rm -rf $folder && mkdir -p $folder && $command
   description = generate $name
+rule go
+  command = D=$$PWD/$out.go && mkdir -p $$D/src/tool && cp $in $$D/src/tool && $
+      for one in $packages; do P=$$D/src/$${one%%=*} && mkdir -p $$P && $
+      cp $$(echo $${one#*=} | tr , ' ') $$P || exit 1; done && $
+      GO111MODULE=off GOPATH=$$D GOCACHE=$$D/cache GOMAXPROCS=2 go build -o $out tool
+  description = tool $out
 rule script
   command = printf '%s\\n' '#!/bin/sh' $text > $out && chmod 755 $out
   description = tool $out
@@ -124,11 +140,12 @@ def escaped(path: str) -> str:
 class Generator:
     """Paths are relative to the folder of the sources, which is where ninja runs."""
 
-    def __init__(self, sources: Path, out: str, compiler: str, chooser: Chooser) -> None:
+    def __init__(self, sources: Path, out: str, compiler: str, chooser: Chooser, headers: Map) -> None:
         self.sources = sources
         self.out = out
         self.compiler = compiler
         self.chooser = chooser
+        self.headers = headers
         self.lines = [
             RULES,
             f"clang = {compiler}/bin/clang",
@@ -208,9 +225,24 @@ class Generator:
             self.build("script", [path], [], needs=needs, text=shlex.quote(text).replace("$", "$$"))
         elif other.kind == "sh_binary":
             return f"{other.folder}/{self.chooser.chosen(other, HOST)['src']}"
+        elif other.kind == "blueprint_go_binary":
+            main, packages = other.properties, self.go(other)
+            needs = [path for files in packages.values() for path in files]
+            sources = self.files(main["srcs"], other, HOST)
+            places = " ".join(f"{name}={','.join(files)}" for name, files in packages.items())
+            self.build("go", [path], sources, needs=needs, packages=places)
         else:
             self.link(other, HOST, path)
         return path
+
+    def go(self, module: Module) -> dict[str, list[str]]:
+        """The Go packages that it uses, and the files of each."""
+        found: dict[str, list[str]] = {}
+        for name in module.properties.get("deps", []):
+            other = self.chooser.find(name, module.folder)
+            found[other.properties["pkgPath"]] = self.files(other.properties["srcs"], other, HOST)
+            found |= self.go(other)
+        return found
 
     def python(self, module: Module) -> tuple[list[str], list[str]]:
         parts = self.chooser.chosen(module, HOST)
@@ -298,6 +330,7 @@ class Generator:
         parts = self.chooser.chosen(module, system)
         for name in parts.get("export_include_dirs", []):
             result.flags.append(f"-I{module.folder}/{name}")
+        result.flags += [f"-I{folder}" for folder in self.headers.get(module.name, [])]
         for name in parts.get("export_system_include_dirs", []):
             result.flags.append(f"-isystem{module.folder}/{name}")
         for name in parts.get("export_generated_headers", []):
@@ -305,6 +338,8 @@ class Generator:
         for kind in ("header", "static", "shared"):
             for name in parts.get(f"export_{kind}_lib_headers", []):
                 result.add(self.headers_of(name, module, system))
+        for name in parts.get("whole_static_libs", []):
+            result.add(self.headers_of(name, module, system))
         return result
 
     def made_headers(self, module: Module, system: System) -> Headers:
@@ -316,8 +351,17 @@ class Generator:
 
     def headers_of(self, name: str, module: Module, system: System) -> Headers:
         if self.toolchain(name, system) or name in ("libc++_headers", "libunwind_headers"):
-            return Headers()
+            # Android's linker takes no C++ library, and names one of these instead.
+            return Headers(self.cpp_library(system)) if name.startswith("libc++") else Headers()
         return self.exports(self.find(name, module, system), system)
+
+    def cpp_library(self, system: System) -> list[str]:
+        """Where the headers of the C++ library are."""
+        common = f"-isystem{self.compiler}/include/c++/v1"
+        if not system.android:
+            return [f"-isystem{self.compiler}/include/x86_64-unknown-linux-gnu/c++/v1", common]
+        kind = "aarch64" if system is ARM64 else "x86_64"
+        return [f"-isystem{self.compiler}/android_libc++/platform/{kind}/include/c++/v1", common]
 
     # ---- code
 
@@ -338,23 +382,18 @@ class Generator:
         if system.android:
             if parts.get("system_shared_libs") != [] and module.name != "libc_headers":
                 headers.add(self.exports(self.chooser.find("libc_headers"), system))
-            if parts.get("stl") != "none":
-                kind = "aarch64" if system is ARM64 else "x86_64"
-                cpp += [
-                    "-nostdinc++",
-                    f"-isystem{self.compiler}/android_libc++/platform/{kind}/include/c++/v1",
-                ]
-                cpp += [f"-isystem{self.compiler}/include/c++/v1"]
-        else:
-            cpp += ["-nostdinc++", f"-isystem{self.compiler}/include/x86_64-unknown-linux-gnu/c++/v1"]
-            cpp += [f"-isystem{self.compiler}/include/c++/v1"]
+            # These come last: a module's own file of the same name wins.
+            headers.flags += [f"-isystem{name}" for name in EVERYWHERE]
+        if not system.android or parts.get("stl") != "none":
+            cpp = ["-nostdinc++", *self.cpp_library(system)]
         common = [f"--target={system.triple}", *COMMON, *(ANDROID if system.android else []), *system.flags]
-        own = parts.get("cflags", [])
+        # Some hold two words in one, as in "-include stdio.h".
+        own = [word for flag in parts.get("cflags", []) for word in flag.split(" ") if word]
         # Warnings are switched off for all of it, so nobody's -Werror may bring one back.
         own = [flag for flag in own if not re.match(r"-W(?!a,|l,)", flag)]
         rtti = ["-frtti" if parts.get("rtti") else "-fno-rtti"]
         c_standard = parts.get("c_std") or "gnu23"
-        standard = parts.get("cpp_std") or "gnu++20"
+        standard = parts.get("cpp_std") or "gnu++23"
         standard = {"experimental": "gnu++2c"}.get(standard, standard)
         cppflags = [flag for flag in parts.get("cppflags", []) if not flag.startswith("-W")]
         conly = [flag for flag in parts.get("conlyflags", []) if not flag.startswith("-W")]
@@ -454,7 +493,8 @@ class Generator:
         path = f"{self.out}/stand-in/{name}.so"
         if ("stand-in", name) not in self.done:
             self.done["stand-in", name] = True
-            flags = f"--target={X86_64.triple} -shared -nostdlib -fuse-ld=lld -Wl,-soname,{name}.so"
+            flags = f"-x c /dev/null --target={X86_64.triple} -shared -nostdlib -fuse-ld=lld"
+            flags += f" -Wl,-soname,{name}.so"
             self.build("link", [path], [], flags=flags)
         return path
 
@@ -568,7 +608,7 @@ def main() -> None:
     # Ours come last and win: they stand in for what this build leaves out.
     modules |= read_tree(sources, Settings(flags), lambda folder: folder != "ours")
     chooser = Chooser(modules, settings["variables"], settings["product"])
-    generator = Generator(sources, arguments.out, settings["compiler"], chooser)
+    generator = Generator(sources, arguments.out, settings["compiler"], chooser, settings["headers"])
     package = []
     for name in settings["x86_64"]["libraries"]:
         package.append((generator.library(chooser.find(name), X86_64), "lib64"))

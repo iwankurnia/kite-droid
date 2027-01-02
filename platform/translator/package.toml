@@ -18,6 +18,28 @@ platform_sdk_version = 37
 # Android's release flags that select() asks for. One that is not named takes the "default" branch.
 [release]
 
+# Libraries of Android that are only asked for by name: where their headers
+# for others are. Reading it from their own Android.bp would take in all that they are made of.
+[headers]
+libOpenMAXAL = ["frameworks/wilhelm/include"]
+libOpenSLES = ["frameworks/wilhelm/include"]
+libaaudio = ["frameworks/av/media/libaaudio/include"]
+libamidi = ["frameworks/base/media/native/midi/include"]
+libandroid = ["frameworks/native/libs/arect/include", "frameworks/native/libs/nativewindow/include"]
+libbinder_ndk = [
+    "frameworks/native/libs/binder/ndk/include_ndk",
+    "frameworks/native/libs/binder/ndk/include_cpp",
+    "frameworks/native/libs/binder/ndk/include_platform",
+]
+libcamera2ndk = [
+    "frameworks/av/camera/ndk/include",
+    "frameworks/av/media/ndk/include",
+    "frameworks/native/libs/nativewindow/include",
+]
+libjnigraphics = ["frameworks/native/libs/arect/include"]
+libmediandk = ["frameworks/av/media/ndk/include", "frameworks/native/libs/nativewindow/include"]
+libnativewindow = ["frameworks/native/libs/nativewindow/include", "frameworks/native/libs/arect/include"]
+
 # Code for the computer itself: the translator, and one library for each of Android's that an ARM64 app may
 # call.
 [x86_64]

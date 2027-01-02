@@ -86,3 +86,37 @@ def test_every_change_belongs_to_a_pinned_project():
     changes = tomllib.loads((folder / "changes.toml").read_text())["change"]
     assert {entry["project"] for entry in changes} <= {project["path"] for project in projects}
     assert all(len(project["commit"]) == 40 for project in projects)
+
+
+def built(tmp_path: Path, text: str, name: str) -> str:
+    """The build of one ARM64 library that takes neither a C nor a C++ library."""
+    from choose import ARM64, Chooser
+    from generate import Generator
+
+    (tmp_path / "clang/lib/clang/21").mkdir(parents=True)
+    generator = Generator(tmp_path, "out", "clang", Chooser(modules(tmp_path, text), {}, {}), {})
+    generator.objects(generator.chooser.find(name), ARM64, "")
+    return "\n".join(generator.lines)
+
+
+PLAIN = 'stl: "none", system_shared_libs: [],'
+
+
+def test_a_flag_of_two_words_becomes_two(tmp_path):
+    (tmp_path / "a.c").touch()
+    text = f'cc_library_static {{ name: "one", srcs: ["a.c"], cflags: ["-include b.h"], {PLAIN} }}'
+    assert " -include b.h " in built(tmp_path, text, "one")
+
+
+def test_headers_of_a_library_taken_in_whole_are_passed_on(tmp_path):
+    (tmp_path / "a.c").touch()
+    lines = built(
+        tmp_path,
+        f"""
+        cc_library_static {{ name: "inner", export_include_dirs: ["inside"], {PLAIN} }}
+        cc_library_static {{ name: "middle", whole_static_libs: ["inner"], {PLAIN} }}
+        cc_library_static {{ name: "one", srcs: ["a.c"], static_libs: ["middle"], {PLAIN} }}
+        """,
+        "one",
+    )
+    assert "-I./inside" in lines
