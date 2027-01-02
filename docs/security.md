@@ -16,11 +16,25 @@ in its own process, so everything loaded there (our Java, our native code, the d
 | The desktop's programs and services | no display, session bus or PipeWire socket, no abstract socket, no process number |
 | The computer's own network services | no address of the computer's is reachable from an app (below) |
 | The computer's settings, devices and other users | no capability, no root, no device but the graphics chip's render node |
-| The rest of the computer from a greedy app | limits on memory and processes |
+| The rest of the computer from a greedy app | limits on memory, processes and open files |
 
 **The checks are outside.** What we changed inside the app's process (`runtime/native`, the services in Java) makes
 Android work. It protects nothing: the app can undo it. That includes the `fstat` that vouches for the settings file
 (T56).
+
+## In plain words
+
+An app gets nothing of yours unless you hand it over, and a harmful one is kept in its box. Two doors cannot be closed
+altogether, because every app needs them to run at all:
+
+- **Linux itself.** All apps share one Linux with the rest of your computer. Should somebody find a fault in it, an app
+  could use that fault to get out. Installing your system's updates is what protects you.
+- **The driver of your graphics chip.** Apps draw with the chip itself, as your other programs do. Such drivers are large, and
+  faults are found in them now and then. Updates help here too. For an app you do not trust,
+  `kite-droid settings chip off APP` closes this door; the app then draws more slowly.
+
+So: kite-droid makes it much harder for an app to do harm, not impossible. Do not install an app that you believe to be
+harmful.
 
 ## What is not covered
 
@@ -91,6 +105,10 @@ version) without those below, and the older spellings of the same calls that gli
 | `socket` | Unix, IPv4, IPv6, and netlink for routes. Not Bluetooth, `vsock` (which leads out of a virtual machine) or the kernel's rarer kinds |
 | `ioctl` | not the three that type into, or change, a terminal |
 | `personality` | asking for it, and the ordinary one |
+| `chmod`, `fchmod`, `fchmodat` | no set-user-ID and no set-group-ID bit |
+
+A file can still be *made* with these two bits, as the filter does not look at what `open` is given. Tried on Linux 6.12: the
+kernel takes them away at the first write, so only an empty file keeps them, in a folder closed to other users.
 
 **The other ways into the kernel are closed.** x86-64 has two more tables of calls: the 32-bit one (`int 0x80`) and x32
 (numbers from 2³⁰). A filter that looks only at the number would let a refused call through there. Ours looks at the table
@@ -140,7 +158,7 @@ computer of its own inside the test's container.
 
 `pasta` makes the app's connections from the computer, as a program of the person's. It runs outside the box, with no
 environment and no forwarded port in either direction (`-t -u -T -U none`), with no address standing for the computer
-(`--map-host-loopback none --map-guest-addr none --no-map-gw`), and the kernel ends it when the helper dies. The app
+(`--map-host-loopback none --map-guest-addr none --no-map-gw`; Ubuntu 24.04's version has neither of the first two, nor what they switch off), and the kernel ends it when the helper dies. The app
 has no right in its own network space, so it cannot change or read the rules there.
 
 | Way to the computer itself | Closed by |
@@ -259,3 +277,50 @@ time is over. Versions are not held back by anything but the installed app's own
 - A desktop entry is made of hostile names: every value is escaped by the Desktop Entry Specification, and `Exec` holds only our command and the checked id.
 - The helper's socket lies in a folder of this user's only, takes connections of this user only, a line of at most 4 KiB each, and is in no box. Each app has a socket of its own, gone once its app has connected.
 - Icons are drawn in the box and only their size and shape are checked outside; the desktop's own programs decode them.
+
+## The review of January 2027
+
+Step M10.1. Screen sharing (M6.4) and calls between processes (M11.2) were not finished, and are still to be reviewed.
+The list of system calls was read, not measured anew with the ten real apps.
+
+**What was found, and mended.** Each test fails without its fix.
+
+| Attack | What stops it now | Test |
+|---|---|---|
+| The person picks a place to save in a folder that an app may write. The app puts a link there before the file is made, and it is made elsewhere | The folder is opened without following a link, and the file made in the open folder (`door/files.py`) | `test_a_link_put_there_after_the_choice_leads_nowhere` |
+| A file changes into a program between the look at its kind and the copying | The copy is looked at, not the app's file (`door/opening.py`) | `test_a_file_that_turns_into_a_program_while_it_is_looked_at_does_not_leave` |
+| An installed app leaves out `hello`, and is served without the check of its version | Anything before it ends the connection (`daemon.py`) | `test_nothing_is_taken_before_hello` |
+| Half a letter or a broken address in a copied text ends the clipboard's or the share window's work with an error | Such letters are replaced, such lines passed over (`messages.py`, `clipboard.py`) | `test_half_a_letter_does_not_reach_the_desktops_programs` and two in `test_clipboard.py` |
+| Many requests with files at once use up the helper's open files, and every app stops | Four such requests at once for each app, and a higher limit for the helper (`ready.py`) | `test_requests_with_files_are_few_at_once`, `test_a_file_with_a_high_number_can_be_waited_for` |
+| Shared memory without end, which the helper keeps open and mapped; or in huge pages, where a hole ends the helper | 1 GiB for each app, and ordinary pages alone (`layers.py`, `messages.py`) | `test_the_memory_an_app_shares_has_a_limit_with_what_it_gave_up`, `test_shared_memory_in_huge_pages_is_refused` |
+| Files left waiting in sockets use up the person's allowance, and no program of the desktop can send a file | 640 open files for each process (above) | `test_it_cannot_use_up_the_persons_files_on_their_way`, which looks at the limit and floods nothing |
+| A bundle with damaged bytes, a rare kind of packing, or a place outside the file ends the installer with an error of Python's | Each is refused with a sentence (`bundles.py`) | three in `test_install.py`; the last was found by the fuzzing |
+
+**What was tried or read, and held.** The messages, by the sections of `docs/PROTOCOL.md`:
+
+| Messages | The attack | The check | Test |
+|---|---|---|---|
+| All | Broken lines, numbers past their range, too many files or none | `messages.parse`: every field by its kind and range; the connection ends and its files are closed | `test_a_bad_message_closes_and_leaves_no_file`, the fuzz target `messages` |
+| `buffer`, `shm`, `present` | A picture outside its memory, memory shortened later, fences that never come | sizes, seals, a wait with an end | `test_connection.py`, `test_layers.py` |
+| `child` | Processes without end | two at once, ten a minute | `test_an_app_has_only_so_many_at_once_and_in_a_minute` |
+| `pick` to `media` | `..`, links, folders swapped while they are opened, keys of another app | `openat2` from an open folder, random keys of each app's own | `test_beneath.py`, `test_another_app_knows_nothing_of_a_key`, the fuzz target `paths` |
+| `open-uri`, `open-file`, `share` | Opening without a press, dangerous schemes, programs | a press that the helper saw, a list of schemes, names and kinds | `test_outward.py` |
+| `clip-*`, `drag-start` | Reading what is copied from behind, files that are none | the keyboard has to be at its window; only plain files are read | `test_clipboard.py` |
+| `permit`, `camera`, `sound` | Use without a yes; lies in the memory shared with the helper | the yes is asked and kept by the helper; each number is read once and checked | `test_only_who_may_films`, `test_without_the_persons_yes_a_recording_is_silence`, `test_lies_harm_nobody` |
+| `notify`, `media` | Huge or hanging pictures | plain memory alone, and its size | `test_connection.py` |
+| `alarm`, `job` | Waking the computer without end | a number for each app, and none is woken again at once | `test_schedule.py` |
+
+PipeWire's own connection is never given out: the app gets a socket of the helper's (`test_what_an_app_loads_knows_no_pipewire`,
+`test_what_an_app_holds_is_not_pipewire`). For the system calls, mounts, devices and sockets of the box see `tests/runtime/test_box_escape.py`; for the network
+`tests/runtime/test_network.py`.
+
+**Fuzzing** (`tests/fuzz/`): `messages`, `inspection`, `bundles`, `decoders` (what reads pictures, songs and films for the index) and
+`paths` (opened while another process swaps folders and links). Each prints its seed, and a failure names the case. A minute of each
+runs with the unit tests. **The hour for each has not been run yet.** In the build container, which has all it needs:
+
+```bash
+nice -n 19 python3 tests/fuzz/fuzzing.py messages --seconds 3600 --seed 2
+```
+
+Run the long ones under another user id, with one core and a limit on memory (`podman run --user 1234 --cpus 1 --memory 1g`).
+The decoders of films and pictures run in the app's own box, where a fault gives an app nothing new, and are not among them.
