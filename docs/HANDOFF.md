@@ -16,8 +16,6 @@
 
 **M9.4** (licences): `tools/licences.py` checks what a package holds, `packaging/NOTICE` says it with the open questions, `tools/api_diff.py` compares two jars in what we use; `doctor`, `list` and `setup` say when the Android here is older. **"The owner has read NOTICE" is open.**
 
-**M11.1** (calls between processes, an experiment): a broker on the desktop's side works, with about 55,000 calls a second and no cost when idle; AOSP's RPC binder does not serve. Nothing of it is in the product. **The owner decides whether M11.2 begins** ([binder.md](binder.md)).
-
 ## What works
 
 - Closing a window puts the app to rest: it saves, is frozen, and comes back as it was; after 30 minutes or when memory is short it is ended and later starts where it was (`keeper.py`, `freezer.py`, `pressure.py`).
@@ -124,7 +122,6 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 
 ## Waiting for the owner
 
-- **M11.2 or not:** go on with the broker, or stop at content sharing (M4.5). Recommendation and conditions in [binder.md](binder.md).
 - **D1** renting a machine to build Android: before M9. **D14** the memory goal: before M8.2.
 - Everything marked "Proposed" in [DECISIONS.md](DECISIONS.md): silence means the plan's choice stands.
 
@@ -190,4 +187,4 @@ On the hidden desktop at M4.3, KeePassDX's "create" and "open" show the desktop'
 - **2027-01-02** M9.3; also mended from M9.2: `debugfs` was not found for a person whose PATH lacks `/usr/sbin`.
 - **2027-01-02** M9.4: licence check and NOTICE; found that a package's graphics library fits one Android build only.
 - **2027-01-02** M9: the addresses of libhwui built into the graphics library are gone; they are looked up during preparation.
-- **2027-01-02** M11.1: `experiments/binder/` and [binder.md](binder.md). 45 tests of hostile apps against the broker, 26 checks between two Android processes, the same over RPC binder. Surprises: `getCallingUid` and a parcel sent twice end a process under RPC binder (T220, T221); objects of another process pile up until the garbage collector runs (T224).
+- **2027-01-02** M11.1: calls between two processes through a broker, an experiment: safe, fast and light in the tests, with what is not shown yet, in [binder.md](binder.md) (T220 to T225).

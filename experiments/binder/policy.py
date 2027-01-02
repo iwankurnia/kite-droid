@@ -1,5 +1,5 @@
-"""Who may find which part of whom, by Android's rules, from what the installed packages declare. The desktop's
-side works it out before an app starts and hands the broker the answer; no running app is asked.
+"""Who may find which part of whom, by Android's rules, from what the installed packages declare. The
+desktop's side works it out before an app starts and hands the broker the answer; no running app is asked.
 
 Only what is clearly allowed is: what is missing, unknown or said twice is refused."""
 
