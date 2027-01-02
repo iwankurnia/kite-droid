@@ -106,10 +106,10 @@ rule run
   command = rm -rf $folder && mkdir -p $folder && $command
   description = generate $name
 rule go
-  command = D=$$PWD/$out.go && mkdir -p $$D/src/tool && cp $in $$D/src/tool && $
+  command = D=$$PWD/$out.go && mkdir -p $$D/src/kite-tool && cp $in $$D/src/kite-tool && $
       for one in $packages; do P=$$D/src/$${one%%=*} && mkdir -p $$P && $
       cp $$(echo $${one#*=} | tr , ' ') $$P || exit 1; done && $
-      GO111MODULE=off GOPATH=$$D GOCACHE=$$D/cache GOMAXPROCS=2 go build -o $out tool
+      GO111MODULE=off GOPATH=$$D GOCACHE=$$D/cache GOMAXPROCS=2 go build -o $out kite-tool
   description = tool $out
 rule script
   command = printf '%s\\n' '#!/bin/sh' $text > $out && chmod 755 $out
@@ -378,14 +378,17 @@ class Generator:
         for kind in ("header_libs", "static_libs", "whole_static_libs", "shared_libs"):
             for name in parts.get(kind, []):
                 headers.add(self.headers_of(name, module, system))
-        cpp = []
         if system.android:
             if parts.get("system_shared_libs") != [] and module.name != "libc_headers":
                 headers.add(self.exports(self.chooser.find("libc_headers"), system))
-            # These come last: a module's own file of the same name wins.
-            headers.flags += [f"-isystem{name}" for name in EVERYWHERE]
+        # These come last: a module's own file of the same name wins.
+        headers.flags += [f"-isystem{name}" for name in EVERYWHERE]
+        # They belong before those of the C library, which they take in and add to.
+        library = [flag for flag in headers.flags if flag.endswith("c++/v1")]
+        headers.flags = [flag for flag in headers.flags if flag not in library]
         if not system.android or parts.get("stl") != "none":
-            cpp = ["-nostdinc++", *self.cpp_library(system)]
+            library = self.cpp_library(system)
+        cpp = ["-nostdinc++", *library]
         common = [f"--target={system.triple}", *COMMON, *(ANDROID if system.android else []), *system.flags]
         # Some hold two words in one, as in "-include stdio.h".
         own = [word for flag in parts.get("cflags", []) for word in flag.split(" ") if word]
@@ -442,7 +445,7 @@ class Generator:
         result = list(self.objects(module, system, link))
         for name in self.chooser.chosen(module, system, link).get("whole_static_libs", []):
             result += self.toolchain(name, system) or self.whole(
-                self.find(name, module, system), system, "static"
+                self.chooser.find(name, module.folder), system, "static"
             )
         return once(result)
 
@@ -465,14 +468,15 @@ class Generator:
             if ready:
                 seen += [path for path in ready if path not in seen]
                 continue
-            other = self.find(name, module, system)
+            # Only shared libraries have a version made for ARM64 apps.
+            other = self.chooser.find(name, module.folder)
             path = self.archive(other, system)
             if path not in seen:
                 seen.append(path)
                 self.static_libraries(other, system, "static", seen)
         for name in parts.get("whole_static_libs", []):
             if not self.toolchain(name, system):
-                self.static_libraries(self.find(name, module, system), system, "static", seen)
+                self.static_libraries(self.chooser.find(name, module.folder), system, "static", seen)
         return seen
 
     def shared(self, name: str, module: Module, system: System) -> str:
@@ -606,7 +610,8 @@ def main() -> None:
     flags = {f"release_flag({name})": value for name, value in settings["release"].items()}
     modules = read_tree(sources, Settings(flags), lambda folder: f"{folder}/".startswith(skipped))
     # Ours come last and win: they stand in for what this build leaves out.
-    modules |= read_tree(sources, Settings(flags), lambda folder: folder != "ours")
+    ours = read_tree(sources, Settings(flags), lambda folder: folder != "ours")
+    modules = {name: module for name, module in modules.items() if module.name not in ours} | ours
     chooser = Chooser(modules, settings["variables"], settings["product"])
     generator = Generator(sources, arguments.out, settings["compiler"], chooser, settings["headers"])
     package = []

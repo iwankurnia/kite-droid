@@ -18,9 +18,12 @@ platform_sdk_version = 37
 # Android's release flags that select() asks for. One that is not named takes the "default" branch.
 [release]
 
-# Libraries of Android that are only asked for by name: where their headers
-# for others are. Reading it from their own Android.bp would take in all that they are made of.
+# Libraries of Android that are only asked for by name: where their headers for others are. Reading it
+# from their own Android.bp would take in all that they are made of.
 [headers]
+# Their proxies include runtime_library.h without naming the library that it belongs to.
+libEGL = ["ours/include", "teto/runtime_primitives/include"]
+libvulkan = ["ours/include", "teto/runtime_primitives/include"]
 libOpenMAXAL = ["frameworks/wilhelm/include"]
 libOpenSLES = ["frameworks/wilhelm/include"]
 libaaudio = ["frameworks/av/media/libaaudio/include"]
@@ -35,9 +38,14 @@ libcamera2ndk = [
     "frameworks/av/camera/ndk/include",
     "frameworks/av/media/ndk/include",
     "frameworks/native/libs/nativewindow/include",
+    "frameworks/native/libs/arect/include",
 ]
 libjnigraphics = ["frameworks/native/libs/arect/include"]
-libmediandk = ["frameworks/av/media/ndk/include", "frameworks/native/libs/nativewindow/include"]
+libmediandk = [
+    "frameworks/av/media/ndk/include",
+    "frameworks/native/libs/nativewindow/include",
+    "frameworks/native/libs/arect/include",
+]
 libnativewindow = ["frameworks/native/libs/nativewindow/include", "frameworks/native/libs/arect/include"]
 
 # Code for the computer itself: the translator, and one library for each of Android's that an ARM64 app may

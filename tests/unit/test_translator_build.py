@@ -88,14 +88,14 @@ def test_every_change_belongs_to_a_pinned_project():
     assert all(len(project["commit"]) == 40 for project in projects)
 
 
-def built(tmp_path: Path, text: str, name: str) -> str:
+def built(tmp_path: Path, text: str, name: str, whole: bool = False) -> str:
     """The build of one ARM64 library that takes neither a C nor a C++ library."""
     from choose import ARM64, Chooser
     from generate import Generator
 
     (tmp_path / "clang/lib/clang/21").mkdir(parents=True)
     generator = Generator(tmp_path, "out", "clang", Chooser(modules(tmp_path, text), {}, {}), {})
-    generator.objects(generator.chooser.find(name), ARM64, "")
+    (generator.whole if whole else generator.objects)(generator.chooser.find(name), ARM64, "")
     return "\n".join(generator.lines)
 
 
@@ -120,3 +120,20 @@ def test_headers_of_a_library_taken_in_whole_are_passed_on(tmp_path):
         "one",
     )
     assert "-I./inside" in lines
+
+
+def test_only_shared_libraries_have_a_version_for_arm64_apps(tmp_path):
+    (tmp_path / "plain.c").touch()
+    (tmp_path / "guest.c").touch()
+    lines = built(
+        tmp_path,
+        f"""
+        cc_library {{ name: "libx", srcs: ["plain.c"], {PLAIN} }}
+        cc_library_shared {{ name: "libnative_bridge_guest_libx", srcs: ["guest.c"], {PLAIN} }}
+        cc_library_shared {{ name: "one", whole_static_libs: ["libx"], {PLAIN} }}
+        """,
+        "one",
+        whole=True,
+    )
+    assert "plain.c" in lines
+    assert "guest.c" not in lines
