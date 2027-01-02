@@ -237,6 +237,9 @@ def _pressed(message: dict) -> bool:
 class App:
     """One app's socket, connection and window."""
 
+    # Closed by the person; frozen; has a service for the microphone. Only an installed app's ever change.
+    away = frozen = mic_claim = False
+
     def __init__(self, path: str, app_id: str, title: str, theme: Theme, gone: Callable) -> None:
         self.theme = theme
         self.path, self.app_id, self.title, self.gone = path, app_id, title, gone
@@ -741,10 +744,10 @@ class Installed(App):
     """An installed app that is being started or runs: its box too. When it has stopped by a fault, the notice
     that says so."""
 
-    # Closed by the person; told to leave its screens; frozen; ended with its window kept.
-    away = left = frozen = resting = False
+    # Told to leave its screens; ended with its window kept.
+    left = resting = False
     # What the app last said of its foreground services.
-    claims = mic_claim = filming = hearing = False
+    claims = filming = hearing = False
     # Started without a window (at login); `away` until the person opens it.
     background = False
 
